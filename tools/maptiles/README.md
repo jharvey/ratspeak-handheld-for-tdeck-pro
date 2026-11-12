@@ -54,6 +54,17 @@ lists what is on the card.
 Note: write a negative bbox as `--bbox=-90.3,34.98,-81.6,36.68` (with `=`), or the
 argument parser reads it as an option.
 
+### World overview (Natural Earth, rendered here)
+
+`render_world.py` draws zoom 0-7 itself from Natural Earth GeoJSON (public domain:
+coastlines, lakes, country borders 2 px, state / province borders dotted, names with a
+white halo, big cities). 21,845 tiles (175 MB; ~700 MB on a 32 KB-cluster card).
+
+```
+python render_world.py --ne <folder with the ne_*.geojson files> --zoom 0-7 --out world --home 29.42,-98.49,9
+python push_tiles.py --port COM9 --src world
+```
+
 ### Example: one state + the lower 48 (USGS topo, public domain)
 
 USGS National Map basemaps are U.S. public domain (credit: U.S. Geological Survey).
