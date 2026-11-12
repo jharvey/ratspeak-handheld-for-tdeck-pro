@@ -270,7 +270,11 @@ S     Settings                      ← M then S
 │   ├── S.1.8  Location auto-share  how many contacts; Enter = stop all (set in a chat, §1.2d)
 │   ├── S.1.9  Waypoints            list with distance; Enter = show on the map (§8.1)
 │   ├── S.1.10 Track                breadcrumb recording on/off
-│   └── S.1.11 Clear track          Enter twice
+│   ├── S.1.11 Clear track          Enter twice
+│   └── S.1.12 Coordinates          Decimal 29.42412,-98.48611 / Deg min sec 29 25'27\"N 98 29'10\"W /
+│                                   MGRS 14R NT 4984 5508 (10 m): map header, GPS lines, lists.
+│                                   Messages keep decimal degrees (other clients read them);
+│                                   with MGRS a manual share also names the grid square.
 ├── S.2   WiFi                      status, IP
 │   ├── S.2.3  Scan networks        pick → saved: join; new locked: type password
 │   │   └── …  Join WiFi            Password · Auto-connect · Join (saves on success)
