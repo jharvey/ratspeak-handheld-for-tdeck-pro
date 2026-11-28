@@ -827,8 +827,19 @@ bool readBattery() {
 #if defined(SIMULATOR)
     if (g_fakeBat >= 0) pct = g_fakeBat;      // console "fake bat <pct>" (tests)
 #endif
+    pct = constrain(pct, 0, 100);
+    // Shown % with a one-step dead band: the gauge sits on a boundary for minutes (36/37/36...)
+    // and every flip redrew the idle screen, a panel refresh each time (TDP-0E34 2026-11-28).
+    // A step the expected way (down on battery, up on USB) is taken; against it needs 2.
+    static int s_shownPct = -1;
+    bool keepShown = s_shownPct >= 0 && abs(pct - s_shownPct) < 2 && pct != s_shownPct
+                     && (usb ? pct < s_shownPct : pct > s_shownPct);
+#if defined(SIMULATOR)
+    if (g_fakeBat >= 0) keepShown = false;
+#endif
+    if (!keepShown) s_shownPct = pct;
     g_bat.volts = volts;
-    g_bat.pct = constrain(pct, 0, 100);
+    g_bat.pct = s_shownPct;
     g_bat.rawSoc = raw;
     g_bat.avgMa = avgMa;
     g_bat.flags = flags;
@@ -14121,10 +14132,28 @@ void paintIdleFound() {
 // with time / battery / unread across the top. false = no position: the splash is shown.
 constexpr int kIdleMapZoom = 13;
 
+// The GPS position the idle map was last drawn at. A fix wanders a few metres; re-centring on
+// it moved the whole map a pixel, so each top-line update partially refreshed every row and
+// the panel faded to grey (TDP-0E34 2026-11-28). Held until the unit really moves.
+bool   g_idleMapHeld = false;              // cleared by enterIdle: a fresh position each time
+double g_idleMapLat = 0, g_idleMapLon = 0;
+char   g_idleMapPos[56] = "";             // the position line drawn with it
+constexpr double kIdleMapMoveM = 30.0;
+
 bool paintIdleMap() {
     double lat = 0, lon = 0;
     bool have = false;
-    if (g_gpsPosValid) { lat = g_gpsLat; lon = g_gpsLon; have = true; }
+    if (g_gpsPosValid) {
+        lat = g_gpsLat; lon = g_gpsLon; have = true;
+        const double dy = (lat - g_idleMapLat) * 111320.0;
+        const double dx = (lon - g_idleMapLon) * 111320.0 * cos(lat * M_PI / 180.0);
+        // A weak fix wanders by its accuracy (indoors: hundreds of metres): hold up to twice that.
+        const double acc = gpsAccM();
+        const double hold = acc > 0 && acc * 2 > kIdleMapMoveM ? (acc * 2 < 2000 ? acc * 2 : 2000) : kIdleMapMoveM;
+        if (g_idleMapHeld && dx * dx + dy * dy < hold * hold) { lat = g_idleMapLat; lon = g_idleMapLon; }
+        else g_idleMapPos[0] = 0;            // moved (or first draw): new position line
+        g_idleMapHeld = true; g_idleMapLat = lat; g_idleMapLon = lon;
+    }
     else if (g_cfg.hasPos) { lat = g_cfg.lat; lon = g_cfg.lon; have = true; }
     mapview::setReader(mapReadTile);
     g_mapSdTried = false;
@@ -14140,6 +14169,7 @@ bool paintIdleMap() {
     const bool wasOpen = mapview::isOpen();
     if (!wasOpen) {
         mapFeedPosition();
+        if (g_gpsPosValid) mapview::setPosition(true, lat, lon);   // the held position's marker
         mapview::open(lat, lon, true, g_gpsPosValid);
         mapview::setZoom(kIdleMapZoom);
         mapview::fitZoom();
@@ -14147,8 +14177,10 @@ bool paintIdleMap() {
 
     clearRoot();
     drawIdleTop();
+    // The position line is held with the map: its accuracy (~6 m / ~8 m) changed every minute.
     char pos[56];
-    gpsPosText(pos, sizeof(pos));
+    if (g_gpsPosValid && g_idleMapPos[0]) strlcpy(pos, g_idleMapPos, sizeof(pos));
+    else { gpsPosText(pos, sizeof(pos)); strlcpy(g_idleMapPos, g_gpsPosValid ? pos : "", sizeof(g_idleMapPos)); }
     drawIdleFoot(pos);
     lv_refr_now(nullptr);
     mapContactsFeed();                       // contacts' last positions on the idle map too
@@ -14158,11 +14190,16 @@ bool paintIdleMap() {
     return true;
 }
 
+uint32_t g_idleFullMs = 0;                       // last full refresh of the idle screen
+constexpr uint32_t kIdleFullEveryMs = 30UL * 60UL * 1000UL;
+
 void enterIdle() {
     g_idleActive = true;
     g_menuOpen = false;
+    g_idleMapHeld = false;                       // centre on the current fix
     paintIdle();
     g_display.fullRefresh();
+    g_idleFullMs = millis();
     Serial.println("[IDLE] enter");
 }
 
@@ -14171,7 +14208,10 @@ void updateIdle() {
     const int unread = g_storeReady ? g_msgStore.totalUnreadCount() : 0;
     if (pct == g_idleShownPct && unread == g_idleShownUnread && millis() / 60000UL == g_idleShownMin) return;
     paintIdle();
-    g_display.refreshIfDirty();
+    // Partial updates drive the ink less hard: after many, black text looks grey. Nobody is
+    // using the screen here, so a full refresh every half hour costs nothing in the way.
+    if (millis() - g_idleFullMs >= kIdleFullEveryMs) { g_display.fullRefresh(); g_idleFullMs = millis(); }
+    else g_display.refreshIfDirty(3);           // top line and bottom line as separate bands
 }
 
 // ---- Boot screen and empty battery ---------------------------------------------------

@@ -124,38 +124,49 @@ void DisplayEink::fullRefresh() {
     Serial.printf("[EINK] full %ums\n", (unsigned)lastRefreshMs_);
 }
 
-void DisplayEink::partialRefresh(uint16_t x, uint16_t y, uint16_t w, uint16_t h) {
+void DisplayEink::partialRefresh(uint16_t x, uint16_t y, uint16_t w, uint16_t h, int maxBands) {
     if (!ready_ || !framebuffer_) return;
     if (w == 0 || h == 0 || x >= EPD_WIDTH || y >= EPD_HEIGHT) return;
     if (y + h > EPD_HEIGHT) h = EPD_HEIGHT - y;
     (void)x; (void)w;   // window is widened to full rows (byte-aligned, cheap)
 
-    // Narrow to the rows that actually changed.
-    int first = -1, last = -1;
+    // Narrow to the rows that actually changed, in up to kMaxBands bands. One window from the
+    // first to the last changed row also drove every unchanged row between them; with only a
+    // top line and a bottom line changing (idle screen clock + position) that was the whole
+    // panel once a minute, and its black faded to grey (TDP-0E34 2026-11-28). A gap of
+    // kBandGap unchanged rows or more starts a new band (each band ~0.7 s).
+    constexpr int kMaxBands = 3, kBandGap = 24;
+    if (maxBands < 1) maxBands = 1;
+    if (maxBands > kMaxBands) maxBands = kMaxBands;
+    int bFirst[kMaxBands], bLast[kMaxBands], nb = 0;
     for (int row = y; row < y + h; row++) {
         const size_t off = (size_t)row * kRowBytes;
-        if (!shadow_ || memcmp(framebuffer_ + off, shadow_ + off, kRowBytes) != 0) {
-            if (first < 0) first = row;
-            last = row;
-        }
+        if (shadow_ && memcmp(framebuffer_ + off, shadow_ + off, kRowBytes) == 0) continue;
+        if (nb && (row - bLast[nb - 1] <= kBandGap || nb == maxBands)) bLast[nb - 1] = row;
+        else { bFirst[nb] = bLast[nb] = row; nb++; }
     }
     dirty_ = false;
-    if (first < 0) { lastRefreshMs_ = 0; return; }   // identical: no panel I/O
+    if (!nb) { lastRefreshMs_ = 0; return; }   // identical: no panel I/O
 
     const uint32_t t0 = millis();
     SharedSPILock bus;
     parkSpiCs();
-    const uint16_t rows = (uint16_t)(last - first + 1);
-    const uint8_t* src = framebuffer_ + (size_t)first * kRowBytes;
-    g_epd.epd2.writeImage(src, 0, first, EPD_WIDTH, rows, true);
-    g_epd.epd2.refresh(0, first, EPD_WIDTH, rows);
-    g_epd.epd2.writeImageAgain(src, 0, first, EPD_WIDTH, rows, true);
-    if (shadow_) memcpy(shadow_ + (size_t)first * kRowBytes, src, (size_t)rows * kRowBytes);
+    for (int b = 0; b < nb; b++) {
+        const int first = bFirst[b];
+        const uint16_t rows = (uint16_t)(bLast[b] - first + 1);
+        const uint8_t* src = framebuffer_ + (size_t)first * kRowBytes;
+        g_epd.epd2.writeImage(src, 0, first, EPD_WIDTH, rows, true);
+        g_epd.epd2.refresh(0, first, EPD_WIDTH, rows);
+        g_epd.epd2.writeImageAgain(src, 0, first, EPD_WIDTH, rows, true);
+        if (shadow_) memcpy(shadow_ + (size_t)first * kRowBytes, src, (size_t)rows * kRowBytes);
+    }
 
     partialCount_++;
     lastRefreshMs_ = millis() - t0;
     totalRefreshMs_ += lastRefreshMs_;
-    Serial.printf("[EINK] partial rows %d-%d %ums\n", first, last, (unsigned)lastRefreshMs_);
+    if (nb == 1) Serial.printf("[EINK] partial rows %d-%d %ums\n", bFirst[0], bLast[0], (unsigned)lastRefreshMs_);
+    else Serial.printf("[EINK] partial rows %d-%d %d-%d%s %ums\n", bFirst[0], bLast[0], bFirst[1], bLast[1],
+                       nb > 2 ? " +1" : "", (unsigned)lastRefreshMs_);
 }
 
 void DisplayEink::powerOff() {
@@ -172,7 +183,7 @@ void DisplayEink::hibernate() {
     g_epd.epd2.hibernate();
 }
 
-void DisplayEink::refreshIfDirty() {
+void DisplayEink::refreshIfDirty(int maxBands) {
     if (!dirty_) return;
-    partialRefresh(0, 0, EPD_WIDTH, EPD_HEIGHT);
+    partialRefresh(0, 0, EPD_WIDTH, EPD_HEIGHT, maxBands);
 }

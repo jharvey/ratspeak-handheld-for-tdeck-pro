@@ -22,10 +22,12 @@ public:
     // Fast localized update (partial window). Only rows inside the window that
     // differ from what the panel already shows are sent; if none differ, the
     // panel is not touched. Never auto-escalates to full.
-    void partialRefresh(uint16_t x, uint16_t y, uint16_t w, uint16_t h);
+    // maxBands > 1: changed rows far apart are refreshed as separate bands (idle screen: less
+    // fading of unchanged rows, but ~0.7 s per band, so not for screens being typed on).
+    void partialRefresh(uint16_t x, uint16_t y, uint16_t w, uint16_t h, int maxBands = 1);
 
     // After LVGL batch: partial update of the changed rows. Full only via fullRefresh().
-    void refreshIfDirty();
+    void refreshIfDirty(int maxBands = 1);
     void markDirty() { dirty_ = true; }
 
     // Switch the panel's charge pump off (the image stays). GxEPD2 leaves it on after a

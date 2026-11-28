@@ -91,7 +91,7 @@ void DisplayEink::fullRefresh() {
     Serial.printf("[EINK] full %ums\n", (unsigned)lastRefreshMs_);
 }
 
-void DisplayEink::partialRefresh(uint16_t x, uint16_t y, uint16_t w, uint16_t h) {
+void DisplayEink::partialRefresh(uint16_t x, uint16_t y, uint16_t w, uint16_t h, int) {
     if (!ready_ || !framebuffer_) return;
     if (w == 0 || h == 0 || x >= EPD_WIDTH || y >= EPD_HEIGHT) return;
     if (y + h > EPD_HEIGHT) h = EPD_HEIGHT - y;
@@ -116,7 +116,7 @@ void DisplayEink::partialRefresh(uint16_t x, uint16_t y, uint16_t w, uint16_t h)
     Serial.printf("[EINK] partial rows %d-%d %ums\n", first, last, (unsigned)lastRefreshMs_);
 }
 
-void DisplayEink::refreshIfDirty() {
+void DisplayEink::refreshIfDirty(int) {
     if (!dirty_) return;
     partialRefresh(0, 0, EPD_WIDTH, EPD_HEIGHT);
 }
