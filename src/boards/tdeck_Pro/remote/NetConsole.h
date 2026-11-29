@@ -21,6 +21,15 @@
 //
 // Output is kept in a 64 KB ring (PSRAM) while the setting is on, so a new connection
 // starts with the most recent console lines.
+//
+// Firmware update over WiFi (console "fwnet", sent by tools/fw_update.py through the relay):
+// a second connection with the same key check, greeting "RSFW1 ..." instead of "RSCON1".
+//   relay -> unit    IMG <size> <sha256 hex>   then <size> bytes   (or "NOIMG <why>")
+//   unit  -> relay   DONE ok | FAIL <why>
+// The image goes to the other app slot (hal/SysImage, the same path as the SD card update):
+// checked for the app header, the RatSpeak marker and the SHA-256, then by the bootloader.
+// The new firmware confirms itself 10 s after boot; if it crashes before that the old one
+// starts again. Runs in its own task, so the radio keeps working during the download.
 #include <stddef.h>
 #include <stdint.h>
 
@@ -60,6 +69,10 @@ inline const char* status() { return "not in simulator"; }
 inline const char* lastError() { return ""; }
 inline uint32_t sentKb() { return 0; }
 inline uint32_t connects() { return 0; }
+enum FwState { FW_IDLE, FW_RUNNING, FW_DONE, FW_FAILED };
+inline bool fwStart(const char*) { return false; }
+inline FwState fwState() { return FW_IDLE; }
+inline const char* fwWhy() { return "not in simulator"; }
 #else
 void load();                    // NVS -> settings; installs the output copy when on
 Cfg cfg();                      // current settings (copy)
@@ -71,6 +84,12 @@ const char* status();           // short status for the settings page / console
 const char* lastError();        // why the last connection attempt failed
 uint32_t sentKb();              // console KB sent since boot
 uint32_t connects();            // connections made since boot
+// Firmware over WiFi (see above). fwStart: false when it cannot start (fwWhy says why).
+// FW_DONE = the new image is written and set to boot: the caller restarts the unit.
+enum FwState { FW_IDLE, FW_RUNNING, FW_DONE, FW_FAILED };
+bool fwStart(const char* marker);   // marker: text every RatSpeak build contains
+FwState fwState();
+const char* fwWhy();                // progress or the reason it failed
 #endif
 
 }  // namespace netcon

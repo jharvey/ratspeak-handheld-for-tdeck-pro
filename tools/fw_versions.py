@@ -114,7 +114,7 @@ def main():
             state = "UPDATE"
         need += state == "UPDATE"
         print("  %-14s %-26s %-28s %s" % (u["name"], b, u["where"], state))
-    print("%d radio(s) to update (flash over USB: python tools/flash_app.py COMx)" % need)
+    print("%d radio(s) to update (over WiFi: python tools/fw_update.py; over USB: python tools/flash_app.py COMx)" % need)
 
 
 if __name__ == "__main__":

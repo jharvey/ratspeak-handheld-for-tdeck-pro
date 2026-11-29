@@ -619,6 +619,15 @@ bool chargerReadStatus(uint8_t& chrgStat, bool& powerGood) {
     return true;
 }
 
+// Any BQ25896 register; -1 when the charger does not answer.
+int chargerReadReg(uint8_t reg) {
+    Wire.beginTransmission(BQ25896_I2C_ADDR);
+    Wire.write(reg);
+    if (Wire.endTransmission(false) != 0) return -1;
+    if (Wire.requestFrom((int)BQ25896_I2C_ADDR, 1) != 1) return -1;
+    return Wire.read();
+}
+
 // ---- Full-charge calibration --------------------------------------------------------
 // The BQ27220 on this board often never sees the charge-taper it needs to report
 // 100% (the charger terminates first), so its SOC tops out ~85%. Each device learns
@@ -818,13 +827,19 @@ bool readBattery() {
     // Scale the raw gauge by this device's learned full point, then blend toward
     // the voltage curve only when the two disagree badly (unlearned gauge).
     int pct = lipoPctFromVolts(volts);
+    // Low-voltage branch with hysteresis: the cell sits at 3.55 V for a long time and its
+    // reading wobbles +-10 mV; switching formulas on every sample moved the % by 2-3 points
+    // every few seconds and redrew the idle screen each time (TDP-0E34 2026-11-29).
+    static bool s_lowV = false;
+    if (volts <= 3.55f) s_lowV = true; else if (volts >= 3.59f) s_lowV = false;
+    const bool lowV = s_lowV;
     if (raw >= 0) {
         const int gauge = constrain((raw * 100 + g_fullSoc / 2) / g_fullSoc, 0, 100);
         const int curve = pct;
         const int err = abs(gauge - curve);
         if (err <= 25)                                       pct = gauge;
         else if (charging && volts >= 4.00f)                 pct = (gauge + curve * 2) / 3;
-        else if (!charging && volts <= 3.55f && gauge > curve + 20) pct = (gauge + curve * 2) / 3;
+        else if (!charging && lowV && gauge > curve + 20) pct = (gauge + curve * 2) / 3;
         else if (err > 45)                                   pct = (gauge + curve) / 2;
         else                                                 pct = (gauge * 2 + curve) / 3;
     }
@@ -836,10 +851,14 @@ bool readBattery() {
     pct = constrain(pct, 0, 100);
     // Shown % with a one-step dead band: the gauge sits on a boundary for minutes (36/37/36...)
     // and every flip redrew the idle screen, a panel refresh each time (TDP-0E34 2026-11-28).
-    // A step the expected way (down on battery, up on USB) is taken; against it needs 2.
+    // A step the expected way (down on battery, up on USB) is taken.
     static int s_shownPct = -1;
-    bool keepShown = s_shownPct >= 0 && abs(pct - s_shownPct) < 2 && pct != s_shownPct
-                     && (usb ? pct < s_shownPct : pct > s_shownPct);
+    // Against the expected way a step needs 2 on USB and 4 on battery (a battery does not
+    // gain charge on its own; only a clear gauge correction moves the % up).
+    bool keepShown = s_shownPct >= 0 && pct != s_shownPct
+                     && (usb ? pct < s_shownPct && s_shownPct - pct < 2 : pct > s_shownPct && pct - s_shownPct < 4);
+    static bool s_wasUsb = false;
+    if (usb != s_wasUsb) { s_wasUsb = usb; keepShown = false; }   // plugged in / out: take it
 #if defined(SIMULATOR)
     if (g_fakeBat >= 0) keepShown = false;
 #endif
@@ -16933,8 +16952,11 @@ void fieldLogTick() {
     if (now < 20000 || !fieldLogOn()) return;           // after the boot work
     if (!booted) {
         booted = true; wasFix = g_gpsFix; wasUsb = g_bat.usb; last = now | 1;
-        char why[24];
-        snprintf(why, sizeof(why), "BOOT(reset %d)", (int)esp_reset_reason());
+        // REG0C keeps charger faults latched until read (watchdog, boost, input/thermal/timer,
+        // battery over-voltage, NTC): with the reset reason it tells a power cut by the charger
+        // from a pulled battery or a held button (TDP-0E34 power-on resets on 11-28).
+        char why[40];
+        snprintf(why, sizeof(why), "BOOT(reset %d chgflt %02x)", (int)esp_reset_reason(), chargerReadReg(0x0C) & 0xFF);
         fieldLogLine(why);
         return;
     }
@@ -17406,6 +17428,12 @@ void powerIdle() {
     }
     energyAfterSleep(slept);
     accountedAt = millis();
+    // The GPS UART hears nothing while the chip sleeps, but millis() keeps counting: the link
+    // watch took every sleep of 10 s or more for a silent receiver and reset its config and
+    // baud rate after each wake, ~3 times a minute with a good 12-satellite fix (TDP-0E34
+    // 2026-11-28, 180 resets in 8 h). Only awake silence counts.
+    g_gpsLastGoodMs += slept;
+    g_gpsStepAt += slept;
     g_pwSleepMs += slept;
     g_pwSleepTotalMs += slept;
     g_pwSleeps++;
@@ -19081,6 +19109,12 @@ void handleSerialLine(char* p) {
         Serial.flush();
         delay(100);
         ESP.restart();
+    } else if (!strcmp(p, "fwnet")) {
+        // Firmware update over WiFi from the relay (remote/NetConsole.h; tools/fw_update.py).
+        if (g_usbDrive) Serial.println("[FWNET] refused: USB drive mode is on");
+        else if (g_bat.valid && !g_bat.usb && g_bat.pct < 30) Serial.printf("[FWNET] refused: battery %d%%, charge or plug in first\n", g_bat.pct);
+        else if (!netcon::fwStart(kFwMarker)) Serial.printf("[FWNET] refused: %s\n", netcon::fwWhy());
+        else Serial.printf("[FWNET] downloading from the relay (running %s, build %s)\n", sysimg::runningSlot(), rsBuildId());
     } else if (!strcmp(p, "netcon") || !strncmp(p, "netcon ", 7)) {
         // netcon                     status
         // netcon on | off
@@ -19903,6 +19937,19 @@ void loop() {
         if (netcon::status() != ncWas) {
             ncWas = netcon::status();
             if (g_screen == SCR_SETTINGS && (g_page == PG_NETCON || g_page == PG_WIFI) && !g_idleActive) requestRedraw();
+        }
+        static netcon::FwState fwWas = netcon::FW_IDLE;
+        const netcon::FwState fw = netcon::fwState();
+        if (fw != fwWas) {
+            fwWas = fw;
+            if (fw == netcon::FW_FAILED) toast("WiFi update failed: %s", netcon::fwWhy());
+            if (fw == netcon::FW_DONE) {                 // written and set to boot (see fwUpdate)
+                sysScreen("Update firmware", "Installed over WiFi.", "Restarting...", "Old one returns if it fails");
+                Serial.println("[OTA] restarting into the new firmware");
+                Serial.flush();
+                delay(1500);                             // the relay gets the last console lines
+                ESP.restart();
+            }
         }
     }
     SLOW_STEP("meshTick", meshTick());

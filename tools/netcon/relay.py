@@ -13,6 +13,12 @@ The key is read from <dir>/key (one line, made by install.sh). Handshake:
   relay -> unit    AUTH <nonceR> <hmac(key, "relay|" nonceU "|" nonceR)>
   unit  -> relay   OK <hmac(key, "unit|" nonceR "|" nonceU)>
 then console text both ways.
+
+Firmware update over WiFi: the unit (console "fwnet") opens a second connection with the
+greeting RSFW1 instead of RSCON1, the same key check, then
+  relay -> unit    IMG <size> <sha256>  and the image   (<dir>/fw/image.bin, put there by
+                                                        tools/fw_update.py; or NOIMG <why>)
+  unit  -> relay   DONE ok | FAIL <why>
 """
 import argparse
 import asyncio
@@ -103,7 +109,7 @@ class Relay:
         unit = None
         try:
             hello = (await asyncio.wait_for(reader.readline(), 10)).decode(errors="replace").split()
-            if len(hello) not in (4, 5) or hello[0] != "RSCON1":
+            if len(hello) not in (4, 5) or hello[0] not in ("RSCON1", "RSFW1"):
                 return
             name, dest, nu = hello[1:4]
             build = hello[4] if len(hello) == 5 else "old(no-build-id)"
@@ -113,6 +119,9 @@ class Relay:
             ok = (await asyncio.wait_for(reader.readline(), 10)).decode(errors="replace").split()
             if len(ok) != 2 or ok[0] != "OK" or not hmac.compare_digest(ok[1], mac(self.key, "unit|%s|%s" % (nr, nu))):
                 print(ts(), "refused", ip, name, "(wrong key)", flush=True)
+                return
+            if hello[0] == "RSFW1":
+                await self.serve_fw(reader, writer, name, ip, build)
                 return
             old = self.units.pop(dest, None)
             if old:
@@ -136,6 +145,30 @@ class Relay:
                 unit.close("disconnected")
                 print(ts(), "disconnected", unit.name, flush=True)
             writer.close()
+
+    async def serve_fw(self, reader, writer, name, ip, build):
+        """Sends <dir>/fw/image.bin (and its SHA-256) to a unit that asked for it."""
+        path = os.path.join(self.dir, "fw", "image.bin")
+        u = next((x for x in self.units.values() if x.name == name), None)
+        note = (lambda s: u.write_log("### relay: " + s)) if u else (lambda s: None)
+        try:
+            data = open(path, "rb").read()
+        except OSError:
+            writer.write(b"NOIMG no image staged on the relay\n")
+            await writer.drain()
+            print(ts(), "fw", name, "asked, no image staged", flush=True)
+            return
+        sha = hashlib.sha256(data).hexdigest()
+        print(ts(), "fw", name, ip, "from", build, "sending", len(data), "bytes", sha[:12], flush=True)
+        note("firmware download started (%d bytes, sha %s)" % (len(data), sha[:12]))
+        writer.write(("IMG %d %s\n" % (len(data), sha)).encode())
+        t0 = time.time()
+        for i in range(0, len(data), 16384):
+            writer.write(data[i:i + 16384])
+            await writer.drain()
+        res = (await asyncio.wait_for(reader.readline(), 120)).decode(errors="replace").strip()
+        print(ts(), "fw", name, "result:", res or "(none)", "after %.0f s" % (time.time() - t0), flush=True)
+        note("firmware download result: %s (%.0f s)" % (res or "none", time.time() - t0))
 
     async def ctl_conn(self, reader, writer):
         """One command per connection:

@@ -4,7 +4,7 @@
 # Makes ~/rscon/key once (20 letters and digits: the same key goes on every unit).
 set -e
 D="$HOME/rscon"
-mkdir -p "$D/logs"
+mkdir -p "$D/logs" "$D/fw"
 if [ ! -s "$D/key" ]; then
     python3 -c "import secrets,string; print(''.join(secrets.choice(string.ascii_lowercase+string.digits) for _ in range(20)))" > "$D/key"
     chmod 600 "$D/key"

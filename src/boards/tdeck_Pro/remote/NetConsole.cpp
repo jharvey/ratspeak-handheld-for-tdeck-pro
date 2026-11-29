@@ -14,7 +14,10 @@
 #include <WiFiClientSecure.h>
 #include <mbedtls/md.h>
 #include <mbedtls/platform.h>
+#include <mbedtls/sha256.h>
+#include <stdarg.h>
 #include <string.h>
+#include "hal/SysImage.h"
 
 namespace netcon {
 namespace {
@@ -327,7 +330,7 @@ bool dialTls(Conn& c, const char* pub) {
 const char* rsBuildId();                     // StandaloneApp.cpp / BuildId.gen.cpp
 namespace netcon {
 namespace {
-bool handshake(Conn& s, const Cfg& c) {
+bool handshake(Conn& s, const Cfg& c, const char* word = "RSCON1") {
     uint8_t rnd[8];
     esp_fill_random(rnd, sizeof(rnd));
     char nu[17], line[200], msg[120], want[65];
@@ -339,7 +342,7 @@ bool handshake(Conn& s, const Cfg& c) {
     portEXIT_CRITICAL(&g_cfgMux);
     for (char* p = name; *p; p++) if (*p == ' ') *p = '_';
     // The fifth word, the firmware build, lets the relay list what each unit runs.
-    snprintf(line, sizeof(line), "RSCON1 %s %s %s %s\n", name, dest, nu, rsBuildId());
+    snprintf(line, sizeof(line), "%s %s %s %s %s\n", word, name, dest, nu, rsBuildId());
     if (!sendAll(s, line, strlen(line), 5000)) { snprintf(g_err, sizeof(g_err), "relay closed"); return false; }
     if (!recvLine(s, line, sizeof(line), 10000)) { snprintf(g_err, sizeof(g_err), "relay did not answer"); return false; }
     char nr[40] = "", mac[80] = "";
@@ -423,6 +426,121 @@ void task(void*) {
     }
 }
 
+// ---- firmware over WiFi (see NetConsole.h) ------------------------------------------------
+volatile int g_fwState = FW_IDLE;
+char g_fwWhy[72] = "";
+char g_fwMarker[48] = "";
+TaskHandle_t g_fwTask = nullptr;
+
+bool hasSeq(const uint8_t* h, size_t n, const char* s, size_t m) {
+    if (n < m) return false;
+    for (size_t i = 0; i + m <= n; i++)
+        if (h[i] == (uint8_t)s[0] && !memcmp(h + i, s, m)) return true;
+    return false;
+}
+
+// Receives "IMG <size> <sha>" and the image into the other app slot. false: why says why.
+bool fwReceive(Conn& c, char* why, size_t cap) {
+    char line[120];
+    if (!recvLine(c, line, sizeof(line), 15000)) { snprintf(why, cap, "relay sent no image"); return false; }
+    if (!strncmp(line, "NOIMG", 5)) { snprintf(why, cap, "relay: %s", line[5] ? line + 6 : "no image"); return false; }
+    unsigned long size = 0;
+    char want[72] = "";
+    if (sscanf(line, "IMG %lu %70s", &size, want) != 2 || strlen(want) != 64) { snprintf(why, cap, "bad IMG line"); return false; }
+    if (!sysimg::otaBegin((uint32_t)size, why, cap)) return false;
+    constexpr size_t kBuf = 4096;
+    uint8_t* b = (uint8_t*)heap_caps_malloc(kBuf, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    if (!b) { sysimg::otaAbort(); snprintf(why, cap, "no memory"); return false; }
+    mbedtls_sha256_context sh;
+    mbedtls_sha256_init(&sh);
+    mbedtls_sha256_starts(&sh, 0);
+    const size_t ml = strlen(g_fwMarker);
+    uint8_t hdr[36], edge[128];
+    size_t tail = 0;
+    bool marker = ml == 0, ok = true;
+    uint32_t done = 0, last = millis(), t0 = millis();
+    int shown = 0;
+    while (ok && done < size) {
+        const size_t room = size - done < kBuf ? size - done : kBuf;
+        const int r = c.recv(b, room);
+        if (r < 0) { snprintf(why, cap, "connection lost at %lu KB", (unsigned long)(done >> 10)); ok = false; break; }
+        if (r == 0) {
+            if (millis() - last > 30000) { snprintf(why, cap, "timed out at %lu KB", (unsigned long)(done >> 10)); ok = false; break; }
+            vTaskDelay(pdMS_TO_TICKS(5));
+            continue;
+        }
+        last = millis();
+        const size_t n = (size_t)r;
+        // An app image: magic E9, and the app description (magic ABCD5432) at byte 32.
+        // A merged image (bootloader first) or any other file stops here.
+        if (done < sizeof(hdr)) {
+            const size_t k = sizeof(hdr) - done < n ? sizeof(hdr) - done : n;
+            memcpy(hdr + done, b, k);
+            if (done + k == sizeof(hdr) &&
+                !(hdr[0] == 0xE9 && hdr[32] == 0x32 && hdr[33] == 0x54 && hdr[34] == 0xCD && hdr[35] == 0xAB)) {
+                snprintf(why, cap, "not an app image");
+                ok = false;
+                break;
+            }
+        }
+        if (!marker) {
+            const size_t head = n < ml - 1 ? n : ml - 1;
+            memcpy(edge + tail, b, head);
+            marker = hasSeq(edge, tail + head, g_fwMarker, ml) || hasSeq(b, n, g_fwMarker, ml);
+            tail = n < ml - 1 ? n : ml - 1;
+            memcpy(edge, b + n - tail, tail);
+        }
+        mbedtls_sha256_update(&sh, b, n);
+        if (!sysimg::otaWrite(b, n)) { snprintf(why, cap, "flash write failed"); ok = false; break; }
+        done += n;
+        const int pct = (int)((uint64_t)done * 100 / size);
+        if (pct / 10 > shown / 10) {
+            shown = pct;
+            snprintf(g_fwWhy, sizeof(g_fwWhy), "%d%%", pct);
+            Serial.printf("[FWNET] %d%% (%lu KB)\n", pct, (unsigned long)(done >> 10));
+        }
+    }
+    uint8_t got[32];
+    mbedtls_sha256_finish(&sh, got);
+    mbedtls_sha256_free(&sh);
+    free(b);
+    char gotHex[65];
+    hexOf(got, 32, gotHex);
+    if (ok && strcasecmp(gotHex, want) != 0) { snprintf(why, cap, "SHA-256 does not match"); ok = false; }
+    if (ok && !marker) { snprintf(why, cap, "not T-Deck Pro firmware"); ok = false; }
+    if (ok) ok = sysimg::otaEnd(why, cap);
+    else sysimg::otaAbort();
+    if (ok) Serial.printf("[FWNET] %lu bytes in %lu s, SHA-256 ok\n", size, (unsigned long)((millis() - t0) / 1000));
+    return ok;
+}
+
+void fwTask(void*) {
+    Cfg c;
+    portENTER_CRITICAL(&g_cfgMux);
+    c = g_cfg;
+    portEXIT_CRITICAL(&g_cfgMux);
+    char why[72] = "";
+    Conn conn;
+    if (c.host[0]) conn.s = dialPlain(c);
+    if (!conn.open() && c.pub[0]) dialTls(conn, c.pub);
+    bool ok = false;
+    if (!conn.open()) snprintf(why, sizeof(why), "%s", g_err[0] ? g_err : "relay not reachable");
+    else if (!handshake(conn, c, "RSFW1")) snprintf(why, sizeof(why), "%s", g_err);
+    else {
+        ok = fwReceive(conn, why, sizeof(why));
+        char l[100];
+        snprintf(l, sizeof(l), "%s %s\n", ok ? "DONE" : "FAIL", ok ? "ok" : why);
+        sendAll(conn, l, strlen(l), 3000);
+        vTaskDelay(pdMS_TO_TICKS(200));
+    }
+    conn.close();
+    strlcpy(g_fwWhy, ok ? "installed" : why, sizeof(g_fwWhy));
+    Serial.printf("[FWNET] %s\n", ok ? "installed: restarting into it" : why);
+    g_fwTask = nullptr;
+    g_fwState = ok ? FW_DONE : FW_FAILED;
+    vTaskDelete(nullptr);
+}
+
 void startIfOn() {
     if (!g_cfg.on) return;
     teeInstall();
@@ -494,6 +612,27 @@ int read() {
     portEXIT_CRITICAL(&g_inMux);
     return c;
 }
+
+bool fwStart(const char* marker) {
+    if (g_fwState == FW_RUNNING) { strlcpy(g_fwWhy, "already running", sizeof(g_fwWhy)); return false; }
+    const Cfg c = cfg();
+    if (!c.key[0] || (!c.host[0] && !c.pub[0])) { strlcpy(g_fwWhy, "remote console not set up", sizeof(g_fwWhy)); return false; }
+    if (!g_linkUp) { strlcpy(g_fwWhy, "no WiFi", sizeof(g_fwWhy)); return false; }
+    char why[48];
+    if (!sysimg::otaCheck(64 * 1024, why, sizeof(why))) { strlcpy(g_fwWhy, why, sizeof(g_fwWhy)); return false; }
+    strlcpy(g_fwMarker, marker ? marker : "", sizeof(g_fwMarker));
+    strlcpy(g_fwWhy, "starting", sizeof(g_fwWhy));
+    g_fwState = FW_RUNNING;
+    // 12 KB like the console task (TLS); priority 1, below the console task.
+    if (xTaskCreatePinnedToCore(fwTask, "netfw", 12 * 1024, nullptr, 1, &g_fwTask, 0) != pdPASS) {
+        g_fwState = FW_FAILED;
+        strlcpy(g_fwWhy, "no memory for the task", sizeof(g_fwWhy));
+        return false;
+    }
+    return true;
+}
+FwState fwState() { return (FwState)g_fwState; }
+const char* fwWhy() { return g_fwWhy; }
 
 const char* status() { return g_status; }
 const char* lastError() { return g_err; }
