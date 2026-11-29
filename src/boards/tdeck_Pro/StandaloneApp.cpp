@@ -1186,6 +1186,31 @@ void gpsNotePosition(const char* lat, const char* ns, const char* lon, const cha
     g_gpsLat = la; g_gpsLon = lo; g_gpsPosValid = true; g_gpsPosAt = millis();
 }
 char    g_gpsStatus[16] = "off";
+// When the receiver's fix counts. With 3 or 4 weak satellites the M10 reports positions that
+// are tens to hundreds of km off while claiming a few hundred metres (window test 2026-11-29:
+// 3-satellite "fixes" 300 km away, 4-satellite ones 20 km away). So a fix is used (shown, shared,
+// saved, tracked) only with kGpsMinSats satellites in the solution for kGpsFixHoldMs without a
+// break; once accepted it stays while at least kGpsKeepSats remain. Until then the status is
+// "weak fix" and the position is not taken. GPS time is still used (it is right even then).
+constexpr uint8_t  kGpsMinSats = 5;
+constexpr uint8_t  kGpsKeepSats = 4;
+constexpr uint32_t kGpsFixHoldMs = 5000;
+bool     g_gpsRawFix = false;        // the receiver itself says "fix"
+uint32_t g_gpsGoodSince = 0;         // millis() since when it has been good enough, 0 = not
+uint32_t g_gpsWeakSecs = 0;          // seconds with a receiver fix that was not accepted, since boot
+bool gpsAcceptFix(bool rawValid, bool countSecond) {
+    g_gpsRawFix = rawValid;
+    const bool had = g_gpsGoodSince && millis() - g_gpsGoodSince >= kGpsFixHoldMs;
+    if (!rawValid || g_gpsSats < (had ? kGpsKeepSats : kGpsMinSats)) {
+        g_gpsGoodSince = 0;
+        if (rawValid && countSecond) g_gpsWeakSecs++;
+        return false;
+    }
+    if (!g_gpsGoodSince) g_gpsGoodSince = millis() | 1;
+    if (millis() - g_gpsGoodSince >= kGpsFixHoldMs) return true;
+    if (countSecond) g_gpsWeakSecs++;
+    return false;
+}
 int     g_gpsUtc[6] = {0};       // y mo d hh mm ss of last valid RMC
 bool    g_gpsUtcValid = false;
 bool    g_gpsSyncedOnce = false;
@@ -1337,7 +1362,7 @@ void gpsApplyPower() {
         digitalWrite(GPS_TX, LOW);
         pinMode(GPS_RX, INPUT);
         g_gpsSerial = nullptr;
-        g_gpsFix = false; g_gpsSats = 0; g_gpsUtcValid = false;
+        g_gpsFix = false; g_gpsSats = 0; g_gpsUtcValid = false; g_gpsRawFix = false; g_gpsGoodSince = 0;
         snprintf(g_gpsStatus, sizeof(g_gpsStatus), g_cfg.gpsOn ? "resting" : "off");
         if (g_cfg.gpsOn) Serial.println("[GPS] off (power mode schedule)");
         return;
@@ -1907,23 +1932,24 @@ void gpsHandleSentence(char* line) {
             g_gpsUtcValid = true;
         }
         else if (!valid && fld[1][0] && strlen(fld[1]) >= 6 && strlen(fld[9]) >= 6) gpsTimeNoFix(fld[1], fld[9]);
-        if (valid && n > 6) { gpsNotePosition(fld[3], fld[4], fld[5], fld[6]); gpsLastNote(); }
-        if (valid && n > 8) {                    // speed + course over ground (no compass on board)
+        const bool use = gpsAcceptFix(valid, true);      // enough satellites, long enough (see kGpsMinSats)
+        if (use && n > 6) { gpsNotePosition(fld[3], fld[4], fld[5], fld[6]); gpsLastNote(); }
+        if (use && n > 8) {                    // speed + course over ground (no compass on board)
             g_gpsSpeedKn = fld[7][0] ? (float)atof(fld[7]) : 0.0f;
             g_gpsCourseOk = fld[8][0] != 0;
             if (g_gpsCourseOk) g_gpsCourse = (float)atof(fld[8]);
             g_gpsCourseAt = millis();
         }
-        g_gpsFix = valid;
+        g_gpsFix = use;
     } else if (gga && n > 7) {
         if (fld[7][0]) g_gpsSats = (uint8_t)atoi(fld[7]);
         if (n > 8 && fld[8][0]) g_gpsHdop = (float)atof(fld[8]);
-        if (fld[6][0]) g_gpsFix = fld[6][0] > '0';
-        if (fld[6][0] > '0') gpsNotePosition(fld[2], fld[3], fld[4], fld[5]);
+        if (fld[6][0]) g_gpsFix = gpsAcceptFix(fld[6][0] > '0', false);
+        if (fld[6][0] > '0' && g_gpsFix) gpsNotePosition(fld[2], fld[3], fld[4], fld[5]);
     } else {
         return;
     }
-    snprintf(g_gpsStatus, sizeof(g_gpsStatus), "%s", g_gpsFix ? "fix" : g_gpsBbrFault ? "backup low" : "searching");
+    snprintf(g_gpsStatus, sizeof(g_gpsStatus), "%s", g_gpsFix ? "fix" : g_gpsBbrFault ? "backup low" : g_gpsRawFix ? "weak fix" : "searching");
     if (g_gpsFix != g_gpsFixWas) { g_gpsFixWas = g_gpsFix; g_gpsFixChangeMs = millis(); }
 
     // Auto sync: once after boot, then daily.
@@ -1942,6 +1968,10 @@ void gpsDump() {
     Serial.printf("[GPS] sky: %d in view, %d heard, best %d dB-Hz\n", inView, heard, best);
     Serial.printf("[GPS] level: %s, error estimate %.0f m (%s), reports positions up to %u m\n", g_gpsFix ? gpsLevel() : "no fix",
                   g_gpsFix ? gpsAccM() : 0.0f, g_gpsGstAt && millis() - g_gpsGstAt < 5000 ? "receiver" : "from HDOP", (unsigned)kGpsPaccM);
+    if (g_gpsPosValid) Serial.printf("[GPS] position %.5f, %.5f, %lu s old\n", g_gpsLat, g_gpsLon, (unsigned long)((millis() - g_gpsPosAt) / 1000));
+    else Serial.println("[GPS] position none");
+    Serial.printf("[GPS] fix rule: %u+ satellites for %u s (keeps with %u); receiver fix now %s, %lu s of weak fix not used since boot\n",
+                  (unsigned)kGpsMinSats, (unsigned)(kGpsFixHoldMs / 1000), (unsigned)kGpsKeepSats, g_gpsRawFix ? "yes" : "no", (unsigned long)g_gpsWeakSecs);
     Serial.printf("[GPS] warm start: %s; database entries sent %u, accepted %u, refused %u\n", g_gpsAssistNote,
                   (unsigned)g_dbdSent, (unsigned)g_mgaAck, (unsigned)g_mgaNak);
     { char rf[96]; gpsRfText(rf, sizeof(rf)); Serial.printf("[GPS] RF (last poll): %s\n", rf); }
@@ -16912,6 +16942,7 @@ void fieldLogLine(const char* why) {
     if (!g_cfg.gpsOn) snprintf(gps, sizeof(gps), "off");
     else if (!g_gpsAllowed) snprintf(gps, sizeof(gps), "resting");
     else if (g_gpsFix) snprintf(gps, sizeof(gps), "FIX-%s acc=%.0fm used=%u", gpsLevel(), gpsAccM(), (unsigned)g_gpsSats);
+    else if (g_gpsRawFix) snprintf(gps, sizeof(gps), "weak used=%u", (unsigned)g_gpsSats);
     else snprintf(gps, sizeof(gps), "nofix");
     if (g_gpsFix && g_gpsPosValid) snprintf(pos, sizeof(pos), "%.5f,%.5f", g_gpsLat, g_gpsLon);
     char rf[96];

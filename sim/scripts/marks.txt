@@ -2,6 +2,8 @@
 # Alt+J = a new marker at the map cross; the form; one marker; the triangle on the map.
 # Uses the simulator's GPS position. marks_after.txt (same device name) checks a restart.
 expect 60000 [BOOT] ready
+# A fix counts after 5+ satellites have held 5 s (gps_weak_fix.txt): wait for the position.
+wait 8000
 wait 1500
 serial wiz skip
 wait 1000

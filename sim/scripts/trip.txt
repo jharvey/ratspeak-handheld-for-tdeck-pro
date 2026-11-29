@@ -2,6 +2,8 @@
 # the radio goes away for months. A fresh radio has things to do; setting Home and the daily
 # contact turns those lines to OK.
 expect 60000 [BOOT] ready
+# A fix counts after 5+ satellites have held 5 s (gps_weak_fix.txt): wait for the position.
+wait 8000
 wait 1500
 serial wiz skip
 wait 1000
