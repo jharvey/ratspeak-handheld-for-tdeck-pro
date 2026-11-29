@@ -73,6 +73,11 @@ This writes the bootloader, the partition table and the app, then waits for the 
 start and prints its address. A new radio then opens the setup wizard
 ([2.3](#23-first-start-the-setup-wizard)).
 
+**After a first flash the battery % is not calibrated.** Run the battery once from full to
+empty and back to full ([2.4](#24-calibrate-the-battery-once)) before you trust the % or the
+time left. The same goes after `--erase`. A later update (`flash_app.py`, the SD card or
+WiFi) keeps the calibration.
+
 **A radio that already runs RatSpeak** (an update; messages, contacts and settings are kept):
 
 ```bash
@@ -146,7 +151,11 @@ message.
 
 ### 2.4 Calibrate the battery (once)
 
-On a new radio the battery % is only a rough guess (one unit showed 62 % when it was full).
+On a new radio, and after the first flash of RatSpeak (or a flash with `--erase`), the
+battery % is only a rough guess (one unit showed 62 % when it was full; another showed 0 %
+with hours left). Until this is done, things that check the % can be wrong too: the
+low-battery notice, and the firmware update over WiFi, which is refused on battery under
+10 %.
 
 1. Charge it full: leave it on a charger until the Battery page (**M**, **S**, **6**) says
    full. Use a wall charger or a PC port that really charges.

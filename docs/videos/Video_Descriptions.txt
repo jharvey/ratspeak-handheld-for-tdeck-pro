@@ -114,7 +114,9 @@ Steps:
 8. The home screen appears: the identity card with the new name and address. Overlay box:
    "This is your address: others add you with it, or you announce so they find you (see
    Search_for_others.mp4)".
-9. Battery calibration (first full cycle). The battery % is only a rough guess on a new
+9. Battery calibration (first full cycle). Needed once after RatSpeak is put on a radio
+   for the first time (first flash, or a flash with --erase); a later update keeps it. The
+   battery % is only a rough guess on a new
    unit (one unit showed 62% when it was really full). Show it in three short scenes:
    a. Charge to full: leave it on USB until the battery icon / battery page (Settings, 6
       Battery) says full or charged. This takes a few hours; use a wall charger or a PC port
@@ -380,8 +382,8 @@ Steps:
 7. ^ twice to go back.
 
 Overlays:
-- Step 6: "New radio, or the % looks wrong? Charge it full. Use it until it switches itself
-  off. Charge it full again. Now the % is right."
+- Step 6: "New radio, first time RatSpeak is put on it, or the % looks wrong? Charge it
+  full. Use it until it switches itself off. Charge it full again. Now the % is right."
 
 End: the unit goes back to the idle screen.
 

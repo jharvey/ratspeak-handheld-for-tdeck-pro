@@ -73,7 +73,9 @@ python tools/flash_app.py COM7                 # a unit that already runs RatSpe
 The image is in [`firmware/`](firmware/) (`tdeck_pro_standalone.bin`; the `.txt` beside it
 names the source commit and sha256). If a unit does not answer: hold the top side button,
 press and release the bottom one, let go, and run the command again. The first start opens
-a short setup wizard. Maps go on the SD card: see [tools/maptiles](tools/maptiles/README.md).
+a short setup wizard. After a first flash the battery % is not calibrated: run the battery
+once from full until the unit switches itself off, then charge it full again
+([manual 2.4](docs/User_Manual.md#24-calibrate-the-battery-once)). Maps go on the SD card: see [tools/maptiles](tools/maptiles/README.md).
 
 ## Documents
 

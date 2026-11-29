@@ -172,7 +172,7 @@ wait 8000
 # --- Part E: battery care
 caption Part E: keep the battery % right.
 wait 1500
-note 9000 New radio, or the % looks wrong? Charge it full. Use it until it switches itself off. Charge it full again. Now the % and "time left" are right.
+note 9000 New radio, first time RatSpeak is put on it, or the % looks wrong? Charge it full. Use it until it switches itself off. Charge it full again. Now the % and "time left" are right.
 wait 9500
 caption "Is the cheese safe?" "The cheese is always safe." The battery was not. Charge before you go.
 wait 6000

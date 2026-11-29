@@ -60,7 +60,7 @@ key V
 wait 500
 key V
 wait 4000
-note 9000 New radio, or the % looks wrong? Charge it full. Use it until it switches itself off. Charge it full again. Now the % is right.
+note 9000 New radio, first time RatSpeak is put on it, or the % looks wrong? Charge it full. Use it until it switches itself off. Charge it full again. Now the % is right.
 wait 9500
 caption ^ (Shift) goes back. Leave it on the charger until the Battery page says it is full.
 wait 1500

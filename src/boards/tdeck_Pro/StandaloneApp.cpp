@@ -19150,7 +19150,7 @@ void handleSerialLine(char* p) {
     } else if (!strcmp(p, "fwnet")) {
         // Firmware update over WiFi from the relay (remote/NetConsole.h; tools/fw_update.py).
         if (g_usbDrive) Serial.println("[FWNET] refused: USB drive mode is on");
-        else if (g_bat.valid && !g_bat.usb && g_bat.pct < 30) Serial.printf("[FWNET] refused: battery %d%%, charge or plug in first\n", g_bat.pct);
+        else if (g_bat.valid && !g_bat.usb && g_bat.pct < 10) Serial.printf("[FWNET] refused: battery %d%% is under 10%%, charge or plug in first\n", g_bat.pct);
         else if (!netcon::fwStart(kFwMarker)) Serial.printf("[FWNET] refused: %s\n", netcon::fwWhy());
         else Serial.printf("[FWNET] downloading from the relay (running %s, build %s)\n", sysimg::runningSlot(), rsBuildId());
     } else if (!strcmp(p, "netcon") || !strncmp(p, "netcon ", 7)) {

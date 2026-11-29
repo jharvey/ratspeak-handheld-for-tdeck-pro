@@ -64,8 +64,9 @@ THE SERIES
 - Parts: what is in the box and the keys; charging over USB-C; putting RatSpeak on it (web
   flasher); first start (BOOTING banner) and the setup wizard; the home screen and your
   address; swapping contacts with a second unit (Jack and Jill); first message and reply;
-  back to the idle screen. Ends with the battery calibration note: charge full, run it until
-  it switches itself off, charge full again.
+  back to the idle screen. Ends with the battery calibration note: after the first
+  flash the battery % is only a guess, so charge full, run it until it switches itself off,
+  charge full again (once; later updates keep it).
 - Reuses: New_out_of_box_unit_first_turn_on, Contact_exchange, send / read message clips.
 - Shows: wizard, Contacts, contact card share, chat, idle screen, battery.
 - Depends: WAITING ON camera footage of a real unit and a PC (the box, the USB cable, the
@@ -414,7 +415,8 @@ THE SERIES
   is set). Messages that arrive while it is off are not received; the sender's outbox
   keeps trying (see video 20).
 - Part E: battery care: the calibration cycle (charge full, run until it switches itself
-  off, charge full again) and why "time left" is only right after it.
+  off, charge full again), needed once after the first flash, and why "time left" is only
+  right after it.
 - Reuses: the how-to clips Charging_and_battery, Low_battery_notice and
   Battery_empty_wont_turn_on (they keep their own story and names, see THE CAST).
 - Shows: status bar, Settings 5 Power, 6 Battery, Low-battery notice, Diagnostics Check this
