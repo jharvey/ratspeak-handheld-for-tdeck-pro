@@ -1192,8 +1192,14 @@ char    g_gpsStatus[16] = "off";
 // saved, tracked) only with kGpsMinSats satellites in the solution for kGpsFixHoldMs without a
 // break; once accepted it stays while at least kGpsKeepSats remain. Until then the status is
 // "weak fix" and the position is not taken. GPS time is still used (it is right even then).
+// The satellite count alone is not enough: indoors TDP-0E34 gave 5-8 satellite fixes at
+// 10-20 dB-Hz that were 50-70 km off, all with an error estimate of 386 m or more, while real
+// fixes say 3-8 m. So the receiver's estimate must also be within kGpsMaxAccM (kGpsKeepAccM to
+// keep an accepted fix).
 constexpr uint8_t  kGpsMinSats = 5;
 constexpr uint8_t  kGpsKeepSats = 4;
+constexpr float    kGpsMaxAccM = 100.0f;
+constexpr float    kGpsKeepAccM = 300.0f;
 constexpr uint32_t kGpsFixHoldMs = 5000;
 bool     g_gpsRawFix = false;        // the receiver itself says "fix"
 uint32_t g_gpsGoodSince = 0;         // millis() since when it has been good enough, 0 = not
@@ -1201,7 +1207,8 @@ uint32_t g_gpsWeakSecs = 0;          // seconds with a receiver fix that was not
 bool gpsAcceptFix(bool rawValid, bool countSecond) {
     g_gpsRawFix = rawValid;
     const bool had = g_gpsGoodSince && millis() - g_gpsGoodSince >= kGpsFixHoldMs;
-    if (!rawValid || g_gpsSats < (had ? kGpsKeepSats : kGpsMinSats)) {
+    const float acc = gpsAccM();                 // 0 = the receiver gave no estimate
+    if (!rawValid || g_gpsSats < (had ? kGpsKeepSats : kGpsMinSats) || acc > (had ? kGpsKeepAccM : kGpsMaxAccM)) {
         g_gpsGoodSince = 0;
         if (rawValid && countSecond) g_gpsWeakSecs++;
         return false;
@@ -1970,8 +1977,8 @@ void gpsDump() {
                   g_gpsFix ? gpsAccM() : 0.0f, g_gpsGstAt && millis() - g_gpsGstAt < 5000 ? "receiver" : "from HDOP", (unsigned)kGpsPaccM);
     if (g_gpsPosValid) Serial.printf("[GPS] position %.5f, %.5f, %lu s old\n", g_gpsLat, g_gpsLon, (unsigned long)((millis() - g_gpsPosAt) / 1000));
     else Serial.println("[GPS] position none");
-    Serial.printf("[GPS] fix rule: %u+ satellites for %u s (keeps with %u); receiver fix now %s, %lu s of weak fix not used since boot\n",
-                  (unsigned)kGpsMinSats, (unsigned)(kGpsFixHoldMs / 1000), (unsigned)kGpsKeepSats, g_gpsRawFix ? "yes" : "no", (unsigned long)g_gpsWeakSecs);
+    Serial.printf("[GPS] fix rule: %u+ satellites and within %u m for %u s (keeps with %u, %u m); receiver fix now %s, %lu s of weak fix not used since boot\n",
+                  (unsigned)kGpsMinSats, (unsigned)kGpsMaxAccM, (unsigned)(kGpsFixHoldMs / 1000), (unsigned)kGpsKeepSats, (unsigned)kGpsKeepAccM, g_gpsRawFix ? "yes" : "no", (unsigned long)g_gpsWeakSecs);
     Serial.printf("[GPS] warm start: %s; database entries sent %u, accepted %u, refused %u\n", g_gpsAssistNote,
                   (unsigned)g_dbdSent, (unsigned)g_mgaAck, (unsigned)g_mgaNak);
     { char rf[96]; gpsRfText(rf, sizeof(rf)); Serial.printf("[GPS] RF (last poll): %s\n", rf); }
@@ -16942,7 +16949,7 @@ void fieldLogLine(const char* why) {
     if (!g_cfg.gpsOn) snprintf(gps, sizeof(gps), "off");
     else if (!g_gpsAllowed) snprintf(gps, sizeof(gps), "resting");
     else if (g_gpsFix) snprintf(gps, sizeof(gps), "FIX-%s acc=%.0fm used=%u", gpsLevel(), gpsAccM(), (unsigned)g_gpsSats);
-    else if (g_gpsRawFix) snprintf(gps, sizeof(gps), "weak used=%u", (unsigned)g_gpsSats);
+    else if (g_gpsRawFix) snprintf(gps, sizeof(gps), "weak used=%u acc=%.0fm", (unsigned)g_gpsSats, gpsAccM());
     else snprintf(gps, sizeof(gps), "nofix");
     if (g_gpsFix && g_gpsPosValid) snprintf(pos, sizeof(pos), "%.5f,%.5f", g_gpsLat, g_gpsLon);
     char rf[96];
