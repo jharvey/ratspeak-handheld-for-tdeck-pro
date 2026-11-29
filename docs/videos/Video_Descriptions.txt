@@ -68,7 +68,9 @@ SCRIPTED VIDEOS (in the order a new owner needs them)
 
 -- New_out_of_box_unit_first_turn_on.mp4
 
-Status: SCRIPTED.
+Status: SCRIPTED. Steps 6 to 8 (the setup wizard, the home screen, the first announce) are MADE
+29 Nov 2026 as First_start.mp4 (sim/scripts/howto/First_start.txt), with note boxes for the PC
+flashing command and the battery calibration cycle. Remake First_start when the wizard changes.
 Depends: WAITING ON camera footage of a real unit and a PC (steps 1 to 5 and step 9: the
 box, the cable, the BOOT and RESET buttons, the web flasher, the battery time-lapse).
 Steps 6 to 8 (the setup wizard and the home screen) can be recorded on the simulator now.

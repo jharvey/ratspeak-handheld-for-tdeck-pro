@@ -11,6 +11,43 @@ Every screen, one picture each with the keys that reach it: [screens/index.md](s
 
 Keys as of 28 Nov 2026.
 
+## From a new radio to a contact list
+
+Follow these in order; each has a video. The same steps are on the radio itself: Library,
+**Help-0-Start-here**.
+
+1. Put RatSpeak on the radio from a PC: [User Manual 2.1](User_Manual.md#21-put-the-firmware-on-the-radio)
+   (`python tools/flash_new_device.py COM7`). No video: it is one command.
+2. First start, the setup wizard: [First start](#first-start-the-setup-wizard),
+   [First_start.mp4](videos/First_start.mp4).
+3. Calibrate the battery once: charge full, run until it switches itself off, charge full
+   again ([User Manual 2.4](User_Manual.md#24-calibrate-the-battery-once),
+   [Charging_and_battery.mp4](videos/Charging_and_battery.mp4)).
+4. Your first contact: [Add a contact](#add-a-contact), [add_contact.mp4](videos/add_contact.mp4).
+5. More contacts: repeat step 4, or [swap contact cards](#swap-contacts-send-a-contact-card)
+   ([contact_exchange.mp4](videos/contact_exchange.mp4)), or move a whole list at once
+   (Settings, 7 Identity, row 7 Share all contacts; rows 8 and 9 export / import by SD card).
+6. A first message and the reply: [Send a message](#send-a-message), [Read a message](#read-a-message).
+
+## First start: the setup wizard
+
+Video: [First_start.mp4](videos/First_start.mp4)
+
+A new radio opens the setup wizard. The top line reads Setup 1/10 and so on.
+
+1. **Enter** keeps what is shown and goes on; **^** goes back; **0** (SYM + MIC) skips the rest.
+2. Name: **1** (SYM + W), Backspace over the old name, type yours, **Enter**, then **Enter**
+   again to go on.
+3. Time zone (**1** steps through them), then the clock (**1** = 24 h, **2** = 12 h).
+4. Energy mode (**2** = Balanced), idle screen (**1** = Splash), Minimal / Typical /
+   Everything (**2** = Typical), password (**1** = none).
+5. Import contacts: **Enter** skips it. (**1** = listen for another radio's "Share all
+   contacts".)
+6. Done: **Enter** finishes and announces the radio. Home (**M**, **H**) shows your name
+   and address; **N** announces again.
+
+Run the wizard again later: **M**, **S**, **7** (Identity), row 6.
+
 ## The keys you need
 
 | Key | Does |

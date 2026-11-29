@@ -146,16 +146,19 @@ and so on. **Enter** keeps what is shown and goes on, **^** goes back, a number 
 Everything can be changed later in Settings. To run the wizard again: **M**, **S**, **7**
 (Identity), row 6.
 
-Then meet another radio: announce on both ([4.3](#43-contacts-and-announce)) and send a test
-message.
+Then meet another radio: announce on both ([4.3](#43-contacts-and-announce)), save it as a
+contact and send a test message. For more contacts repeat that, swap cards
+([4.4](#44-swap-contact-cards)) or move a whole list at once (Settings, 7 Identity, row 7).
+The whole path on one page: [HowTo.md](HowTo.md#from-a-new-radio-to-a-contact-list).
 
 ### 2.4 Calibrate the battery (once)
 
 On a new radio, and after the first flash of RatSpeak (or a flash with `--erase`), the
 battery % is only a rough guess (one unit showed 62 % when it was full; another showed 0 %
 with hours left). Until this is done, things that check the % can be wrong too: the
-low-battery notice, and the firmware update over WiFi, which is refused on battery under
-10 %.
+low-battery notice, and the firmware update over WiFi, which is refused under 10 % unless USB
+is supplying power (a weak port or data-only cable that lets the battery drain does not
+count).
 
 1. Charge it full: leave it on a charger until the Battery page (**M**, **S**, **6**) says
    full. Use a wall charger or a PC port that really charges.
@@ -950,6 +953,7 @@ is pressed.
 | Topic | Video |
 |---|---|
 | Tour of everything | [Overview.mp4](videos/Overview.mp4) |
+| First start: the setup wizard | [First_start.mp4](videos/First_start.mp4) |
 | Send a message | [send_message.mp4](videos/send_message.mp4) |
 | Read a message | [read_message.mp4](videos/read_message.mp4) |
 | A typical check-up | [typical_checkup.mp4](videos/typical_checkup.mp4) |
@@ -985,8 +989,13 @@ is pressed.
 | Firmware update from the SD card | [Firmware_update_from_SD.mp4](videos/Firmware_update_from_SD.mp4) |
 | A tour of Settings | [Settings_tour.mp4](videos/Settings_tour.mp4) |
 
-Not made yet: a first start of a new radio from the box (needs camera footage) and the ATAK
-feed with a real phone.
+From a new radio to a contact list, in order: First_start, Charging_and_battery (the
+calibration cycle), add_contact, contact_exchange, send_message, read_message. The same steps
+as text: [HowTo.md](HowTo.md#from-a-new-radio-to-a-contact-list), and on the radio in the
+Library, Help-0-Start-here.
+
+Not made yet: unboxing and flashing on camera (the wizard itself is in First_start) and the
+ATAK feed with a real phone.
 
 ---
 

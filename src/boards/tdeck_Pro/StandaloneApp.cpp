@@ -575,6 +575,7 @@ Battery g_bat;
 #if defined(SIMULATOR)
 // Test hooks (simulator only): console "fake bat <pct|off>" and "fake move <metres north>".
 int g_fakeBat = -1;
+int g_fakeMa = -100000;                // console "fake ma <mA|off>": battery current for the fwnet check
 double g_fakeNorthM = 0;
 #endif
 
@@ -1964,6 +1965,18 @@ void gpsHandleSentence(char* line) {
         const uint32_t day = 24UL * 3600UL * 1000UL;
         if (!g_gpsSyncedOnce || millis() - g_gpsLastSyncMs >= day) gpsSyncClock();
     }
+}
+
+// Firmware over WiFi with a battery under 10 %: allowed only when USB really carries the radio.
+// The charger's "power good" alone is not enough: a weak port or a data-only cable can show
+// USB while the battery still drains.
+bool fwnetUsbCarries() {
+    int ma = (int)g_bat.avgMa;
+    bool charging = g_bat.charging;
+#if defined(SIMULATOR)
+    if (g_fakeMa > -100000) { ma = g_fakeMa; charging = ma > 0; }
+#endif
+    return g_bat.usb && (charging || ma >= 0);
 }
 
 void gpsDump() {
@@ -18569,6 +18582,9 @@ void handleSerialLine(char* p) {
     } else if (!strncmp(p, "fake ", 5)) {    // tests: fake bat <pct|off> | fake move <metres north>
         if (!strncmp(p + 5, "bat ", 4)) { g_fakeBat = isdigit((unsigned char)p[9]) ? atoi(p + 9) : -1; readBattery(); }
         else if (!strncmp(p + 5, "move ", 5)) g_fakeNorthM = atof(p + 10);
+#if defined(SIMULATOR)
+        else if (!strncmp(p + 5, "ma ", 3)) g_fakeMa = (isdigit((unsigned char)p[8]) || p[8] == '-') ? atoi(p + 8) : -100000;
+#endif
         Serial.printf("[FAKE] bat %d (now %d%%) north %.0f m\n", g_fakeBat, g_bat.pct, g_fakeNorthM);
 #endif
     } else if (!strcmp(p, "cot") || !strncmp(p, "cot ", 4)) {
@@ -19150,7 +19166,9 @@ void handleSerialLine(char* p) {
     } else if (!strcmp(p, "fwnet")) {
         // Firmware update over WiFi from the relay (remote/NetConsole.h; tools/fw_update.py).
         if (g_usbDrive) Serial.println("[FWNET] refused: USB drive mode is on");
-        else if (g_bat.valid && !g_bat.usb && g_bat.pct < 10) Serial.printf("[FWNET] refused: battery %d%% is under 10%%, charge or plug in first\n", g_bat.pct);
+        else if (g_bat.valid && g_bat.pct < 10 && !fwnetUsbCarries())
+            Serial.printf("[FWNET] refused: battery %d%% is under 10%% and %s\n", g_bat.pct,
+                          g_bat.usb ? "USB is not supplying enough power (battery still draining): use a charger" : "there is no USB power: charge or plug in first");
         else if (!netcon::fwStart(kFwMarker)) Serial.printf("[FWNET] refused: %s\n", netcon::fwWhy());
         else Serial.printf("[FWNET] downloading from the relay (running %s, build %s)\n", sysimg::runningSlot(), rsBuildId());
     } else if (!strcmp(p, "netcon") || !strncmp(p, "netcon ", 7)) {

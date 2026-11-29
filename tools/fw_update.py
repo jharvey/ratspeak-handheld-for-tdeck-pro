@@ -11,7 +11,8 @@ each radio gets the console command "fwnet": it downloads the image over its own
 connection, checks it (app header, RatSpeak marker, SHA-256), writes it to its spare app slot and
 restarts. If the new firmware crashes within 10 s of booting, the radio goes back to the old one.
 Radios are done one at a time; each must come back on the relay with the new build id.
-A radio on battery under 10 % refuses (charge it or plug it in); a radio whose battery gauge
+A radio under 10 % battery refuses unless USB is supplying power (a port that lets the
+battery drain does not count: use a charger); a radio whose battery gauge
 was never calibrated (first flash: one full cycle, manual 2.4) may show a wrong %.
 Needs firmware with "fwnet" (builds from 2026-11-29 on); older ones need USB once
 (python tools/flash_app.py COMx).

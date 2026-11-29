@@ -48,6 +48,8 @@ $videos = @(
     @{ name = "read_message"; title = "Read a message"; main = "ht_alex"
        devices = [ordered]@{ ht_alex = "ALEX"; ht_sam = "SAM" }
        comps = @("companion_sam_send.txt@ht_sam") },
+    @{ name = "First_start"; title = "First start: the setup wizard"; main = "ht_new"
+       devices = [ordered]@{ ht_new = "" } },
     @{ name = "add_contact"; title = "Add a contact"; main = "ht_new"
        devices = [ordered]@{ ht_new = ""; ht_sam = "SAM" }
        comps = @("companion_sam_announce.txt@ht_sam") },

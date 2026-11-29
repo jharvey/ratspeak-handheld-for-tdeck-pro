@@ -1,12 +1,14 @@
-# Firmware update over WiFi (console "fwnet") is refused on battery under 10 %; at 10 % and
-# on USB power the battery does not stop it (the simulator then says "not in simulator").
+# Firmware update over WiFi (console "fwnet") with a battery under 10 %: refused on battery,
+# refused on USB that does not carry the radio (weak port, data-only cable: the battery still
+# drains), allowed on USB that supplies power. At 10 % and more the battery does not stop it.
+# ("not in simulator" = the battery check passed.)
 # Run: run-script.bat scripts\fwnet_battery.txt fb fresh
 usb off
 expect 60000 [BOOT] ready
 serial fake bat 9
 expect 3000 [FAKE] bat 9
 serial fwnet
-expect 3000 [FWNET] refused: battery 9% is under 10%
+expect 3000 [FWNET] refused: battery 9% is under 10% and there is no USB power
 serial fake bat 10
 expect 3000 [FAKE] bat 10
 serial fwnet
@@ -15,5 +17,11 @@ serial fake bat 3
 expect 3000 [FAKE] bat 3
 usb on
 wait 3000
+# USB shows, but the battery still drains at 40 mA: refused.
+serial fake ma -40
+serial fwnet
+expect 3000 [FWNET] refused: battery 3% is under 10% and USB is not supplying enough power
+# USB charges the battery: allowed.
+serial fake ma 300
 serial fwnet
 expect 3000 [FWNET] refused: not in simulator

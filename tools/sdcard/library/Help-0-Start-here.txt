@@ -1,0 +1,33 @@
+HELP: START HERE - FROM A NEW RADIO TO A CONTACT LIST
+
+Keys: M = menu. Enter = OK. ^ (Shift) = back. T / V = up / down. Numbers: hold SYM and press the key with that number (0 = SYM + MIC).
+
+1. PUT RATSPEAK ON THE RADIO (once, from a PC with Python)
+   pip install esptool pyserial
+   python tools/flash_new_device.py COM7     (COM7 = the radio's USB port)
+   No answer? Hold the top side button, press and release the bottom one, let go, run it again.
+   A radio that already runs RatSpeak is updated with flash_app.py, from the SD card (M, S, Storage, 5, 0) or over WiFi; that keeps messages, contacts and settings.
+
+2. FIRST START: THE SETUP WIZARD (Setup 1/10 ... 10/10)
+   Enter keeps what is shown and goes on. A number picks a row. ^ goes back. 0 skips the rest.
+   Name (1 = type your own), time zone, clock, energy mode (Balanced is the everyday one), idle screen, Minimal / Typical / Everything, password (none is fine), import contacts (Enter skips), done.
+   Everything can be changed later: M, S. Run the wizard again: M, S, 7, row 6.
+
+3. CALIBRATE THE BATTERY (once after the first flash)
+   Charge it full. Use it until it switches itself off. Charge it full again. Until then the battery % is only a guess. Later updates keep it. More: Help-9.
+
+4. YOUR FIRST CONTACT (the other radio is nearby)
+   On BOTH radios: M, H (Home), N (Announce ID).
+   P (Peers): every radio heard. Pick the new one, Enter. Press 2, type a name, Enter. It is now in Contacts (C).
+   Do the same on the other radio, or send it your card (step 5). Then test: C, pick the contact, Enter, 1 (Message), type, Enter. More: Help-3, Help-2.
+
+5. MORE CONTACTS
+   One by one: repeat step 4 with each radio. Many radios in Peers? H shows only those heard in the last 10 min / 1 h / 24 h.
+   Send a card: C, row 0 (MyID) or any contact, Enter, 3 (Share), pick who gets it, Enter. The other radio sees [card] name in the chat: Enter on the empty message line saves it. More: Help-4.
+   All contacts from one radio to another at once: on the new radio, wizard step 9, 1 (Listen). On the old one: M, S, 7, row 7 Share all contacts, pick the new radio.
+   By SD card: M, S, 7, row 8 Export writes ratdeckpro/contacts.txt; row 9 Import reads it on the other radio (one "name<TAB>address" per line).
+
+6. NOT HEARING EACH OTHER?
+   Announce again on both. Check both antennas. A message to a contact not heard yet waits in the queue until that radio announces. More: Help-3, and Help-5 for GPS.
+
+Videos of these steps (on a PC, docs/videos): First_start, add_contact, contact_exchange, peer_search, send_message, read_message.

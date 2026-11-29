@@ -19,7 +19,7 @@ Idle screen (M, S, 4, 2, row 8): Splash, Map, Library page or If found. All show
 
 Time left: M, S, 6, row 11 ("about 34 h in Balanced"), also on the idle screen (~34h). It is measured from the real drain after 30 min on battery.
 
-Battery % wrong, a new radio, or RatSpeak just put on it for the first time? The % is only a guess until one full cycle: charge it full, use it until it switches itself off, charge it full again. Later updates keep this. Until then the low-battery notice and the firmware update over WiFi (refused on battery under 10 %) can be off too.
+Battery % wrong, a new radio, or RatSpeak just put on it for the first time? The % is only a guess until one full cycle: charge it full, use it until it switches itself off, charge it full again. Later updates keep this. Until then the low-battery notice and the firmware update over WiFi (refused under 10 % unless a charger is supplying power) can be off too.
 
 Low-battery notice: M, S, 6, row 12. Off by default. Pick the %, and who gets it: once per discharge they get "Battery dying (9%)" with your last position.
 
