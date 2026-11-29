@@ -9,7 +9,7 @@ talk to the units through a control socket (<dir>/ctl.sock, see rscon.py).
   python3 relay.py [--dir ~/rscon] [--port 4404]
 
 The key is read from <dir>/key (one line, made by install.sh). Handshake:
-  unit  -> relay   RSCON1 <name> <dest> <nonceU>
+  unit  -> relay   RSCON1 <name> <dest> <nonceU> [<build>]   (build: firmware id, since 2026-11-28)
   relay -> unit    AUTH <nonceR> <hmac(key, "relay|" nonceU "|" nonceR)>
   unit  -> relay   OK <hmac(key, "unit|" nonceR "|" nonceU)>
 then console text both ways.
@@ -103,9 +103,10 @@ class Relay:
         unit = None
         try:
             hello = (await asyncio.wait_for(reader.readline(), 10)).decode(errors="replace").split()
-            if len(hello) != 4 or hello[0] != "RSCON1":
+            if len(hello) not in (4, 5) or hello[0] != "RSCON1":
                 return
-            _, name, dest, nu = hello
+            name, dest, nu = hello[1:4]
+            build = hello[4] if len(hello) == 5 else "old(no-build-id)"
             nr = secrets.token_hex(8)
             writer.write(("AUTH %s %s\n" % (nr, mac(self.key, "relay|%s|%s" % (nu, nr)))).encode())
             await writer.drain()
@@ -118,9 +119,10 @@ class Relay:
                 old.writer.close()
                 old.close("replaced by a new connection")
             unit = Unit(name, dest, ip, writer, self.logdir)
+            unit.build = build
             self.units[dest] = unit
             unit.write_log("### relay: connected from %s" % ip)
-            print(ts(), "connected", name, dest, ip, flush=True)
+            print(ts(), "connected", name, dest, ip, build, flush=True)
             while True:
                 data = await reader.read(4096)
                 if not data:
@@ -144,7 +146,8 @@ class Relay:
             out = lambda s: writer.write((s + "\n").encode())
             if cmd == "list":
                 for u in self.units.values():
-                    out("%-12s %s %-15s up %5d s  %d KB" % (u.name, u.dest, u.ip, time.time() - u.since, u.rx >> 10))
+                    out("%-12s %s %-15s up %5d s  %5d KB  %s" % (u.name, u.dest, u.ip, time.time() - u.since,
+                                                                 u.rx >> 10, getattr(u, "build", "?")))
                 if not self.units:
                     out("(no units connected)")
                 await writer.drain()

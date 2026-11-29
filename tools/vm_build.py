@@ -89,7 +89,15 @@ def main():
     sync(a.full)
     if a.sync_only:
         return
-    r = ssh("cd ~/%s && %s run -e %s" % (REMOTE, PIO, a.env))
+    # The build id (firmware console "ver", the relay list, tools/fw_versions.py): written as
+    # one generated file on the VM only, so just that file recompiles.
+    import time
+    src = git_lines("rev-parse", "HEAD")[0]
+    dirty = git_lines("status", "--porcelain", "--untracked-files=no", "--", ".", ":!firmware")
+    build_id = "%s_%s%s" % (time.strftime("%Y-%m-%dT%H:%M"), src[:7], "+" if dirty else "")
+    gen = 'const char* rsBuildId() { return "%s"; }\n' % build_id
+    r = ssh("printf '%%s' '%s' > ~/%s/src/boards/tdeck_Pro/BuildId.gen.cpp && cd ~/%s && %s run -e %s"
+            % (gen, REMOTE, REMOTE, PIO, a.env))
     if r.returncode:
         sys.exit("[vm] build FAILED")
     dst = os.path.join(OUT, a.env)
@@ -99,10 +107,10 @@ def main():
     if r.returncode:
         sys.exit("[vm] copy back failed")
     print("[vm] firmware: %s/firmware.bin (%d bytes)" % (dst, os.path.getsize(dst + "/firmware.bin")))
-    store(a.env, dst + "/firmware.bin", a.commit)
+    store(a.env, dst + "/firmware.bin", a.commit, build_id)
 
 
-def store(env, fw, commit):
+def store(env, fw, commit, build_id="?"):
     """firmware/<env>.bin + firmware/<env>.txt (source commit, sha256) in the repo, so the
     PC flashes the committed image without building (tools/flash_app.py). --commit commits
     just those two files and pushes."""
@@ -116,6 +124,7 @@ def store(env, fw, commit):
     shutil.copyfile(fw, os.path.join(d, env + ".bin"))
     sha = hashlib.sha256(open(fw, "rb").read()).hexdigest()
     with open(os.path.join(d, env + ".txt"), "w", newline="\n") as f:
+        f.write("build %s\n" % build_id)
         f.write("env %s\nsource %s%s\nbuilt %s on %s (tools/vm_build.py)\nsize %d\nsha256 %s\n"
                 % (env, src, " + uncommitted changes" if dirty else "", time.strftime("%Y-%m-%d %H:%M"),
                    HOST, os.path.getsize(fw), sha))

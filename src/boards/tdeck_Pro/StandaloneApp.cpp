@@ -62,6 +62,12 @@
 
 // Shown on the boot screen and in Settings (bump with each release to the units).
 #define RATSPEAK_FW_VERSION "v0.1"
+// Which build this is, one word: "<yyyy-mm-dd>T<hh:mm>_<source commit>[+]" ("+" = uncommitted
+// changes in it). The relay lists it for every unit (tools/fw_versions.py: latest or not).
+// tools/vm_build.py writes the strong definition (BuildId.gen.cpp, on the VM only) before each
+// build; anything else (simulator, a local build) gets this one. Console "ver", the boot line and
+// the boot screen show it; tools/fw_versions.py lists which units run the latest image.
+__attribute__((weak)) const char* rsBuildId() { return "local build"; }
 #include "hal/Keyboard.h"
 #include "hal/UsbDrive.h"
 #include "hal/SysImage.h"
@@ -14285,7 +14291,10 @@ void drawBootSplash() {
     else if (g_bat.valid)         snprintf(l2, sizeof(l2), "on battery, %d%%", g_bat.pct);
     else                          snprintf(l2, sizeof(l2), "starting up");
     paintIdleEarly();
-    idleBanner("BOOTING " RATSPEAK_FW_VERSION, l2);
+    char l1[40];
+    const char* us = strchr(rsBuildId(), '_');          // the commit part fits the banner
+    snprintf(l1, sizeof(l1), "BOOTING %s %.8s", RATSPEAK_FW_VERSION, us ? us + 1 : rsBuildId());
+    idleBanner(l1, l2);
     // Full refresh: after a reset (side button) the panel's previous-image RAM is cleared, so a
     // partial update showed nothing (white). Full is also quicker here (1.1 s vs 1.9 s).
     g_display.fullRefresh();
@@ -17083,8 +17092,8 @@ void soakLoad() {
 #else
     const int rr = 0;
 #endif
-    soakLog("BOOT reset=%d fw=%s peers=%u mean=%umin bat=%.3fV %d%% usb=%d", rr, RATSPEAK_FW_VERSION,
-            (unsigned)g_soak.n, (unsigned)g_soak.meanMin, g_bat.volts, g_bat.pct, g_bat.usb ? 1 : 0);
+    soakLog("BOOT reset=%d fw=%s build=%s peers=%u mean=%umin bat=%.3fV %d%% usb=%d", rr, RATSPEAK_FW_VERSION,
+            rsBuildId(), (unsigned)g_soak.n, (unsigned)g_soak.meanMin, g_bat.volts, g_bat.pct, g_bat.usb ? 1 : 0);
     soakSetup();
 }
 
@@ -18984,6 +18993,8 @@ void handleSerialLine(char* p) {
         Serial.println("[BAT] empty screen shown (preview; a key wakes)");
     } else if (!strcmp(p, "id")) {
         Serial.printf("[ID] dest=%s name=%s\n", g_destHex, g_selfName);
+    } else if (!strcmp(p, "ver")) {
+        Serial.printf("[VER] %s build %s name=%s\n", RATSPEAK_FW_VERSION, rsBuildId(), g_selfName);
     } else if (!strncmp(p, "txp", 3) && (p[3] == ' ' || p[3] == 0)) {
         if (p[3]) {
             int v = atoi(p + 4);
@@ -19591,6 +19602,7 @@ bool begin() {
     Serial.println();
     Serial.println("========================================");
     Serial.println(" RatSpeak T-Deck Pro - standalone");
+    Serial.printf(" %s build %s\n", RATSPEAK_FW_VERSION, rsBuildId());
     Serial.println("========================================");
     bootMark("start");
     sysimg::bootCheck();

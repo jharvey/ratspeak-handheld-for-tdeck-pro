@@ -322,6 +322,11 @@ bool dialTls(Conn& c, const char* pub) {
 }
 
 // Greeting and key check both ways. false = closed (g_err says why).
+}  // namespace (reopened below)
+}  // namespace netcon
+const char* rsBuildId();                     // StandaloneApp.cpp / BuildId.gen.cpp
+namespace netcon {
+namespace {
 bool handshake(Conn& s, const Cfg& c) {
     uint8_t rnd[8];
     esp_fill_random(rnd, sizeof(rnd));
@@ -333,7 +338,8 @@ bool handshake(Conn& s, const Cfg& c) {
     strlcpy(dest, g_dest, sizeof(dest));
     portEXIT_CRITICAL(&g_cfgMux);
     for (char* p = name; *p; p++) if (*p == ' ') *p = '_';
-    snprintf(line, sizeof(line), "RSCON1 %s %s %s\n", name, dest, nu);
+    // The fifth word, the firmware build, lets the relay list what each unit runs.
+    snprintf(line, sizeof(line), "RSCON1 %s %s %s %s\n", name, dest, nu, rsBuildId());
     if (!sendAll(s, line, strlen(line), 5000)) { snprintf(g_err, sizeof(g_err), "relay closed"); return false; }
     if (!recvLine(s, line, sizeof(line), 10000)) { snprintf(g_err, sizeof(g_err), "relay did not answer"); return false; }
     char nr[40] = "", mac[80] = "";
