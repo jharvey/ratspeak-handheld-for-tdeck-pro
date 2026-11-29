@@ -19,6 +19,7 @@ What this folder is
   they are written), then:
   - Depends: CAN BE MADE NOW, or WAITING ON <what is missing>.
   - Remake when: the feature whose arrival changes the screens this video shows.
+- All three made videos (02, 20, 31) were made again on 29 Nov 2026 from firmware 507d6be.
 - The videos are recorded on the simulator. It shows the device screen and keys, one unit
   or two side by side, and plays sound. It cannot show the box, cables, a PC screen or
   three units; an entry that needs those says so on its Depends line.
