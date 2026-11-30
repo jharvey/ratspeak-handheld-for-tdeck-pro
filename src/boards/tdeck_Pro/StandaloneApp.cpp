@@ -1178,6 +1178,7 @@ bool nmeaDegrees(const char* v, const char* hemi, double& out) {
     if (hemi[0] == 'S' || hemi[0] == 'W') out = -out;
     return true;
 }
+uint32_t g_gpsPosEpoch = 0;                  // clock time of that position (0 = not known)
 void gpsNotePosition(const char* lat, const char* ns, const char* lon, const char* ew) {
     double la, lo;
     if (!nmeaDegrees(lat, ns, la) || !nmeaDegrees(lon, ew, lo)) return;
@@ -1185,6 +1186,8 @@ void gpsNotePosition(const char* lat, const char* ns, const char* lon, const cha
     la += g_fakeNorthM / 111320.0;            // console "fake move <metres north>" (tests)
 #endif
     g_gpsLat = la; g_gpsLon = lo; g_gpsPosValid = true; g_gpsPosAt = millis();
+    const time_t now = time(nullptr);
+    g_gpsPosEpoch = now > 1600000000 ? (uint32_t)now : 0;
 }
 char    g_gpsStatus[16] = "off";
 // When the receiver's fix counts. With 3 or 4 weak satellites the M10 reports positions that
@@ -1470,6 +1473,7 @@ void gpsLastRestore() {                      // at boot
     g_gpsLat = g_gpsLast.lat; g_gpsLon = g_gpsLast.lon;
     g_gpsPosValid = true;
     g_gpsPosAt = millis() - ageS * 1000UL;
+    g_gpsPosEpoch = g_gpsLast.fixEpoch;      // 0 = saved while the clock was not set
     Serial.printf("[GPS] last position kept: %.5f, %.5f, %lu min old\n", g_gpsLat, g_gpsLon, (unsigned long)(ageS / 60));
 }
 
@@ -2327,6 +2331,12 @@ bool usableName(const std::string& n) {
 
 bool grpName(const uint8_t h[16], char* out, size_t n);   // a group's row / thread address ("Groups: data")
 
+bool hasLocalName(const uint8_t peer[16]) {       // named on this radio = a saved contact
+    for (const auto& ln : g_localNames)
+        if (ln.used && !memcmp(ln.peer, peer, 16)) return true;
+    return false;
+}
+
 void peerName(const uint8_t peer[16], char* out, size_t n) {
     if (isSelf(peer)) { snprintf(out, n, "%s", g_selfName); return; }
     if (grpName(peer, out, n)) return;
@@ -2493,7 +2503,21 @@ const char* peersHeardText() {
 }
 
 void appendAnnounced(bool savedOnly, bool withSignal) {
-    for (const auto& node : g_announceMgr.nodes()) {
+    // Peers (withSignal): the radio heard last comes first, so the one that just announced
+    // (the person next to you) is row 1. Radios not heard since this start come last.
+    const auto& all = g_announceMgr.nodes();
+    std::vector<uint16_t> order(all.size());
+    for (size_t i = 0; i < all.size(); i++) order[i] = (uint16_t)i;
+    if (withSignal) {
+        const uint32_t now = millis();
+        std::stable_sort(order.begin(), order.end(), [&](uint16_t a, uint16_t b) {
+            const uint32_t ka = all[a].lastSeen ? now - all[a].lastSeen : 0xFFFFFFFFu;
+            const uint32_t kb = all[b].lastSeen ? now - all[b].lastSeen : 0xFFFFFFFFu;
+            return ka < kb;
+        });
+    }
+    for (const uint16_t oi : order) {
+        const auto& node = all[oi];
         if (node.hash.size() != 16) continue;
         if (savedOnly && !node.saved) continue;
         if (isSelf(node.hash.data())) continue;
@@ -8150,8 +8174,8 @@ void mapNote(int top, int h) {
 void gpsFixClock(char* out, size_t n) {
     out[0] = 0;
     struct tm nowT, t;
-    if (!g_gpsPosValid || !localNow(nowT)) return;
-    const time_t ft = time(nullptr) - (time_t)((millis() - g_gpsPosAt) / 1000UL);
+    if (!g_gpsPosValid || !g_gpsPosEpoch || !localNow(nowT)) return;
+    const time_t ft = (time_t)g_gpsPosEpoch;
     localtime_r(&ft, &t);
     char c[12];
     if (g_cfg.clock12) snprintf(c, sizeof(c), "%d:%02d %s", t.tm_hour % 12 ? t.tm_hour % 12 : 12, t.tm_min, t.tm_hour < 12 ? "AM" : "PM");
@@ -8556,7 +8580,8 @@ void gpsPosText(char* out, size_t n) {
         if (a < 90) snprintf(age, sizeof(age), "%us", (unsigned)a);
         else if (a < 5400) snprintf(age, sizeof(age), "%um", (unsigned)((a + 30) / 60));
         else snprintf(age, sizeof(age), "%uh", (unsigned)((a + 1800) / 3600));
-        snprintf(out, n, "fix %s old, %s", age, st);
+        if (a >= 40UL * 86400UL - 60) snprintf(out, n, "old fix, %s", st);      // 40 days or more, or time not known
+        else snprintf(out, n, "fix %s old, %s", age, st);
     } else if (g_cfg.hasPos) {
         snprintf(out, n, "saved pos, %s", st);
     } else {
@@ -12551,6 +12576,10 @@ void renderCard() {
             else snprintf(sub, sizeof(sub), "none yet (1 = shown first)");
         }
         snprintf(line, sizeof(line), "%d : %s", i + 1, kCardActs[i]);
+        if (i == 1 && !isSelf(g_cardPeer) && !hasLocalName(g_cardPeer)) {   // not a contact yet
+            snprintf(line, sizeof(line), "2 : Save as contact");
+            snprintf(sub, sizeof(sub), "Enter keeps the name, or type one");
+        }
         listRow(y, line, sub, i == g_cardSel);
         addHit(2, y, W - 4, ROW_H, H_CARD, i);
         y += ROW_H;
@@ -14081,6 +14110,42 @@ void sdGbText(uint32_t mb, char* out, size_t n) {
 // nothing to show are left out (no card, no position, If found not filled in; locked: no
 // map or Library page). Battery about to go flat: stay on If found, which e-ink keeps.
 uint32_t g_idleRotN = 0;
+int g_idleWifiX = -1;                        // centre of the WiFi mark on the top banner, -1 = none
+// The WiFi mark: a dot with three arcs above it, as on a phone. Signal: 3 arcs = strong
+// (-55 dBm or better), 2 = good (-67), 1 = fair (-78), dot only = weak. Not connected: the
+// whole fan with a bold line through it.
+// Stamped on the frame after LVGL has drawn (like the logo).
+void stampIdleWifi() {
+    if (g_idleWifiX < 0) return;
+    const bool ink = !g_cfg.dark;
+    const int cx = g_idleWifiX, cy = 15;
+    const bool up = wifiConnected();
+    const int rssi = up ? (int)WiFi.RSSI() : -200;
+    const int arcs = !up ? 0 : rssi >= -55 ? 3 : rssi >= -67 ? 2 : rssi >= -78 ? 1 : 0;
+    for (int dy = -14; dy <= 0; dy++)
+        for (int dx = -11; dx <= 11; dx++) {
+            const int d2 = dx * dx + dy * dy;
+            bool on = false;
+            if (d2 <= 2) on = true;                                       // the dot
+            else if (abs(dx) <= -dy) {                                    // the fan: 45 degrees each side
+                for (int k = 0; k < 3 && !on; k++) {
+                    const int r = 5 + k * 4;                              // 5, 9, 13
+                    if (d2 >= r * r - r && d2 < (r + 2) * (r + 2) - r) on = !up || k < arcs;
+                }
+            }
+            if (on) g_display.setPixel(cx + dx, cy + dy, ink);
+        }
+    if (!up)
+        for (int i = 0; i < 24; i++)
+            for (int t = 0; t < 2; t++) {
+                // a bold line with a white edge above and below, so it stands out from the arcs
+                const int x = cx - 12 + i, y = cy - 1 - (i * 13) / 23;
+                g_display.setPixel(x, y + t, ink);
+                g_display.setPixel(x, t ? y + 2 : y - 1, !ink);
+                g_display.setPixel(x, t ? y + 3 : y - 2, !ink);
+            }
+    g_display.markDirty();
+}
 uint8_t g_idlePainted = IDLE_SPLASH;         // the screen paintIdle drew last
 bool idleDying() { return g_bat.valid && !g_bat.usb && g_bat.pct < 1; }
 uint8_t idleScreenNow() {
@@ -14124,26 +14189,29 @@ void drawIdleTop() {
     // Right: the time (with the zone when it fits beside the battery) and the date.
     snprintf(line, sizeof(line), "%s %s", t, tzCur().name);
     if (textW(line) > W - 4 - 84) snprintf(line, sizeof(line), "%s", t);
-    // Between them: the WiFi signal, 1 to 4 bars; no bars and a line through = not connected.
+    // Between them: the WiFi signal as a fan (a dot and up to three arcs); not connected =
+    // the fan with a line through.
     // (Not in Minimal mode.) The time zone gives way when there is no room for it.
     if (!minimalMode()) {
-        const int gl = 26 + textW(bat) + 5;
-        if (W - 5 - textW(line) - 5 - gl < 20) snprintf(line, sizeof(line), "%s", t);
+        // ... and the GPS: "GPS" with 1 to 4 bars (1 = a weak fix that is not used, 2 = 5 or 6
+        // satellites, 3 = 7 or 8, 4 = 9 and more); a line through it = no position now.
+        const int gl = 26 + textW(bat) + 5, gpsW = smallW("GPS") + 4 + 15, both = 22 + 6 + gpsW;
+        if (W - 5 - textW(line) - 5 - gl < both) snprintf(line, sizeof(line), "%s", t);
         const int gr = W - 5 - textW(line) - 5;
-        if (gr - gl >= 20) {
-            const int x = (gl + gr) / 2 - 9, base = 16;
-            const bool up = wifiConnected();
-            const int rssi = up ? (int)WiFi.RSSI() : -200;
-            const int bars = !up ? 0 : rssi >= -55 ? 4 : rssi >= -67 ? 3 : rssi >= -78 ? 2 : 1;
+        if (gr - gl >= both) {
+            const int pad = (gr - gl - both) / 3;
+            g_idleWifiX = gl + pad + 11;
+            const int gx = gr - pad - gpsW, bx = gx + smallW("GPS") + 4, base = 16;
+            const bool have = g_gpsFix || gpsCurrent();
+            const int bars = g_gpsFix ? (g_gpsSats >= 9 ? 4 : g_gpsSats >= 7 ? 3 : 2) : g_gpsRawFix ? 1 : have ? 2 : 0;
+            smallText(gx, 3, "GPS", true);
             for (int i = 0; i < 4; i++) {
-                const int h = 4 + i * 3, bx = x + i * 5;
-                if (i < bars) fillRect(bx, base - h, 3, h);
-                else if (up) fillRect(bx, base - 2, 3, 2);
-                else { fillRect(bx, base - h, 1, h); fillRect(bx + 2, base - h, 1, h); fillRect(bx, base - h, 3, 1); fillRect(bx, base - 1, 3, 1); }
+                const int h = i < bars ? 3 + i * 3 : 1;
+                fillRect(bx + i * 4, base - h, 3, h);
             }
-            if (!up) for (int i = 0; i < 22; i++) fillRect(x - 2 + i, base - (i * 14) / 21, 2, 2);
-        }
-    }
+            if (!have && !g_gpsRawFix) fillRect(gx - 2, 9, gpsW + 4, 2);
+        } else g_idleWifiX = gr - gl >= 22 ? (gl + gr) / 2 : -1;   // the WiFi fan is drawn by stampIdleWifi, after the frame
+    } else g_idleWifiX = -1;
     text(W - 5 - textW(line), 1, line);
     text(W - 5 - textW(md), 18, md);
     // Middle of the second line: the SD card, "SD 32G/12G free" = size / free; "SD" struck
@@ -14159,7 +14227,7 @@ void drawIdleTop() {
             snprintf(sd, sizeof(sd), "SD %s/%s free", a, b);
             if (smallW(sd) > gr - gl) snprintf(sd, sizeof(sd), "SD %s/%s", a, b);
             if (smallW(sd) > gr - gl) snprintf(sd, sizeof(sd), "%s/%s", a, b);
-            smallCentre(cx, 21, sd);
+            smallText(gl, 21, sd, false);        // left, beside the time left
         } else {
             const int w = textW("SD");
             text(cx - w / 2, 18, "SD", true);
@@ -14227,6 +14295,7 @@ void paintIdle() {
     }
     drawIdleFoot("press a KEY to wake");
     lv_refr_now(nullptr);
+    stampIdleWifi();
     drawLogo(W / 2, kIdleMapTop + 50);       // stamped after LVGL so the clear does not wipe it
 }
 
@@ -14240,6 +14309,7 @@ bool paintIdleLibrary() {
         label(0, 162, W, 18, "(no SD card)");
         drawIdleFoot("press a KEY to wake");
         lv_refr_now(nullptr);
+    stampIdleWifi();
         return true;
     }
     char path[96];
@@ -14259,6 +14329,7 @@ bool paintIdleLibrary() {
             label(0, 162, W, 18, "(ratdeckpro/library on the SD card)");
             drawIdleFoot("press a KEY to wake");
             lv_refr_now(nullptr);
+    stampIdleWifi();
             return true;
         }
         snprintf(path, sizeof(path), "%s/%s", kLibDir, g_libFiles[0].name);
@@ -14283,6 +14354,7 @@ bool paintIdleLibrary() {
     for (int l = 0; l < n; l++) text(6, kIdleMapTop + 22 + l * kLibLineH, lines[l], false, W - 10);
     drawIdleFoot("press a KEY to wake");
     lv_refr_now(nullptr);
+    stampIdleWifi();
     return true;
 }
 
@@ -14336,6 +14408,7 @@ void paintIdleFound() {
     }
     drawIdleFoot("press a KEY to wake");
     lv_refr_now(nullptr);
+    stampIdleWifi();
 }
 
 // Idle screen "Map" (S.4.2 "Idle screen"): the map centred on the GPS fix, else the
@@ -14397,6 +14470,7 @@ bool paintIdleMap() {
     else { gpsPosText(pos, sizeof(pos)); strlcpy(g_idleMapPos, g_gpsPosValid ? pos : "", sizeof(g_idleMapPos)); }
     gpsFixClock(clk, sizeof(clk));
     if (clk[0]) snprintf(when, sizeof(when), "last GPS position: %s", clk);
+    else if (g_gpsPosValid) snprintf(when, sizeof(when), "last GPS position: old, time not known");
     else snprintf(when, sizeof(when), g_cfg.hasPos ? "no GPS position yet: saved position" : "no GPS position yet: card start view");
     const int mapBottom = kIdleMapBottom - kIdleGpsH;
     box(0, mapBottom, W, kIdleGpsH + 1, 1);
@@ -14405,6 +14479,7 @@ bool paintIdleMap() {
     drawIdleFoot("press a KEY to wake");
     mapNote(kIdleMapTop, mapBottom - kIdleMapTop);
     lv_refr_now(nullptr);
+    stampIdleWifi();
     mapContactsFeed();                       // contacts' last positions on the idle map too
     mapview::draw(mapPixel, 0, kIdleMapTop, W, mapBottom - kIdleMapTop, g_cfg.dark);
     g_mapKeepW = 0;
@@ -14437,11 +14512,14 @@ void updateIdle() {
     const bool swapped = idleScreenNow() != g_idlePainted;   // the minute's turn, or the battery ran down
     if (swapped) { g_idleMapHeld = false; Serial.printf("[IDLE] rotate: %s\n", kIdleScreenName[idleScreenNow()]); }
     paintIdle();
-    if (swapped && millis() - g_idleFullMs < kIdleFullEveryMs) { g_display.refreshIfDirty(); return; }   // whole screen changed
-    // Partial updates drive the ink less hard: after many, black text looks grey. Nobody is
-    // using the screen here, so a full refresh every half hour costs nothing in the way.
-    if (millis() - g_idleFullMs >= kIdleFullEveryMs) { g_display.fullRefresh(); g_idleFullMs = millis(); }
-    else g_display.refreshIfDirty(3);           // top line and bottom line as separate bands
+    // No full refresh here: its black / white flash is kept for alarms. A plain partial update
+    // drives only the pixels that change, and text that stayed (the date, "~4h", the battery
+    // picture) faded to grey beside the freshly drawn clock within minutes (TDP-179C
+    // 2026-11-30). So the top banner is re-inked every time (all its black driven black
+    // again, no flash); a new screen (Rotate) re-inks the whole panel; anything else that
+    // changed lower down goes as a normal partial update.
+    if (swapped) g_display.reinkRefresh(0, H);
+    else { g_display.reinkRefresh(0, kIdleMapTop); g_display.refreshIfDirty(3); }
 }
 
 // ---- Boot screen and empty battery ---------------------------------------------------
@@ -14908,6 +14986,7 @@ void startNameEntry(const uint8_t peer[16]) {
         if (!strncmp(cur, hex, strlen(cur))) cur[0] = 0;   // hex placeholder: start empty
     }
     startEntry(Entry::Name, cur);
+    g_entryReplace = cur[0] != 0;            // Enter keeps the name shown; the first key starts a new one
 }
 
 void goScreen(ScreenId s) {
@@ -14937,11 +15016,21 @@ void goScreen(ScreenId s) {
         g_sel = 0;
         g_scroll = 0;
     }
+    const bool newPeers = s == SCR_PEERS && g_screen != SCR_PEERS;
     if (g_screen != s) { g_listScroll = 0; g_filter[0] = 0; }
     g_screen = s;
     if (s == SCR_INBOX || s == SCR_CONTACTS || s == SCR_PEERS) loadRows(s);
     requestRedraw();
     Serial.printf("[UI] -> %s\n", screenName(s));
+    // Opening Peers announces this radio (at most once a minute), so two people who both
+    // open Peers see each other without another key. R announces again.
+    static uint32_t lastPeersAnn = 0;
+    if (newPeers && g_protoReady && (!lastPeersAnn || millis() - lastPeersAnn > 60000UL)) {
+        lastPeersAnn = millis() | 1;
+        doAnnounce();
+        toast("Announced: %s  (R again)", g_announceStr);
+        Serial.printf("[PEERS] announce on open: %s\n", g_announceStr);
+    }
 }
 
 // Settings > Waypoints > row: leave Settings, map over the Inbox, that waypoint selected.

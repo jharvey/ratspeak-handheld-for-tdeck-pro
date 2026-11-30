@@ -31,7 +31,7 @@ caption Pick the new radio (T / V) and press Enter. Its contact page opens.
 wait 1200
 key ENTER
 wait 2500
-caption Press 2 (Rename): hold SYM and press E.
+caption Press 2 (Save as contact): hold SYM and press E.
 wait 1500
 key 2
 wait 1800

@@ -64,7 +64,7 @@ caption A new radio: Ken Franklin, a person of interest.
 wait 2000
 note 5000 We know who just announced. Let's add him to Contacts.
 wait 5000
-caption Enter opens its contact page. 2 (Rename) gives it a name.
+caption Enter opens its contact page. 2 (Save as contact) keeps its name, or type one.
 wait 1000
 key ENTER
 wait 2000

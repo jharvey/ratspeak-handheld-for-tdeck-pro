@@ -116,6 +116,21 @@ void DisplayEink::partialRefresh(uint16_t x, uint16_t y, uint16_t w, uint16_t h,
     Serial.printf("[EINK] partial rows %d-%d %ums\n", first, last, (unsigned)lastRefreshMs_);
 }
 
+void DisplayEink::reinkRefresh(uint16_t y, uint16_t h) {
+    if (!ready_ || !framebuffer_) return;
+    if (h == 0 || y >= EPD_HEIGHT) return;
+    if (y + h > EPD_HEIGHT) h = EPD_HEIGHT - y;
+    const uint32_t t0 = millis();
+    panelBusy(650);
+    memcpy(shadow_ + (size_t)y * kRowBytes, framebuffer_ + (size_t)y * kRowBytes, (size_t)h * kRowBytes);
+    if (memcmp(framebuffer_, shadow_, (size_t)EPD_WIDTH * EPD_HEIGHT / 8) == 0) dirty_ = false;
+    partialCount_++;
+    lastRefreshMs_ = millis() - t0;
+    totalRefreshMs_ += lastRefreshMs_;
+    publish(shadow_, false, lastRefreshMs_);
+    Serial.printf("[EINK] re-ink rows %d-%d %ums\n", (int)y, (int)(y + h - 1), (unsigned)lastRefreshMs_);
+}
+
 void DisplayEink::refreshIfDirty(int) {
     if (!dirty_) return;
     partialRefresh(0, 0, EPD_WIDTH, EPD_HEIGHT);

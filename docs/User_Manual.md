@@ -225,7 +225,7 @@ that key does nothing else. Touch does not wake it.
 Every idle screen has the battery %, the time left, the time and date, the radio's name and
 the number of new messages ("3 NEW") at the top, and "press a KEY to wake" at the bottom.
 Under the battery, "SD 32G/12G free" is the card's size and free space; **SD** struck through
-means no card is in. Beside the battery %, the WiFi signal shows as 1 to 4 bars; empty bars with a line through mean WiFi is not connected. (Neither is shown in Minimal mode.) When the WiFi network the radio was on goes away, for example a phone hotspot that is switched off, it looks for another saved network with Auto-connect on within about half a minute. The clock is the time the screen was last
+means no card is in. Beside the battery %, the WiFi signal shows as a fan: a dot with up to three arcs; the fan with a line through it means WiFi is not connected. Next to it, **GPS** with 1 to 4 bars is the GPS health (1 = a weak fix that is not used, 4 = 9 satellites or more); a line through GPS means no position now. (None of these is shown in Minimal mode.) The idle screen is updated without the black / white flash of a full refresh. When the WiFi network the radio was on goes away, for example a phone hotspot that is switched off, it looks for another saved network with Auto-connect on within about half a minute. The clock is the time the screen was last
 drawn: it is redrawn every minute. Pick which screen: **M**, **S**, **4** (Screen & I/O),
 **2** (Idle splash), row 8:
 
@@ -314,13 +314,17 @@ Its number sends it at once. Any other key closes the list. Works in group chats
 
 A new radio is not saved by itself: you save it by giving it a name.
 
-1. Both radios announce once: **M**, **H** (Home), **N** (Announce ID). Or **P**, then **R**.
-2. **P** (Peers): every radio heard, with its name, signal and how long ago. **H** steps
-   through: heard in the last 10 minutes, 1 hour, 24 hours, all.
-3. Pick the new radio, **Enter**: its page (**1** Message, **2** Rename, **3** Share,
+1. Both press **M**, **P** (Peers). Opening Peers announces the radio (once a minute at
+   most); **R** announces again.
+2. Peers lists every radio heard, the one heard last on top, with its name, signal and how
+   long ago. **H** steps through: heard in the last 10 minutes, 1 hour, 24 hours, all. The
+   person next to you is the top row with the strongest signal (closest to zero).
+3. Pick the new radio, **Enter**: its page (**1** Message, **2** Save as contact, **3** Share,
    **4** Map number).
-4. **2**, type a name, **Enter**. It is now in Contacts (**C**). Peers marks saved radios
-   with \*.
+4. **2**, then **Enter** to keep the name it announced, or type a name first. It is now in
+   Contacts (**M**, **C**). Peers marks saved radios with \*. A radio that announces no name
+   shows the start of its address instead: compare it with the address on its own MyID page
+   (**M**, **C**, row 0, **Enter**), then type a name.
 
 Your own radio is row 0 (MyID) in Contacts. Rename it the same way.
 

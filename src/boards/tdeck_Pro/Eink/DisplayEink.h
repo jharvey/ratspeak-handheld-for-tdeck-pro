@@ -26,6 +26,13 @@ public:
     // fading of unchanged rows, but ~0.7 s per band, so not for screens being typed on).
     void partialRefresh(uint16_t x, uint16_t y, uint16_t w, uint16_t h, int maxBands = 1);
 
+    // Re-ink rows y .. y+h-1 without the black / white flash of a full refresh: every black
+    // pixel in those rows is driven to black again (the panel is told they were white), pixels
+    // that turn white are driven white, white ones that stay white are left alone. Keeps text
+    // that does not change as black as text that does (a plain partial update drives only
+    // what changes, and the rest fades to grey). For screens nobody is typing on (idle).
+    void reinkRefresh(uint16_t y, uint16_t h);
+
     // After LVGL batch: partial update of the changed rows. Full only via fullRefresh().
     void refreshIfDirty(int maxBands = 1);
     void markDirty() { dirty_ = true; }

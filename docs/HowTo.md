@@ -129,17 +129,56 @@ Video: [read_message.mp4](videos/read_message.mp4)
 
 Video: [add_contact.mp4](videos/add_contact.mp4)
 
-New radios are not saved by themselves: you save one by giving it a name.
+New radios are not saved by themselves. A radio you have heard is on **Peers**; you make it
+a contact from there. Menu paths below start with **M** (MENU).
 
-1. Both radios announce once: **M**, **H** (Home), then **N** (Announce ID).
-   (Or **P** for Peers, then **R**.) Do it on both radios.
-2. Press **P** for Peers: every radio heard, with its signal and how long ago.
-3. Pick the new radio (**T** / **V**) and press **Enter**. Its contact page opens:
-   1 Message, 2 Rename, 3 Share, 4 Map number.
-4. Press **2** (hold **SYM**, press **E**), type a name, **Enter**.
-5. It is now in Contacts (**C**). Peers marks saved radios with \*.
+### 1. Find the person standing next to you
 
-To name your own radio: **C**, row 0 (MyID), **Enter**, **2**, type, **Enter**.
+1. Both of you press **M**, **P** (Peers). Opening Peers announces your radio (at most once
+   a minute; **R** announces again at any time).
+2. Peers lists every radio heard, **the one heard last on top**. Each row has the name, the
+   start of its address, the signal and the minutes since it was heard:
+   `1 : BOB` / `a1b2c3d4.. -38dBm 0m`.
+3. Too many radios? Press **H**: only those heard in the last 10 minutes. (**H** again:
+   1 hour, 24 hours, all.)
+4. The person next to you is the row at the top with `0m` and the strongest signal. The
+   signal number closest to zero is the nearest radio: -30 to -50 dBm is arm's length, -100
+   is far away.
+
+### 2. They named their radio: save it under that name
+
+The name they typed (setup wizard, or **M**, **C**, row 0) travels with their announce, so
+the row already says `BOB`.
+
+1. **M**, **P**. Pick the row (**T** / **V**, or its number) and press **Enter**. The contact
+   page opens: 1 Message, 2 Save as contact, 3 Share, 4 Map number.
+2. Press **2** (hold **SYM**, press **E**). The name line shows `BOB`.
+3. Press **Enter**. Saved as BOB. (Or type another name first: the first key replaces BOB.)
+
+That is four keys after Peers: row, **Enter**, **2**, **Enter**.
+
+### 3. No name comes with it
+
+Radios with older firmware, or other Reticulum apps, may announce without a name. The row
+then shows the start of the address instead of a name: `1 : 5e1a7c3b9d2f`.
+
+1. Make sure it is their radio: on **their** radio press **M**, **C**, row 0 (MyID),
+   **Enter**. The small line under the name is its address. The first digits must match your
+   row.
+2. On yours: pick the row, **Enter**, **2**, type a name, **Enter**.
+
+Better still, have them send their card: see [Swap contacts](#swap-contacts-send-a-contact-card).
+
+### 4. Bob just announced: make him a contact by hand
+
+1. **M**, **P**, then **H** (heard in the last 10 minutes). Bob is the top row, `0m` or `1m`.
+2. Row, **Enter**, **2**.
+3. If the name line already says what you want, **Enter**. Otherwise type `Bob`, **Enter**.
+
+It is now in Contacts (**M**, **C**). Peers marks saved radios with \*. Rename later: **M**,
+**C**, pick it, **Enter**, **2**, type, **Enter**.
+
+To name your own radio: **M**, **C**, row 0 (MyID), **Enter**, **2**, type, **Enter**.
 
 ## Swap contacts (send a contact card)
 
@@ -281,11 +320,11 @@ Video: [peer_search.mp4](videos/peer_search.mp4)
 Announce tells radios nearby who you are, so they can find you and message you. Every radio
 that announced and was heard shows in **Peers**, with its signal and how long ago.
 
-1. **M**, then **P**: Peers. **R** announces this radio.
-2. When a new radio announces, it shows in the list with its name (press **P** again to
+1. **M**, then **P**: Peers. Opening it announces this radio; **R** announces again.
+2. When a new radio announces, it shows at the top of the list with its name (press **P** again to
    refresh). **H** shows only the radios heard in the last 10 minutes, 1 hour or 24 hours
    (press again for the next, then all).
-3. Pick it and press **Enter**: its contact page. **2** (Rename), type a name, **Enter**:
+3. Pick it and press **Enter**: its contact page. **2** (Save as contact), **Enter** to keep its name or type one first:
    it is now a contact.
 4. **Enter** again, **1** (Message): type and **Enter** to send.
 

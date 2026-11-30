@@ -1,12 +1,25 @@
 HELP: ADD A CONTACT
 
-New radios are not added to Contacts by themselves. You save one by giving it a name.
+New radios are not added to Contacts by themselves. A radio you have heard is on Peers; you save it from there.
 
-1. Both radios announce: M then H (Home), then N (Announce ID). Or P (Peers), then R. Do it on both units.
-2. P opens Peers: every radio heard, with signal (dBm) and minutes since it was heard.
-   Many radios in the list? H shows only those heard in the last 10 min, then 1 h, 24 h, all again.
-3. Pick the new radio, Enter. The contact page opens: 1 Message, 2 Rename, 3 Share, 4 Map number.
-4. Press 2 (SYM + E), type a name, Enter. Now it is in Contacts (C). Peers marks saved radios with *.
+FIND THE PERSON NEXT TO YOU
+1. Both press M, P (Peers). Opening Peers announces your radio (once a minute at most). R announces again.
+2. The radio heard last is on top. Each row: name, start of the address, signal (dBm), minutes since heard.
+3. Many radios? H shows only those heard in the last 10 min (again: 1 h, 24 h, all).
+4. Next to you = top row, 0m, strongest signal. The number closest to zero is nearest: -40 is arm's length, -100 is far.
+
+THEY NAMED THEIR RADIO (the row says BOB)
+Pick the row, Enter. The contact page opens: 1 Message, 2 Save as contact, 3 Share, 4 Map number.
+Press 2 (SYM + E). The name line shows BOB. Enter saves it. Typing first replaces the name.
+
+NO NAME (the row shows digits, like 5e1a7c3b9d2f)
+On their radio: M, C, row 0 (MyID), Enter. The small line is its address: the first digits must match your row.
+On yours: pick the row, Enter, 2, type a name, Enter.
+
+BOB JUST ANNOUNCED
+M, P, H. Bob is the top row (0m or 1m). Row, Enter, 2, type Bob (or keep the name shown), Enter.
+
+Saved radios are in Contacts (M, C). Peers marks them with *.
 
 Rename later: C, pick it, Enter, 2, type, Enter.
 

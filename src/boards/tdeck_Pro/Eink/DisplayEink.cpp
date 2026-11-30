@@ -169,6 +169,37 @@ void DisplayEink::partialRefresh(uint16_t x, uint16_t y, uint16_t w, uint16_t h,
                        nb > 2 ? " +1" : "", (unsigned)lastRefreshMs_);
 }
 
+void DisplayEink::reinkRefresh(uint16_t y, uint16_t h) {
+    if (!ready_ || !framebuffer_ || !shadow_) { partialRefresh(0, y, EPD_WIDTH, h); return; }
+    if (h == 0 || y >= EPD_HEIGHT) return;
+    if (y + h > EPD_HEIGHT) h = EPD_HEIGHT - y;
+    static uint8_t* prev = nullptr;              // what the panel is told it shows now
+    if (!prev) {
+        prev = (uint8_t*)ps_malloc(kFbBytes);
+        if (!prev) prev = (uint8_t*)malloc(kFbBytes);
+        if (!prev) { partialRefresh(0, y, EPD_WIDTH, h); return; }
+    }
+    const uint8_t* src = framebuffer_ + (size_t)y * kRowBytes;
+    const uint8_t* old = shadow_ + (size_t)y * kRowBytes;
+    const size_t n = (size_t)h * kRowBytes;
+    // Bit 1 = black. "Was black" only where the new image is white, so that pixel is driven
+    // white; where the new image is black the panel is told "was white" and drives it black.
+    for (size_t i = 0; i < n; i++) prev[i] = old[i] & (uint8_t)~src[i];
+    const uint32_t t0 = millis();
+    SharedSPILock bus;
+    parkSpiCs();
+    g_epd.epd2.writeImageToPrevious(prev, 0, y, EPD_WIDTH, h, true);
+    g_epd.epd2.writeImage(src, 0, y, EPD_WIDTH, h, true);
+    g_epd.epd2.refresh(0, y, EPD_WIDTH, h);
+    g_epd.epd2.writeImageAgain(src, 0, y, EPD_WIDTH, h, true);
+    memcpy(shadow_ + (size_t)y * kRowBytes, src, n);
+    if (memcmp(framebuffer_, shadow_, kFbBytes) == 0) dirty_ = false;
+    partialCount_++;
+    lastRefreshMs_ = millis() - t0;
+    totalRefreshMs_ += lastRefreshMs_;
+    Serial.printf("[EINK] re-ink rows %d-%d %ums\n", (int)y, (int)(y + h - 1), (unsigned)lastRefreshMs_);
+}
+
 void DisplayEink::powerOff() {
     if (!ready_) return;
     SharedSPILock bus;
