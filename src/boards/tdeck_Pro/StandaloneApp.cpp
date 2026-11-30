@@ -14193,23 +14193,22 @@ void drawIdleTop() {
     // the fan with a line through.
     // (Not in Minimal mode.) The time zone gives way when there is no room for it.
     if (!minimalMode()) {
-        // ... and the GPS: "GPS" with 1 to 4 bars (1 = a weak fix that is not used, 2 = 5 or 6
-        // satellites, 3 = 7 or 8, 4 = 9 and more); a line through it = no position now.
-        const int gl = 26 + textW(bat) + 5, gpsW = smallW("GPS") + 4 + 15, both = 22 + 6 + gpsW;
+        // GPS health as text, no bars (bars read as a phone signal): "GPS 9" = fix with 9
+        // satellites, "GPS ?" = a weak fix that is not used, "GPS" struck through = no position.
+        const bool gpsHave = g_gpsFix || gpsCurrent();
+        char gtxt[12];
+        if (g_gpsFix) snprintf(gtxt, sizeof(gtxt), "GPS %u", (unsigned)g_gpsSats);
+        else if (g_gpsRawFix) snprintf(gtxt, sizeof(gtxt), "GPS ?");
+        else snprintf(gtxt, sizeof(gtxt), "GPS");
+        const int gl = 26 + textW(bat) + 5, gpsW = smallW(gtxt) + 1, both = 22 + 6 + gpsW;
         if (W - 5 - textW(line) - 5 - gl < both) snprintf(line, sizeof(line), "%s", t);
         const int gr = W - 5 - textW(line) - 5;
         if (gr - gl >= both) {
             const int pad = (gr - gl - both) / 3;
             g_idleWifiX = gl + pad + 11;
-            const int gx = gr - pad - gpsW, bx = gx + smallW("GPS") + 4, base = 16;
-            const bool have = g_gpsFix || gpsCurrent();
-            const int bars = g_gpsFix ? (g_gpsSats >= 9 ? 4 : g_gpsSats >= 7 ? 3 : 2) : g_gpsRawFix ? 1 : have ? 2 : 0;
-            smallText(gx, 3, "GPS", true);
-            for (int i = 0; i < 4; i++) {
-                const int h = i < bars ? 3 + i * 3 : 1;
-                fillRect(bx + i * 4, base - h, 3, h);
-            }
-            if (!have && !g_gpsRawFix) fillRect(gx - 2, 9, gpsW + 4, 2);
+            const int gx = gr - pad - gpsW;
+            smallText(gx, 3, gtxt, true);
+            if (!gpsHave && !g_gpsRawFix) fillRect(gx - 2, 9, gpsW + 4, 2);
         } else g_idleWifiX = gr - gl >= 22 ? (gl + gr) / 2 : -1;   // the WiFi fan is drawn by stampIdleWifi, after the frame
     } else g_idleWifiX = -1;
     text(W - 5 - textW(line), 1, line);
@@ -14227,7 +14226,7 @@ void drawIdleTop() {
             snprintf(sd, sizeof(sd), "SD %s/%s free", a, b);
             if (smallW(sd) > gr - gl) snprintf(sd, sizeof(sd), "SD %s/%s", a, b);
             if (smallW(sd) > gr - gl) snprintf(sd, sizeof(sd), "%s/%s", a, b);
-            smallText(gl, 21, sd, false);        // left, beside the time left
+            smallText(gl + 6, 21, sd, false);    // left, a little apart from the time left
         } else {
             const int w = textW("SD");
             text(cx - w / 2, 18, "SD", true);
@@ -14518,8 +14517,12 @@ void updateIdle() {
     // 2026-11-30). So the top banner is re-inked every time (all its black driven black
     // again, no flash); a new screen (Rotate) re-inks the whole panel; anything else that
     // changed lower down goes as a normal partial update.
-    if (swapped) g_display.reinkRefresh(0, H);
-    else { g_display.reinkRefresh(0, kIdleMapTop); g_display.refreshIfDirty(3); }
+    // 2026-11-30: re-inking the banner every minute (reinkRefresh) made it worse on
+    // TDP-17CC (grey battery picture, old digits left under new ones), so that is not used.
+    // Plain partial updates in separate bands again, now with a pause between two bands:
+    // two panel updates straight after each other are the suspect for the greying.
+    if (swapped) g_display.refreshIfDirty();     // a new screen: one window
+    else g_display.refreshIfDirty(3);
 }
 
 // ---- Boot screen and empty battery ---------------------------------------------------

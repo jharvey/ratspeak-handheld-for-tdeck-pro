@@ -152,6 +152,9 @@ void DisplayEink::partialRefresh(uint16_t x, uint16_t y, uint16_t w, uint16_t h,
     SharedSPILock bus;
     parkSpiCs();
     for (int b = 0; b < nb; b++) {
+        // Bands only happen on the idle screen (maxBands > 1). Leave the panel alone for 2 s
+        // between two of them: back-to-back updates are the suspect for black going grey there.
+        if (b) delay(2000);
         const int first = bFirst[b];
         const uint16_t rows = (uint16_t)(bLast[b] - first + 1);
         const uint8_t* src = framebuffer_ + (size_t)first * kRowBytes;

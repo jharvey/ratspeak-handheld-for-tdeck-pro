@@ -225,7 +225,7 @@ that key does nothing else. Touch does not wake it.
 Every idle screen has the battery %, the time left, the time and date, the radio's name and
 the number of new messages ("3 NEW") at the top, and "press a KEY to wake" at the bottom.
 Under the battery, "SD 32G/12G free" is the card's size and free space; **SD** struck through
-means no card is in. Beside the battery %, the WiFi signal shows as a fan: a dot with up to three arcs; the fan with a line through it means WiFi is not connected. Next to it, **GPS** with 1 to 4 bars is the GPS health (1 = a weak fix that is not used, 4 = 9 satellites or more); a line through GPS means no position now. (None of these is shown in Minimal mode.) The idle screen is updated without the black / white flash of a full refresh. When the WiFi network the radio was on goes away, for example a phone hotspot that is switched off, it looks for another saved network with Auto-connect on within about half a minute. The clock is the time the screen was last
+means no card is in. Beside the battery %, the WiFi signal shows as a fan: a dot with up to three arcs; the fan with a line through it means WiFi is not connected. Next to it, **GPS 9** is a fix with 9 satellites, **GPS ?** a weak fix that is not used, and GPS with a line through it means no position now. (None of these is shown in Minimal mode.) When the WiFi network the radio was on goes away, for example a phone hotspot that is switched off, it looks for another saved network with Auto-connect on within about half a minute. The clock is the time the screen was last
 drawn: it is redrawn every minute. Pick which screen: **M**, **S**, **4** (Screen & I/O),
 **2** (Idle splash), row 8:
 
