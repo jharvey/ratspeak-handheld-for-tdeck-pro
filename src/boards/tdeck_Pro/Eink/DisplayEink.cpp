@@ -205,7 +205,7 @@ void DisplayEink::partialRefresh(uint16_t x, uint16_t y, uint16_t w, uint16_t h,
     partialCount_++;
     lastRefreshMs_ = millis() - t0;
     totalRefreshMs_ += lastRefreshMs_;
-    if (partialMode_) Serial.printf("[EINK] partial mode %d: ", (int)partialMode_);
+    if (partialMode_ != 2) Serial.printf("[EINK] partial mode %d: ", (int)partialMode_);
     if (nb == 1) Serial.printf("[EINK] partial rows %d-%d %ums\n", bFirst[0], bLast[0], (unsigned)lastRefreshMs_);
     else Serial.printf("[EINK] partial rows %d-%d %d-%d%s %ums\n", bFirst[0], bLast[0], bFirst[1], bLast[1],
                        nb > 2 ? " +1" : "", (unsigned)lastRefreshMs_);

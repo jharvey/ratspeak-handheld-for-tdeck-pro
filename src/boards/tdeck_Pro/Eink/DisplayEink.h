@@ -34,10 +34,11 @@ public:
     void reinkRefresh(uint16_t y, uint16_t h);
 
     // How a partial update is sent to the panel (console "eink <0|1|2>", for finding what
-    // stops black text going grey on the idle screen; not saved, a restart gives 0):
+    // stops black text going grey on the idle screen; not saved, a restart gives 2):
     //   0 = a window of the changed rows, gates scanned over the whole panel (GxEPD2's way);
     //   1 = the same window, gates scanned only inside it (rows outside are left alone);
-    //   2 = no window: the whole panel takes part in every partial update.
+    //   2 = no window: the whole panel takes part in every partial update (TDP-17CC stayed evenly
+    //       black for 18 min in it, 2026-11-30; in mode 0 its banner went grey in 10).
     void setPartialMode(uint8_t m) { partialMode_ = m > 2 ? 0 : m; }
     uint8_t partialMode() const { return partialMode_; }
 
@@ -73,6 +74,6 @@ private:
     bool     ready_;
     bool     dirty_;
     uint8_t  partialCount_;
-    uint8_t  partialMode_ = 0;
+    uint8_t  partialMode_ = 2;
     static constexpr uint8_t kMaxPartialsBeforeFull = 5;
 };

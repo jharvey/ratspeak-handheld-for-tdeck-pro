@@ -8170,15 +8170,19 @@ struct CardWait {
     }
 };
 
-// The whole world at zoom 1 and 2, built into the firmware (tools/maptiles/make_builtin_world.py,
-// Natural Earth, public domain; 62 KB), so a radio with no card still shows where on the globe
-// it is. Served as layered packs; zoom 1 and 2 always come from here.
+// The whole world at zoom 1 to 3, built into the firmware (tools/maptiles/make_builtin_world.py,
+// Natural Earth, public domain; 193 KB), so a radio with no card still shows where on the globe
+// it is. Served as layered packs. Zoom 1 and 2 always come from here; a card with a zoom 3 pack
+// (it has more on it) is used instead of the built-in one.
 #include "BuiltinWorld.inc"
 size_t builtinMapRead(const char* rel, uint32_t offset, uint8_t* buf, size_t len, bool& mine) {
     const uint8_t* d = nullptr;
     size_t n = 0;
     if (!strcmp(rel, "/packs/1/0/0.rmp")) { d = kWorldZ1; n = sizeof(kWorldZ1); }
     else if (!strcmp(rel, "/packs/2/0/0.rmp")) { d = kWorldZ2; n = sizeof(kWorldZ2); }
+    else if (!strcmp(rel, "/packs/3/0/0.rmp") && !(g_sdMounted && g_haveMaps && g_sdStore.exists(SD_PATH_ROOT "/packs/3/0/0.rmp"))) {
+        d = kWorldZ3; n = sizeof(kWorldZ3);
+    }
     mine = d != nullptr;
     if (!mine || offset >= n) return 0;
     if (len > n - offset) len = n - offset;
@@ -14581,8 +14585,19 @@ bool paintIdleMap() {
     // accuracy, ~6 m / ~8 m, changed every minute) and when the GPS last gave a position, so
     // an old map is not taken for the place the radio is at now.
     char pos[56], when[56], clk[24];
-    if (g_gpsPosValid && g_idleMapPos[0]) strlcpy(pos, g_idleMapPos, sizeof(pos));
-    else { gpsPosText(pos, sizeof(pos)); strlcpy(g_idleMapPos, g_gpsPosValid ? pos : "", sizeof(g_idleMapPos)); }
+    // A current position: the coordinates (and accuracy), held with the map; the line under it
+    // says when, so no "4s ago" here that stays up for minutes. Otherwise what the receiver is
+    // doing now, never held ("old fix, 0/0 sats" stayed up with 12 in use, TDP-17CC 2026-11-30).
+    if (!gpsCurrent()) { gpsPosText(pos, sizeof(pos)); g_idleMapPos[0] = 0; }
+    else {
+        if (!g_idleMapPos[0]) {
+            char c[40], acc[20];
+            fmtCoord(g_gpsLat, g_gpsLon, c, sizeof(c));
+            gpsAccText(acc, sizeof(acc));
+            snprintf(g_idleMapPos, sizeof(g_idleMapPos), acc[0] ? "%s %s" : "%s", c, acc);
+        }
+        strlcpy(pos, g_idleMapPos, sizeof(pos));
+    }
     gpsFixClock(clk, sizeof(clk));
     if (clk[0]) snprintf(when, sizeof(when), "last GPS position: %s", clk);
     else if (g_gpsPosValid) snprintf(when, sizeof(when), "last GPS position: old, time not known");

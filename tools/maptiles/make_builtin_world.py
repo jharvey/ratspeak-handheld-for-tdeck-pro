@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
 """Make the world map built into the firmware (src/boards/tdeck_Pro/BuiltinWorld.inc): the whole
-globe at zoom 1 and 2 as layered packs (RMP1, one layer "base", RLE), for radios with no card.
+globe at zoom 1 to 3 as layered packs (RMP1, one layer "base", RLE), for radios with no card.
 
-    python tools/maptiles/render_world.py --ne <natural earth folder> --zoom 1-2 --out <dir>
+    python tools/maptiles/render_world.py --ne <natural earth folder> --zoom 1-3 --out <dir>
     python tools/maptiles/make_builtin_world.py <dir>
 
-Natural Earth is public domain. Sizes: zoom 1 17 KB, zoom 2 45 KB (zoom 3 would add 131 KB).
+Natural Earth is public domain. Sizes: zoom 1 17 KB, zoom 2 45 KB, zoom 3 131 KB (zoom 4 would add 382 KB).
 """
 import os
 import struct
@@ -54,7 +54,7 @@ def main():
     out = os.path.join(root, "src", "boards", "tdeck_Pro", "BuiltinWorld.inc")
     with open(out, "w", newline="\n") as f:
         f.write("// Made by tools/maptiles/make_builtin_world.py: do not edit.\n")
-        for z in (1, 2):
+        for z in (1, 2, 3):
             d = pack(src, z)
             f.write("const uint8_t kWorldZ%d[] = {\n" % z)
             for i in range(0, len(d), 32):
