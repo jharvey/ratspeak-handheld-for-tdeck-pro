@@ -14200,7 +14200,10 @@ void drawIdleTop() {
         if (g_gpsFix) snprintf(gtxt, sizeof(gtxt), "GPS %u", (unsigned)g_gpsSats);
         else if (g_gpsRawFix) snprintf(gtxt, sizeof(gtxt), "GPS ?");
         else snprintf(gtxt, sizeof(gtxt), "GPS");
-        const int gl = 26 + textW(bat) + 5, gpsW = smallW(gtxt) + 1, both = 22 + 6 + gpsW;
+        // A slot of kCellW px is kept free between the WiFi fan and GPS for the signal bars of
+        // T-Deck Pros with a cellular modem (nothing is drawn in it yet).
+        constexpr int kCellW = 18;
+        const int gl = 26 + textW(bat) + 5, gpsW = smallW(gtxt) + 1, both = 22 + 4 + kCellW + 4 + gpsW;
         if (W - 5 - textW(line) - 5 - gl < both) snprintf(line, sizeof(line), "%s", t);
         const int gr = W - 5 - textW(line) - 5;
         if (gr - gl >= both) {
@@ -18955,6 +18958,17 @@ void handleSerialLine(char* p) {
         sdputStart(p + 6);
     } else if (!strncmp(p, "sdb ", 4)) {
         sdbPut(p + 4);
+    } else if (!strcmp(p, "eink") || !strncmp(p, "eink ", 5)) {
+        // eink [0|1|2]: how partial updates are sent (Eink/DisplayEink.h setPartialMode);
+        // "eink full" = one full refresh now.
+#if !defined(SIMULATOR)
+        if (!strcmp(p + 4, " full")) g_display.fullRefresh();
+        else if (p[4] && isdigit((unsigned char)p[5])) g_display.setPartialMode((uint8_t)atoi(p + 5));
+        Serial.printf("[EINK] partial mode %d (0 window, 1 window + scan inside only, 2 whole panel)\n",
+                      (int)g_display.partialMode());
+#else
+        Serial.println("[EINK] not in simulator");
+#endif
     } else if (!strncmp(p, "sdget ", 6)) {
         // Read one SD file (absolute card path, <= 16 KB): "[SDGET] <len> <crc32 hex>", then
         // exactly <len> raw bytes (tools/maptiles/copy_tiles.py checks the CRC).

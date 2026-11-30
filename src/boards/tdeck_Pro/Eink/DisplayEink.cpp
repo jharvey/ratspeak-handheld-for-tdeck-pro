@@ -1,7 +1,13 @@
 #include "DisplayEink.h"
 #include <string.h>
+// The panel driver keeps its window and update commands private; the partial-update modes
+// below (setPartialMode) need them. Same class layout, only the access check is lifted.
+#define private public
+#define protected public
 #include <GxEPD2_BW.h>
 #include <gdeq/GxEPD2_310_GDEQ031T10.h>
+#undef private
+#undef protected
 #include <esp_heap_caps.h>
 #include "hal/SharedSPIBus.h"
 
@@ -151,22 +157,55 @@ void DisplayEink::partialRefresh(uint16_t x, uint16_t y, uint16_t w, uint16_t h,
     const uint32_t t0 = millis();
     SharedSPILock bus;
     parkSpiCs();
-    for (int b = 0; b < nb; b++) {
+    auto& epd = g_epd.epd2;
+    if (partialMode_ == 2) {
+        // No window: every band goes into the panel's memory, then one update of the whole
+        // panel (the library's own note: "usePartialUpdateWindow ... set false for better image").
+        for (int b = 0; b < nb; b++)
+            epd.writeImage(framebuffer_ + (size_t)bFirst[b] * kRowBytes, 0, bFirst[b], EPD_WIDTH,
+                           (uint16_t)(bLast[b] - bFirst[b] + 1), true);
+        epd._setPartialRamArea(0, 0, EPD_WIDTH, EPD_HEIGHT);
+        epd._Update_Part();
+        for (int b = 0; b < nb; b++) {
+            const uint16_t rows = (uint16_t)(bLast[b] - bFirst[b] + 1);
+            const uint8_t* src = framebuffer_ + (size_t)bFirst[b] * kRowBytes;
+            epd.writeImageAgain(src, 0, bFirst[b], EPD_WIDTH, rows, true);
+            if (shadow_) memcpy(shadow_ + (size_t)bFirst[b] * kRowBytes, src, (size_t)rows * kRowBytes);
+        }
+    } else for (int b = 0; b < nb; b++) {
         // Bands only happen on the idle screen (maxBands > 1). Leave the panel alone for 2 s
-        // between two of them: back-to-back updates are the suspect for black going grey there.
+        // between two of them: back-to-back updates are a suspect for black going grey there.
         if (b) delay(2000);
         const int first = bFirst[b];
         const uint16_t rows = (uint16_t)(bLast[b] - first + 1);
         const uint8_t* src = framebuffer_ + (size_t)first * kRowBytes;
-        g_epd.epd2.writeImage(src, 0, first, EPD_WIDTH, rows, true);
-        g_epd.epd2.refresh(0, first, EPD_WIDTH, rows);
-        g_epd.epd2.writeImageAgain(src, 0, first, EPD_WIDTH, rows, true);
+        epd.writeImage(src, 0, first, EPD_WIDTH, rows, true);
+        if (partialMode_ == 1) {
+            // The window as GxEPD2 sets it, but with the last byte 0: gates are scanned only
+            // inside the window, so rows outside it get no drive at all.
+            const uint16_t ye = (uint16_t)(first + rows - 1);
+            epd._writeCommand(0x91);
+            epd._writeCommand(0x90);
+            epd._writeData(0);
+            epd._writeData((EPD_WIDTH - 1) | 0x07);
+            epd._writeData(first / 256);
+            epd._writeData(first % 256);
+            epd._writeData(ye / 256);
+            epd._writeData(ye % 256);
+            epd._writeData(0x00);
+            epd._Update_Part();
+            epd._writeCommand(0x92);
+        } else {
+            epd.refresh(0, first, EPD_WIDTH, rows);
+        }
+        epd.writeImageAgain(src, 0, first, EPD_WIDTH, rows, true);
         if (shadow_) memcpy(shadow_ + (size_t)first * kRowBytes, src, (size_t)rows * kRowBytes);
     }
 
     partialCount_++;
     lastRefreshMs_ = millis() - t0;
     totalRefreshMs_ += lastRefreshMs_;
+    if (partialMode_) Serial.printf("[EINK] partial mode %d: ", (int)partialMode_);
     if (nb == 1) Serial.printf("[EINK] partial rows %d-%d %ums\n", bFirst[0], bLast[0], (unsigned)lastRefreshMs_);
     else Serial.printf("[EINK] partial rows %d-%d %d-%d%s %ums\n", bFirst[0], bLast[0], bFirst[1], bLast[1],
                        nb > 2 ? " +1" : "", (unsigned)lastRefreshMs_);

@@ -33,6 +33,14 @@ public:
     // what changes, and the rest fades to grey). For screens nobody is typing on (idle).
     void reinkRefresh(uint16_t y, uint16_t h);
 
+    // How a partial update is sent to the panel (console "eink <0|1|2>", for finding what
+    // stops black text going grey on the idle screen; not saved, a restart gives 0):
+    //   0 = a window of the changed rows, gates scanned over the whole panel (GxEPD2's way);
+    //   1 = the same window, gates scanned only inside it (rows outside are left alone);
+    //   2 = no window: the whole panel takes part in every partial update.
+    void setPartialMode(uint8_t m) { partialMode_ = m > 2 ? 0 : m; }
+    uint8_t partialMode() const { return partialMode_; }
+
     // After LVGL batch: partial update of the changed rows. Full only via fullRefresh().
     void refreshIfDirty(int maxBands = 1);
     void markDirty() { dirty_ = true; }
@@ -65,5 +73,6 @@ private:
     bool     ready_;
     bool     dirty_;
     uint8_t  partialCount_;
+    uint8_t  partialMode_ = 0;
     static constexpr uint8_t kMaxPartialsBeforeFull = 5;
 };
