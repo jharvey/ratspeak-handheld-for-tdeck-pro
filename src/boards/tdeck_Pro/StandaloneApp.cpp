@@ -633,14 +633,14 @@ int chargerReadReg(uint8_t reg) {
 // The BQ27220 on this board often never sees the charge-taper it needs to report
 // 100% (the charger terminates first), so its SOC tops out ~85%. Each device learns
 // the raw gauge SOC at a real charge-done and scales by it. Stored per device in NVS.
-uint8_t g_fullSoc = 100;          // raw gauge SOC that means "full" (60..100)
+uint8_t g_fullSoc = 100;          // raw gauge SOC that means "full" (30..100)
 
 void loadBatteryCal() {
     Preferences p;
     if (!p.begin("rs_bat", true)) return;
     uint8_t v = p.getUChar("fullSoc", 100);
     p.end();
-    g_fullSoc = (v >= 60 && v <= 100) ? v : 100;
+    g_fullSoc = (v >= 30 && v <= 100) ? v : 100;     // same range as learnFullCharge (42 on TDP-179C)
     Serial.printf("[BAT] full-charge cal = %u%%\n", (unsigned)g_fullSoc);
 }
 
@@ -754,11 +754,14 @@ float batteryPct(float rem, float full, float volts, int ma, bool settled) {
     const int load = ma < 0 ? -ma : 0;
     const float v90 = volts + (load - 90) * 0.00015f;      // as it would be at 90 mA (0.15 ohm)
     const float pv = loadedPct(v90);
+    // A gauge whose full point is not known gives nonsense (1207 of "3000" mAh at 97 % read 22 %
+    // on TDP-179C, 2026-11-30): far out of range, only the voltage counts.
+    if (g < -10 || g > 115) return pv;
     if (settled && load < 300) {
         float w = (3.60f - v90) / 0.15f;
         w = w < 0 ? 0 : w > 1 ? 1 : w;
         g = g * (1 - w) + pv * w;
-        if (fabsf(g - pv) > 30) g = (g + pv) / 2;          // gauge and cell disagree: meet halfway
+        if (fabsf(g - pv) > 30) g = pv + (g > pv ? 30 : -30) * 0.5f;   // gauge and cell disagree: near the cell
     }
     return g < 0 ? 0 : g > 100 ? 100 : g;
 }
@@ -907,7 +910,8 @@ bool readBattery() {
         if (usb) {
             // Coulombs only. Plugged in at 47 % while the gauge alone says 50: carry on from 47
             // and close the gap on the way up, so the % does not jump.
-            const float g = gaugePct(rem, full);
+            float g = gaugePct(rem, full);
+            if (g < -10 || g > 115) g = loadedPct(volts - (avgMa > 0 ? avgMa : 0) * 0.00015f);   // as above
             if (!s_prevUsb && !s_first && s_plugShown < 0) { s_plugShown = g_bat.valid ? g_bat.pct : -1; s_plugGauge = g; }
             float shown = g;
             if (s_plugShown >= 0 && s_plugGauge < 99 && g >= s_plugGauge)
@@ -4097,6 +4101,11 @@ WifiSt   g_wifiSt = WifiSt::Off;
 bool     g_wifiUserOff = false;                  // "Disconnect" pauses auto-connect until a manual join
 uint32_t g_wifiDeadline = 0;
 uint32_t g_wifiNextAuto = 0;
+// For 5 minutes after a start or a lost network the next look for a saved network comes after
+// 20 s, then every 3 minutes: a phone hotspot often refuses the first join, or is back a moment
+// later (TDP-17CC 2026-11-30: 3 minutes without WiFi after a restart).
+uint32_t g_wifiEagerUntil = 300000;
+uint32_t wifiRetryMs() { return (int32_t)(g_wifiEagerUntil - millis()) > 0 ? 20000UL : WIFI_RETRY_MS; }
 char     g_wifiMsg[28] = "off";
 // Current / pending join
 char     g_wifiTarget[33] = "";
@@ -4344,7 +4353,7 @@ void wifiFinishScan() {
             wifiConnect(g_wifiSaved[best].ssid, g_wifiSaved[best].pass, false, true);
         } else {
             strlcpy(g_wifiMsg, "no saved net in range", sizeof(g_wifiMsg));
-            g_wifiNextAuto = millis() + WIFI_RETRY_MS;
+            g_wifiNextAuto = millis() + wifiRetryMs();
             if (!(g_screen == SCR_SETTINGS && isWifiPage(g_page))) wifiRadioOff();
         }
     }
@@ -4388,7 +4397,7 @@ void watchWifi() {
                 g_wifiSaveOnOk = false;
                 snprintf(g_wifiMsg, sizeof(g_wifiMsg), "failed: %s", why);
                 toast("WiFi %s", g_wifiMsg);
-                g_wifiNextAuto = millis() + WIFI_RETRY_MS;
+                g_wifiNextAuto = millis() + wifiRetryMs();
                 // The network it was on went away (a phone hotspot switched off): look for
                 // another saved network now, not in 3 minutes.
                 if (g_wifiLostLink) { g_wifiNextAuto = millis() + 2000; Serial.println("[WIFI] network gone: looking for another saved one"); }
@@ -4399,6 +4408,7 @@ void watchWifi() {
     } else if (g_wifiSt == WifiSt::Connected && s != WL_CONNECTED) {
         Serial.println("[WIFI] link lost, reconnecting");
         g_wifiLostLink = true;
+        g_wifiEagerUntil = millis() + 300000;
         g_wifiSt = WifiSt::Connecting;           // SDK auto-reconnect gets one join window
         g_wifiDeadline = millis() + WIFI_JOIN_MS;
         g_wifiSaveOnOk = false;
@@ -4417,7 +4427,7 @@ void watchWifi() {
     if (idle && g_pwEff.wifi && !g_wifiUserOff && !g_wifiScanning && wifiHasAutoCreds() &&
         (int32_t)(millis() - g_wifiNextAuto) >= 0 &&
         !(g_screen == SCR_SETTINGS && (g_page == PG_WIFI_SCAN || g_page == PG_WIFI_JOIN))) {
-        g_wifiNextAuto = millis() + WIFI_RETRY_MS;
+        g_wifiNextAuto = millis() + wifiRetryMs();
         Serial.println("[WIFI] auto-connect scan");
         wifiStartScan(true);
     }
@@ -14274,6 +14284,17 @@ uint8_t idleScreenNow() {
     return list[g_idleRotN % n];
 }
 
+// What the marks of the top banner show: a change redraws the idle screen at once instead of
+// with the next minute (the line through GPS stayed up to a minute after a fix). A state that
+// flips back and forth redraws at most every 20 s.
+uint8_t g_idleShownState = 0;
+uint32_t g_idleStateAt = 0;
+uint8_t idleState() {
+    if (minimalMode()) return (g_bat.usb ? 8 : 0) | (g_bat.charging ? 16 : 0);
+    return (g_gpsFix || gpsCurrent() ? 1 : 0) | (wifiConnected() ? 2 : 0) | (g_sdMounted && g_sdStore.isReady() ? 4 : 0) |
+           (g_bat.usb ? 8 : 0) | (g_bat.charging ? 16 : 0) | (!g_gpsFix && g_gpsRawFix ? 32 : 0);
+}
+
 // The top banner of every idle screen (Splash, If found, Map, Library page; locked or not), the
 // same on all of them, kIdleMapTop px high:
 //   [battery]  100%+           1:45 PM EST      battery icon as in the status bar (bolt =
@@ -14359,6 +14380,8 @@ void drawIdleTop() {
     text(5, 36, nm, true);
     g_idleShownUnread = unread;
     g_idleShownPct = pct;
+    g_idleShownState = idleState();
+    g_idleStateAt = millis();
     g_idleShownMin = millis() / 60000UL;
 }
 
@@ -14637,7 +14660,9 @@ void updateIdle() {
     const int pct = g_bat.valid ? g_bat.pct : -1;
     const int unread = g_storeReady ? g_msgStore.totalUnreadCount() : 0;
     const bool minute = millis() / 60000UL != g_idleShownMin;
-    if (pct == g_idleShownPct && unread == g_idleShownUnread && !minute) return;
+    const bool state = idleState() != g_idleShownState && millis() - g_idleStateAt > 20000UL;
+    if (pct == g_idleShownPct && unread == g_idleShownUnread && !minute && !state) return;
+    if (state && !minute) Serial.printf("[IDLE] state %02x -> %02x\n", g_idleShownState, idleState());
     if (minute && g_cfg.idleScreen == IDLE_ROTATE) g_idleRotN++;
     const bool swapped = idleScreenNow() != g_idlePainted;   // the minute's turn, or the battery ran down
     if (swapped) { g_idleMapHeld = false; Serial.printf("[IDLE] rotate: %s\n", kIdleScreenName[idleScreenNow()]); }

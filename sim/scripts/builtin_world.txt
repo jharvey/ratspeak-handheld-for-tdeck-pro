@@ -37,4 +37,9 @@ serial batsoc 335 1500 3.400 -94
 expect 3000 [BAT] soc 0
 serial batsoc 1998 2010 4.133 0
 expect 3000 [BAT] soc 99
+# A gauge set for 3000 mAh: full point learned (42 % = 1260 mAh), and not learned.
+serial batsoc 1207 1260 4.064 -128
+expect 3000 [BAT] soc 95
+serial batsoc 1207 3000 4.064 -128
+expect 3000 [BAT] soc 98
 quit
