@@ -4248,6 +4248,7 @@ void wifiFinishScan() {
     wifiUiChanged();
 }
 
+bool g_wifiLostLink = false;  // rejoining after the link dropped (not a join the user started)
 bool g_wtWifiOwned = false;   // a walkie-talkie call runs its own hotspot / join (watchWifi stands aside)
 
 void watchWifi() {
@@ -4263,6 +4264,7 @@ void watchWifi() {
         const uint32_t started = g_wifiDeadline - WIFI_JOIN_MS;
         if (s == WL_CONNECTED) {
             g_wifiSt = WifiSt::Connected;
+            g_wifiLostLink = false;
             snprintf(g_wifiMsg, sizeof(g_wifiMsg), "%.18s", g_wifiTarget);
             Serial.printf("[WIFI] connected \"%s\" ip %s rssi %d\n", g_wifiTarget,
                           WiFi.localIP().toString().c_str(), (int)WiFi.RSSI());
@@ -4283,11 +4285,16 @@ void watchWifi() {
                 snprintf(g_wifiMsg, sizeof(g_wifiMsg), "failed: %s", why);
                 toast("WiFi %s", g_wifiMsg);
                 g_wifiNextAuto = millis() + WIFI_RETRY_MS;
+                // The network it was on went away (a phone hotspot switched off): look for
+                // another saved network now, not in 3 minutes.
+                if (g_wifiLostLink) { g_wifiNextAuto = millis() + 2000; Serial.println("[WIFI] network gone: looking for another saved one"); }
+                g_wifiLostLink = false;
                 wifiUiChanged();
             }
         }
     } else if (g_wifiSt == WifiSt::Connected && s != WL_CONNECTED) {
         Serial.println("[WIFI] link lost, reconnecting");
+        g_wifiLostLink = true;
         g_wifiSt = WifiSt::Connecting;           // SDK auto-reconnect gets one join window
         g_wifiDeadline = millis() + WIFI_JOIN_MS;
         g_wifiSaveOnOk = false;
@@ -14117,6 +14124,26 @@ void drawIdleTop() {
     // Right: the time (with the zone when it fits beside the battery) and the date.
     snprintf(line, sizeof(line), "%s %s", t, tzCur().name);
     if (textW(line) > W - 4 - 84) snprintf(line, sizeof(line), "%s", t);
+    // Between them: the WiFi signal, 1 to 4 bars; no bars and a line through = not connected.
+    // (Not in Minimal mode.) The time zone gives way when there is no room for it.
+    if (!minimalMode()) {
+        const int gl = 26 + textW(bat) + 5;
+        if (W - 5 - textW(line) - 5 - gl < 20) snprintf(line, sizeof(line), "%s", t);
+        const int gr = W - 5 - textW(line) - 5;
+        if (gr - gl >= 20) {
+            const int x = (gl + gr) / 2 - 9, base = 16;
+            const bool up = wifiConnected();
+            const int rssi = up ? (int)WiFi.RSSI() : -200;
+            const int bars = !up ? 0 : rssi >= -55 ? 4 : rssi >= -67 ? 3 : rssi >= -78 ? 2 : 1;
+            for (int i = 0; i < 4; i++) {
+                const int h = 4 + i * 3, bx = x + i * 5;
+                if (i < bars) fillRect(bx, base - h, 3, h);
+                else if (up) fillRect(bx, base - 2, 3, 2);
+                else { fillRect(bx, base - h, 1, h); fillRect(bx + 2, base - h, 1, h); fillRect(bx, base - h, 3, 1); fillRect(bx, base - 1, 3, 1); }
+            }
+            if (!up) for (int i = 0; i < 22; i++) fillRect(x - 2 + i, base - (i * 14) / 21, 2, 2);
+        }
+    }
     text(W - 5 - textW(line), 1, line);
     text(W - 5 - textW(md), 18, md);
     // Middle of the second line: the SD card, "SD 32G/12G free" = size / free; "SD" struck
