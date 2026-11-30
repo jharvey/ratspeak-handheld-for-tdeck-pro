@@ -137,7 +137,7 @@ and so on. **Enter** keeps what is shown and goes on, **^** goes back, a number 
 | 3 | Time zone. The clock sets itself from GPS or from radios it hears |
 | 4 | Clock: 24 h or 12 h |
 | 5 | Energy mode: Full, Balanced (default), Eco, Saver, Check-in |
-| 6 | Idle screen: Splash, Map, Library page, If found |
+| 6 | Idle screen: Splash, Map, Library page, If found, Rotate |
 | 7 | Minimal, Typical or Everything |
 | 8 | Password lock: none, or set one |
 | 9 | Import contacts: listen over the radio (1: this radio announces, so the other can pick it), or read `ratdeckpro/contacts.txt` from the card |
@@ -223,11 +223,20 @@ After a while without a key the radio shows its idle screen and sleeps. Any key 
 that key does nothing else. Touch does not wake it.
 
 Every idle screen has the battery %, the time left, the time and date, the radio's name and
-the number of new messages ("3 NEW") at the top. Pick which one: **M**, **S**, **4**
-(Screen & I/O), **2** (Idle splash), row 8:
+the number of new messages ("3 NEW") at the top, and "press a KEY to wake" at the bottom.
+Under the battery, "SD 32G/12G free" is the card's size and free space; **SD** struck through
+means no card is in (not shown in Minimal mode). The clock is the time the screen was last
+drawn: it is redrawn every minute. Pick which screen: **M**, **S**, **4** (Screen & I/O),
+**2** (Idle splash), row 8:
 
-- **Splash:** logo, power, uptime.
-- **Map:** the map around you with your contacts.
+- **Splash:** logo, power, uptime, then the mode, the power mode, the GPS state and where to
+  pick another idle screen (M.S.4.2.8).
+- **Map:** the map around you with your contacts. The banner under it has your position and
+  "last GPS position: 2:41 PM" (with the date when it was on another day), so you can tell an
+  old position from a current one.
+- **Rotate:** a new screen every minute, in turn: Splash, Map, Library page, If found. Ones
+  with nothing to show are left out (no card, no position, If found not filled in; locked:
+  no Map or Library page). Under 1 % on battery it stays on If found. Not in Minimal mode.
 - **Library page:** the page you last read.
 - **If found:** "IF FOUND, PLEASE RETURN TO:" with your details (row 9) and the radio's
   address. It stays readable even with a flat battery.
@@ -851,8 +860,11 @@ back. It may still have arrived. Try again closer, or check the antennas.
 to remove, new messages are refused and a note shows. Back up to the card and delete old
 chats. Storage row 3 and row 4 show the state.
 
-**The Atlas is missing, or the map says "no tiles".** There are no map files on the card for
-that place or zoom. See [2.2](#22-prepare-the-sd-card-optional).
+**The Atlas is missing, or the map says "no tiles".** A box above the centre of the map says
+why: **NO SD CARD / no map data** (no card in the radio), or **no map data / at this zoom
+level** (the card has no map files for that place at any zoom). When the card has the place
+only at a wider zoom, the map goes to that zoom by itself and the bottom line says so
+("z10 is the deepest map here"). See [2.2](#22-prepare-the-sd-card-optional).
 
 **No GPS fix.** In Full and Balanced the GPS is always on; in Eco and Saver it looks every hour. Go
 outside with a view of the sky and give it a few minutes (in Eco or Saver, up to an hour, or switch to

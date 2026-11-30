@@ -167,8 +167,8 @@ bool rtRxTap(const uint8_t* d, size_t n, int rssi, float snr);
 constexpr const char* kDefaultSelfName = "MyRatSpeakPro";
 
 // Idle screens (S.4.2 "Idle screen"); add new ones at the end.
-enum IdleScreen : uint8_t { IDLE_SPLASH, IDLE_MAP, IDLE_LIBRARY, IDLE_FOUND, IDLE_COUNT };
-const char* const kIdleScreenName[IDLE_COUNT] = {"Splash", "Map", "Library page", "If found"};
+enum IdleScreen : uint8_t { IDLE_SPLASH, IDLE_MAP, IDLE_LIBRARY, IDLE_FOUND, IDLE_ROTATE, IDLE_COUNT };
+const char* const kIdleScreenName[IDLE_COUNT] = {"Splash", "Map", "Library page", "If found", "Rotate"};
 
 struct Config {
     bool     dark        = false;   // false = white paper, true = black ink
@@ -6235,6 +6235,7 @@ void activateSetting(int idx) {
             if (lockHasPassword()) lockNow(); else toast("Set a password first");
         } else if (idx == 7) {
             g_cfg.idleScreen = (uint8_t)((g_cfg.idleScreen + 1) % IDLE_COUNT);
+            if (g_cfg.idleScreen == IDLE_ROTATE && minimalMode()) g_cfg.idleScreen = IDLE_SPLASH;
             saveConfig();
             Serial.printf("[IDLE] screen %s\n", kIdleScreenName[g_cfg.idleScreen]);
             if (g_cfg.idleScreen == IDLE_FOUND && !foundCount()) toast("Fill in row 9: If-found details");
@@ -8116,8 +8117,40 @@ void mapReadDone() {
     g_looseChecked = 0;                     // files may have changed: look again
 }
 
+// A box the map does not draw over (the "no map data" note, drawn before the map): w 0 = none.
+int g_mapKeepX = 0, g_mapKeepY = 0, g_mapKeepW = 0, g_mapKeepH = 0;
 void mapPixel(int x, int y, bool black) {
+    if (g_mapKeepW && x >= g_mapKeepX && x < g_mapKeepX + g_mapKeepW && y >= g_mapKeepY && y < g_mapKeepY + g_mapKeepH) return;
     if (x >= 0 && y >= 0 && x < W && y < H) g_display.setPixel(x, y, black);
+}
+
+// No map under the centre of the view: a note just above the centre point saying why (no
+// card, or the card has nothing here at this zoom). top / h = the map area. Call it before
+// the map is stamped; the caller clears g_mapKeepW after the stamp.
+void mapNote(int top, int h) {
+    g_mapKeepW = 0;
+    if (!mapview::centreMissing() || h < 90) return;
+    const bool card = g_sdMounted && g_sdStore.isReady();
+    const int bw = 188, bh = 40, bx = (W - bw) / 2, by = top + h / 2 - bh - 12;
+    box(bx, by, bw, bh, 1);
+    label(bx, by + 2, bw, 18, card ? "no map data" : "NO SD CARD", true);
+    label(bx, by + 20, bw, 18, card ? "at this zoom level" : "no map data");
+    g_mapKeepX = bx; g_mapKeepY = by; g_mapKeepW = bw; g_mapKeepH = bh;
+}
+
+// When the GPS last gave a position, as a clock time: "2:41 PM", on another day
+// "11/28 2:41 PM". "" = no GPS position yet (or the clock is not set).
+void gpsFixClock(char* out, size_t n) {
+    out[0] = 0;
+    struct tm nowT, t;
+    if (!g_gpsPosValid || !localNow(nowT)) return;
+    const time_t ft = time(nullptr) - (time_t)((millis() - g_gpsPosAt) / 1000UL);
+    localtime_r(&ft, &t);
+    char c[12];
+    if (g_cfg.clock12) snprintf(c, sizeof(c), "%d:%02d %s", t.tm_hour % 12 ? t.tm_hour % 12 : 12, t.tm_min, t.tm_hour < 12 ? "AM" : "PM");
+    else snprintf(c, sizeof(c), "%02d:%02d", t.tm_hour, t.tm_min);
+    if (t.tm_yday == nowT.tm_yday && t.tm_year == nowT.tm_year) snprintf(out, n, "%s", c);
+    else snprintf(out, n, "%d/%d %s", t.tm_mon + 1, t.tm_mday, c);
 }
 
 // Own marker: the GPS fix (fresh, else the last one: the newest real position), else the
@@ -8333,12 +8366,15 @@ void renderMapHeader() {
     box(0, BOT_TOP - MAP_FOOT_H, W, MAP_FOOT_H, 1);
     text(4, BOT_TOP - MAP_FOOT_H + 1, pos, false, W - 8);
     if (g_navKeysOpen) drawNavKeys(BOT_TOP - MAP_FOOT_H - kNavH);
+    if (!g_placeOpen) mapNote(LIST_TOP, BOT_TOP - MAP_FOOT_H - LIST_TOP - (g_navKeysOpen ? kNavH : 0));
+    else g_mapKeepW = 0;
 }
 
 void stampMap() {
     mapContactsFeed();
     const int h = BOT_TOP - MAP_FOOT_H - LIST_TOP - (g_navKeysOpen ? kNavH : 0);
     mapview::draw(mapPixel, 0, LIST_TOP, W, h, g_cfg.dark);
+    g_mapKeepW = 0;
     mapContactsStamp();                      // name tags over the markers
     g_display.markDirty();
 }
@@ -13315,7 +13351,8 @@ void renderWizard() {
             for (int i = 0; i < IDLE_COUNT; i++) {
                 snprintf(a, sizeof(a), "%d %s", i + 1, kIdleScreenName[i]);
                 static const char* kSub[IDLE_COUNT] = {"logo, battery, time", "the map around you",
-                                                       "the page you last read", "who to return it to"};
+                                                       "the page you last read", "who to return it to",
+                                                       "a new one every minute"};
                 row(a, kSub[i], g_cfg.idleScreen == i);
             }
             if (g_entry == Entry::FoundText) { snprintf(b, sizeof(b), "%s_", g_buf); line(b, false); }
@@ -14013,6 +14050,47 @@ uint32_t uptimeShownS() {
 #endif
 }
 
+// The 12 px font: width of a text, and a text centred on cx.
+int smallW(const char* s) { return lv_txt_get_width(s, strlen(s), &lv_font_montserrat_12, 0, LV_TEXT_FLAG_NONE); }
+void smallCentre(int cx, int y, const char* s, bool bold = false) { smallText(cx - smallW(s) / 2, y, s, bold); }
+
+// SD card size and free space for the idle top banner, in GB as printed on the card
+// (1 GB = 1000 MB). Read when the idle screen starts (the free-space count can take a
+// moment on a big card), not every minute. total 0 = no card.
+uint32_t g_idleSdTotalMb = 0, g_idleSdFreeMb = 0;
+void idleSdRead() {
+    g_idleSdTotalMb = g_idleSdFreeMb = 0;
+    if (!g_sdMounted || !g_sdStore.isReady()) return;
+    const uint64_t total = g_sdStore.totalBytes(), used = g_sdStore.usedBytes();
+    g_idleSdTotalMb = (uint32_t)(total / 1000000ULL);
+    g_idleSdFreeMb = (uint32_t)((total > used ? total - used : 0) / 1000000ULL);
+}
+void sdGbText(uint32_t mb, char* out, size_t n) {
+    if (mb >= 9950) snprintf(out, n, "%luG", (unsigned long)((mb + 500) / 1000));
+    else snprintf(out, n, "%lu.%luG", (unsigned long)(mb / 1000), (unsigned long)((mb % 1000) / 100));
+}
+
+// Idle screen "Rotate": which screen is up now (a new one every minute). Screens with
+// nothing to show are left out (no card, no position, If found not filled in; locked: no
+// map or Library page). Battery about to go flat: stay on If found, which e-ink keeps.
+uint32_t g_idleRotN = 0;
+uint8_t g_idlePainted = IDLE_SPLASH;         // the screen paintIdle drew last
+bool idleDying() { return g_bat.valid && !g_bat.usb && g_bat.pct < 1; }
+uint8_t idleScreenNow() {
+    if (g_cfg.idleScreen != IDLE_ROTATE) return g_cfg.idleScreen;
+    if (minimalMode()) return IDLE_SPLASH;
+    const bool found = foundCount() > 0;
+    if (idleDying()) return found ? IDLE_FOUND : IDLE_SPLASH;
+    uint8_t list[4];
+    int n = 0;
+    const bool card = g_sdMounted && g_sdStore.isReady();
+    list[n++] = IDLE_SPLASH;
+    if (!g_locked && card && g_haveMaps && (g_gpsPosValid || g_cfg.hasPos)) list[n++] = IDLE_MAP;
+    if (!g_locked && card && g_haveLib) list[n++] = IDLE_LIBRARY;
+    if (found) list[n++] = IDLE_FOUND;
+    return list[g_idleRotN % n];
+}
+
 // The top banner of every idle screen (Splash, If found, Map, Library page; locked or not), the
 // same on all of them, kIdleMapTop px high:
 //   [battery]  100%+           1:45 PM EST      battery icon as in the status bar (bolt =
@@ -14041,6 +14119,26 @@ void drawIdleTop() {
     if (textW(line) > W - 4 - 84) snprintf(line, sizeof(line), "%s", t);
     text(W - 5 - textW(line), 1, line);
     text(W - 5 - textW(md), 18, md);
+    // Middle of the second line: the SD card, "SD 32G/12G free" = size / free; "SD" struck
+    // through = no card. (Not in Minimal mode, which uses no card.)
+    if (!minimalMode()) {
+        const int gl = 26 + textW(left) + 4, gr = W - 5 - textW(md) - 4, cx = (gl + gr) / 2;
+        if (g_idleSdTotalMb && !(g_sdMounted && g_sdStore.isReady())) g_idleSdTotalMb = 0;   // card taken out
+        else if (!g_idleSdTotalMb && g_sdMounted) idleSdRead();                               // card put in
+        if (g_idleSdTotalMb) {
+            char a[10], b[10], sd[32];
+            sdGbText(g_idleSdTotalMb, a, sizeof(a));
+            sdGbText(g_idleSdFreeMb, b, sizeof(b));
+            snprintf(sd, sizeof(sd), "SD %s/%s free", a, b);
+            if (smallW(sd) > gr - gl) snprintf(sd, sizeof(sd), "SD %s/%s", a, b);
+            if (smallW(sd) > gr - gl) snprintf(sd, sizeof(sd), "%s/%s", a, b);
+            smallCentre(cx, 21, sd);
+        } else {
+            const int w = textW("SD");
+            text(cx - w / 2, 18, "SD", true);
+            fillRect(cx - w / 2 - 4, 27, w + 9, 2);
+        }
+    }
     // Bottom line: the radio's name (how you tell units apart, also on a flat one) and the
     // new-message count. Only a name too wide to sit beside the count is cut.
     if (unread > 0) snprintf(unr, sizeof(unr), "%d NEW", unread); else snprintf(unr, sizeof(unr), "no new");
@@ -14069,7 +14167,8 @@ void drawIdleFoot(const char* unlockedText) {
 
 void paintIdle() {
     // Locked: the map (your position) and a library page are not shown; If found is.
-    uint8_t sc = g_cfg.idleScreen;
+    uint8_t sc = idleScreenNow();
+    g_idlePainted = sc;
     if (g_locked && (sc == IDLE_MAP || sc == IDLE_LIBRARY)) sc = IDLE_SPLASH;
     if (sc == IDLE_MAP && paintIdleMap()) return;
     if (sc == IDLE_LIBRARY && paintIdleLibrary()) return;
@@ -14089,6 +14188,16 @@ void paintIdle() {
     label(0, y0 + 3 * step + 6, W, 16, line);   // (the time zone is beside the clock at the top)
     char hd[24];
     if (homeText(hd, sizeof(hd))) { snprintf(line, sizeof(line), "Home %s", hd); label(0, y0 + 4 * step + 8, W, 16, line); }
+    // The space under it (not in Minimal mode): what the radio is set to, and where to pick
+    // another idle screen.
+    if (!minimalMode()) {
+        char st[64];
+        snprintf(st, sizeof(st), "%s | %s | GPS %s", kOpModeName[g_cfg.opMode < 3 ? g_cfg.opMode : 0],
+                 power::modeName(g_pw.mode), g_gpsStatus);
+        smallCentre(W / 2, 268, st);
+        smallCentre(W / 2, 283, g_cfg.idleScreen == IDLE_ROTATE ? "Idle screens rotate: M.S.4.2.8"
+                                                                 : "Other idle screens: M.S.4.2.8");
+    }
     drawIdleFoot("press a KEY to wake");
     lv_refr_now(nullptr);
     drawLogo(W / 2, kIdleMapTop + 50);       // stamped after LVGL so the clear does not wipe it
@@ -14206,6 +14315,7 @@ void paintIdleFound() {
 // saved position, else the card's home.txt, at zoom 13 (or the deepest level with tiles),
 // with time / battery / unread across the top. false = no position: the splash is shown.
 constexpr int kIdleMapZoom = 13;
+constexpr int kIdleGpsH = 34;              // the GPS banner: position, then when it was measured
 
 // The GPS position the idle map was last drawn at. A fix wanders a few metres; re-centring on
 // it moved the whole map a pixel, so each top-line update partially refreshed every row and
@@ -14252,14 +14362,25 @@ bool paintIdleMap() {
 
     clearRoot();
     drawIdleTop();
-    // The position line is held with the map: its accuracy (~6 m / ~8 m) changed every minute.
-    char pos[56];
+    // The GPS banner, above "press a KEY to wake": the position (held with the map: its
+    // accuracy, ~6 m / ~8 m, changed every minute) and when the GPS last gave a position, so
+    // an old map is not taken for the place the radio is at now.
+    char pos[56], when[56], clk[24];
     if (g_gpsPosValid && g_idleMapPos[0]) strlcpy(pos, g_idleMapPos, sizeof(pos));
     else { gpsPosText(pos, sizeof(pos)); strlcpy(g_idleMapPos, g_gpsPosValid ? pos : "", sizeof(g_idleMapPos)); }
-    drawIdleFoot(pos);
+    gpsFixClock(clk, sizeof(clk));
+    if (clk[0]) snprintf(when, sizeof(when), "last GPS position: %s", clk);
+    else snprintf(when, sizeof(when), g_cfg.hasPos ? "no GPS position yet: saved position" : "no GPS position yet: card start view");
+    const int mapBottom = kIdleMapBottom - kIdleGpsH;
+    box(0, mapBottom, W, kIdleGpsH + 1, 1);
+    text(4, mapBottom + 1, pos, false, W - 8);
+    smallCentre(W / 2, mapBottom + 19, when);
+    drawIdleFoot("press a KEY to wake");
+    mapNote(kIdleMapTop, mapBottom - kIdleMapTop);
     lv_refr_now(nullptr);
     mapContactsFeed();                       // contacts' last positions on the idle map too
-    mapview::draw(mapPixel, 0, kIdleMapTop, W, kIdleMapBottom - kIdleMapTop, g_cfg.dark);
+    mapview::draw(mapPixel, 0, kIdleMapTop, W, mapBottom - kIdleMapTop, g_cfg.dark);
+    g_mapKeepW = 0;
     g_display.markDirty();
     if (!wasOpen) { mapview::close(); mapReadDone(); }
     return true;
@@ -14272,6 +14393,8 @@ void enterIdle() {
     g_idleActive = true;
     g_menuOpen = false;
     g_idleMapHeld = false;                       // centre on the current fix
+    g_idleRotN = 0;                              // Rotate starts on the splash
+    idleSdRead();
     paintIdle();
     g_display.fullRefresh();
     g_idleFullMs = millis();
@@ -14281,8 +14404,13 @@ void enterIdle() {
 void updateIdle() {
     const int pct = g_bat.valid ? g_bat.pct : -1;
     const int unread = g_storeReady ? g_msgStore.totalUnreadCount() : 0;
-    if (pct == g_idleShownPct && unread == g_idleShownUnread && millis() / 60000UL == g_idleShownMin) return;
+    const bool minute = millis() / 60000UL != g_idleShownMin;
+    if (pct == g_idleShownPct && unread == g_idleShownUnread && !minute) return;
+    if (minute && g_cfg.idleScreen == IDLE_ROTATE) g_idleRotN++;
+    const bool swapped = idleScreenNow() != g_idlePainted;   // the minute's turn, or the battery ran down
+    if (swapped) { g_idleMapHeld = false; Serial.printf("[IDLE] rotate: %s\n", kIdleScreenName[idleScreenNow()]); }
     paintIdle();
+    if (swapped && millis() - g_idleFullMs < kIdleFullEveryMs) { g_display.refreshIfDirty(); return; }   // whole screen changed
     // Partial updates drive the ink less hard: after many, black text looks grey. Nobody is
     // using the screen here, so a full refresh every half hour costs nothing in the way.
     if (millis() - g_idleFullMs >= kIdleFullEveryMs) { g_display.fullRefresh(); g_idleFullMs = millis(); }
@@ -14338,7 +14466,7 @@ void paintIdleEarly() {
         if (p.begin("rs_boot", true)) { strlcpy(g_destHex, p.getString("dest", "").c_str(), sizeof(g_destHex)); p.end(); }
     }
     g_locked = bootNvsGetU8("lock") != 0;
-    if (keepSc == IDLE_MAP || keepSc == IDLE_LIBRARY) g_cfg.idleScreen = foundCount() ? IDLE_FOUND : IDLE_SPLASH;
+    if (keepSc == IDLE_MAP || keepSc == IDLE_LIBRARY || keepSc == IDLE_ROTATE) g_cfg.idleScreen = foundCount() ? IDLE_FOUND : IDLE_SPLASH;
     paintIdle();
     g_cfg.idleScreen = keepSc;
     g_locked = keepLock;
@@ -15802,7 +15930,17 @@ void mapKey(const KeyEvent& ev) {
     if (wptMapKey(ev)) return;                            // P next / Alt+P add / Alt+SYM delete
     if (mc == kKeyContact) { mapCycleContact(); return; } // next contact's last position
     if (mc == 'D' || ev.enter) g_mapSel = -1;             // back to own position
-    if (mapview::key(ev.character, ev.enter)) requestRedraw();
+    if (mapview::key(ev.character, ev.enter)) {
+        // Moved or zoomed to where the card has no map at this zoom: show the deepest level
+        // it does have there (nothing at any level: the view stays, with the note).
+        const int z0 = mapview::zoom();
+        if (mapview::fitZoom()) {
+            if (mc == 'Z') toast("z%d is the deepest map here", mapview::zoom());
+            else toast("no map here at z%d: now z%d", z0, mapview::zoom());
+            Serial.printf("[MAP] no tiles at z%d: zoom %d\n", z0, mapview::zoom());
+        }
+        requestRedraw();
+    }
 }
 
 // ---- Key queue --------------------------------------------------------------------

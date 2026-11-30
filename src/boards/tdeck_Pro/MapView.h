@@ -57,6 +57,8 @@ int  zoom();
 // (cards often hold a wide area at low zoom and a smaller one in detail). Returns
 // true if the zoom changed. Stays put when no level has a tile there.
 bool fitZoom();
+// true when the map is open and no tile is under the centre of the view at this zoom.
+bool centreMissing();
 void close();
 
 // Own position (GPS or saved). Follow mode keeps it centred until the user pans.

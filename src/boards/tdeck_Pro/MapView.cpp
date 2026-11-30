@@ -622,6 +622,12 @@ bool fitZoom() {
     return false;
 }
 
+bool centreMissing() {
+    if (!g_open) return false;
+    const Tile* t = tile(g_zoom, (int)floor(g_cx / kTileSize), (int)floor(g_cy / kTileSize));
+    return !(t && t->present);
+}
+
 void setPosition(bool valid, double lat, double lon) {
     g_posValid = valid;
     g_posLat = lat; g_posLon = lon;

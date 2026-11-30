@@ -1,0 +1,58 @@
+# Map with missing data, and the idle map's GPS banner. Device with the Atlas seed card
+# (M:\ratspeak-video\howto_seed\atlas copied to its sd folder) and sim.ini "gps = 29.42600,-98.48610":
+#  - idle screen Map: the GPS banner (position, "last GPS position: <time>") above "press a KEY";
+#  - Z past the deepest level the card has: the map stays on that level and says so;
+#  - card out: "NO SD CARD / no map data" above the centre point.
+expect 60000 [BOOT] ready
+serial wiz skip
+wait 9000
+key SPACE
+wait 800
+serial idlescr 1
+serial idle now
+expect 5000 [IDLE] enter
+wait 3000
+shot mapnd-01-idle-map.png
+key SPACE
+wait 1000
+key M
+wait 800
+key A
+expect 5000 [MAP] open
+wait 3000
+shot mapnd-02-map.png
+key Z
+wait 1500
+key Z
+wait 1500
+key Z
+wait 1500
+key Z
+wait 1500
+key Z
+wait 1500
+key Z
+expect 5000 [MAP] no tiles at z
+wait 2000
+shot mapnd-03-deepest.png
+key BACK
+wait 1000
+sd out
+wait 1000
+serial sdinfo
+wait 1500
+key M
+wait 800
+serial map 29.42600 -98.48610
+expect 5000 [MAP] open
+wait 3000
+shot mapnd-04-no-card.png
+#  - and the idle top banner shows SD struck through.
+key BACK
+wait 800
+serial idlescr 0
+serial idle now
+expect 5000 [IDLE] enter
+wait 2500
+shot mapnd-05-idle-no-card.png
+quit
