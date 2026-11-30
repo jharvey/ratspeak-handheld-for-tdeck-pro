@@ -40,7 +40,7 @@ almost no power. It keeps its picture even when the battery is flat.
 | USB-C cable that carries data | installing the firmware, charging |
 | A PC with Python 3 (Windows, macOS or Linux) | installing the firmware |
 | microSD card, FAT32 | optional: maps (Atlas), Library, notes, backups, firmware updates from the card |
-| A second RatSpeak radio, or a phone with Sideband | someone to talk to |
+| A second RatSpeak radio, or a phone with the RatSpeak app or Sideband ([how](HowTo.md#use-with-phones-and-other-ratspeak-devices)) | someone to talk to |
 
 The builds in this repository are for **915 MHz**. Use the band that is legal where you are
 (see [section 9](#9-radio-use-and-safety)).

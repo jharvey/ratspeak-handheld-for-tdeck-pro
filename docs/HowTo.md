@@ -210,6 +210,89 @@ same way (**M**, **C**, Kid2, **Enter**, **3**, Kid1, **Enter**) when Kid1's rad
 
 To give the whole family at once, use a group: next section.
 
+## Use with phones and other RatSpeak devices
+
+RatSpeak radios and apps all use Reticulum and LXMF, so they can message each other. What
+they need is a **link both sides share**: the same LoRa settings, the same WiFi network, or
+the same internet hub. The address (32 digits) is the same kind everywhere.
+
+| Other device | Link | What to set |
+|---|---|---|
+| Another T-Deck Pro | LoRa, or the same WiFi | nothing |
+| T-Deck Plus, T-Pager, Cardputer Adv ... with RatSpeak Handheld | LoRa | same frequency and preset |
+| Phone or PC with the RatSpeak app (or Sideband, MeshChat), near you | the same WiFi | "Local Network" on |
+| Phone with the RatSpeak app and its own LoRa radio (an RNode) | LoRa | same frequency and preset |
+| Phone or PC anywhere | internet hub | TCP hub on the radio |
+
+Get the RatSpeak app from [ratspeak.org/download.html](https://ratspeak.org/download.html)
+(Windows, macOS, Linux, Android; iPhone as a TestFlight beta linked from its
+[project page](https://github.com/ratspeak/Ratspeak)).
+
+### Other RatSpeak radios, over LoRa
+
+1. Same **frequency** (this firmware: 915 MHz) and same **preset**. On this radio: **M**,
+   **S**, **8** (LoRa). Both come with **Long Fast** (SF 11, 250 kHz, 4/5), so usually there
+   is nothing to change. (A preset picked here lasts until the radio restarts.)
+2. The other presets have different names. The same settings are:
+
+   | T-Deck Pro | RatSpeak Handheld |
+   |---|---|
+   | Long Fast (SF 11, 250 kHz) | Long Fast |
+   | Medium (SF 10, 250 kHz) | Medium Slow |
+   | Fast Short (SF 7, 500 kHz) | Short Turbo |
+   | Long Slow (SF 12, 125 kHz) | none: not usable together |
+
+3. Both announce (**M**, **P** here), then [add each other](#add-a-contact).
+
+### A phone near you, over WiFi (no LoRa needed)
+
+Example: Mom has the RatSpeak app on her phone, Dad has the radio.
+
+1. Put both on the same WiFi: your home network, or the phone's own hotspot. Radio: **M**,
+   **S**, **3**, **3** (Scan networks). Not in Eco or Saver: they turn WiFi off.
+2. Radio: **M**, **S**, **3**, row **8** Mesh over WiFi is on (it is by default).
+3. Phone: turn on the **Local Network** interface in the app's network settings (Sideband:
+   "AutoInterface").
+4. Mom announces in her app. Dad: **M**, **P**: she is on top. **Enter**, **2**, **Enter**.
+5. Dad announces (**R**). Mom sees him in her app and adds him there.
+
+Guest networks, and some hotspots, do not let devices see each other: then it does not work.
+
+### A phone far away, over the internet
+
+1. Radio on WiFi, then **M**, **S**, **3**, row **6** TCP hub (needs Everything, or Typical with
+   "Advanced" on): "Use RatSpeak hub", and turn it on.
+2. Phone: add a TCP connection to the same hub (`rns.ratspeak.org`, port 4242).
+3. Both announce, then add each other.
+
+The hub passes on packets it cannot read; messages stay end-to-end encrypted. Keep this off
+when you do not need it: it costs battery, and everything on the hub's network is announced to
+your radio too.
+
+### A phone with its own LoRa radio
+
+The phone needs an **RNode**: a LoRa radio that works as its antenna, over Bluetooth or USB. A
+T-Deck Plus can be one (RatSpeak Handheld's RNode mode). **The T-Deck Pro cannot**: its
+Bluetooth is only for ATAK. Set the RNode to 915 MHz, 250 kHz, SF 11, coding rate 4/5. Then
+the phone and this radio hear each other directly, miles apart, with no network.
+
+### What works between them
+
+| | RatSpeak T-Deck Pro | Other LXMF apps |
+|---|---|---|
+| Text messages, delivery status | yes | yes |
+| Names in announces | yes | yes |
+| Contact cards | saved with **Enter** | readable text: name and address |
+| Groups | a group chat | an ordinary message from the sender |
+| Shared location | on the map | readable text; also sent as Sideband telemetry |
+| Voice messages | yes | sent in the LXMF voice format (Codec2) |
+| Markers, walkie-talkie, SOS alarm | yes | text only, or nothing |
+
+**How far this was tested:** T-Deck Pro to T-Deck Pro over LoRa and over WiFi, and the relay of
+packets between them. The app and the other boards were **not** tried: the table and the LoRa
+settings come from their published documentation. If something here does not match what you
+see, trust the device and tell us.
+
 ## Groups: one message to several contacts
 
 Video: [Group_messages.mp4](videos/Group_messages.mp4) (two radios, side by side)

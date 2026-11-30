@@ -12,6 +12,16 @@ of key presses with a time budget on every step:
   layers    Atlas, the layers page, switch a random layer twice (back as it was), back
   library   open the Library, a file, a few pages, back
   peers     open Peers, move, back
+  mapmove   Atlas, then left / right / up / down / zoom in random order; after each the map must
+            have moved the right way (longitude, latitude, zoom), back to the own position, close
+  setpath   Settings, then a random path down through menu pages (only rows that open a page:
+            nothing is changed), and back up the same way, page by page
+  sequence  3 to 6 random short actions straight after each other, as a person would (menu,
+            a list, a contact, the map, Settings ...), without going home in between
+
+Every task also has a time limit: the sum of its steps' budgets plus time to let the screen
+settle. Tasks a radio cannot do (no chats, no contacts, no markers, no card) are left out and
+named in the report. The energy mode is put back at the end.
 
 Each key is sent with the console's "k" command (the same path as the keyboard) and the step
 waits for the firmware's own timing line "[UI] frame ... N ms after the last key": N is what
@@ -22,6 +32,8 @@ page, log line) does not come within its budget. The run cycles through energy m
 
   python tools/stress/tasks.py --minutes 10                  (simulator, realistic e-ink timing)
   python tools/stress/tasks.py --port COM3 --minutes 10      (a real unit over USB)
+  python tools/stress/tasks.py --wifi TDP-1448 --minutes 10  (a real unit over WiFi: copies itself
+                         to the relay machine and runs there, in the unit's current energy mode)
   options: --modes 0,1,2  --seed N  --out <folder>  --budget-scale 1.5 (looser budgets)
 
 Simulator: RS_SIM_EXE (default sim/build/ratspeak-sim.exe); the device gets contacts, a few
@@ -38,11 +50,38 @@ B_OPEN = 4000       # a key that opens a screen that reads storage (map, chat, l
 
 
 class Link:
-    """Console line I/O with a reader thread; serial (real unit) or TCP (simulator)."""
+    """Console line I/O with a reader thread; serial (real unit), the WiFi remote console
+    relay (on the relay's machine) or TCP (simulator)."""
 
-    def __init__(self, port=None, tcp=None):
+    def __init__(self, port=None, tcp=None, relay=None):
         self.lines, self.lock, self.alive = [], threading.Lock(), True
-        if port:
+        if relay:
+            ctl = os.path.expanduser("~/rscon/ctl.sock")
+
+            def conn(line):
+                s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+                s.connect(ctl)
+                s.sendall((line + "\n").encode())
+                return s
+            f = conn("follow " + relay)
+            f.settimeout(0.2)
+
+            def rd():
+                try:
+                    return f.recv(65536)
+                except socket.timeout:
+                    return b""
+
+            def wr(b):
+                s = conn("send %s %s" % (relay, b.decode().rstrip("\n")))
+                s.settimeout(3)
+                try:
+                    s.recv(64)
+                except socket.timeout:
+                    pass
+                s.close()
+            self.read, self.write = rd, wr
+        elif port:
             import serial
             self.ser = serial.Serial(port, 115200, timeout=0.2)
             self.read = lambda: self.ser.read(4096)
@@ -111,6 +150,32 @@ class Runner:
     def __init__(self, link, scale, log):
         self.l, self.scale, self.log = link, scale, log
         self.steps = []          # (task, mode, step, ms or None, ok)
+        self.allow = 0           # ms this task may take: the budgets of its steps so far
+
+    def frame(self, t0, st, timeout):
+        """ms from this key to its frame. A frame that says it came longer after the last key
+        than this key is old (a hint line clearing itself 2.5 s after the key before) is not it."""
+        end = time.time() + timeout
+        while time.time() < end:
+            m, st = self.l.wait(FRAME, max(0.05, end - time.time()), st)
+            if not m:
+                return None
+            if int(m.group(2)) <= (time.time() - t0) * 1000 + 200:
+                return int(m.group(2))
+        return None
+
+    def ask(self, cmd, pat, timeout=3.0):
+        st = self.l.mark()
+        self.l.send(cmd)
+        m, _ = self.l.wait(pat, timeout, st)
+        return m
+
+    def check(self, task, mode, what, ok, detail=""):
+        """A step that checks what the screen shows, not how long it took."""
+        self.steps.append((task, mode, what, None, bool(ok)))
+        if not ok:
+            self.log("   %s %s WRONG %s %s" % (task, mode, what, detail))
+        return ok
 
     def settle(self, quiet=0.8, limit=5.0):
         """Wait until the screen is still (no frame for `quiet` s), so a late redraw of the
@@ -132,6 +197,7 @@ class Runner:
     def key(self, task, mode, k, sign=None, budget=B_KEY, label=None):
         """Press one key; wait for its sign (default: a frame) within the budget."""
         budget = int(budget * self.scale)
+        self.allow += budget + 1000
         self.settle()
         st = self.l.mark()
         t0 = time.time()
@@ -141,13 +207,12 @@ class Runner:
             m, _ = self.l.wait(sign, budget / 1000.0 + 1.0, st)
             ok = m is not None
             ms = int((time.time() - t0) * 1000)
-            fm, _ = self.l.wait(FRAME, 1.5, st)          # the frame for that screen, if any
-            if fm:
-                ms = max(int(fm.group(2)), 0) if int(fm.group(2)) < 60000 else ms
+            f = self.frame(t0, st, 2.5)                  # the frame for that screen, if any
+            if f is not None:
+                ms = f
         else:
-            fm, _ = self.l.wait(FRAME, budget / 1000.0 + 1.0, st)
-            ok = fm is not None
-            ms = int(fm.group(2)) if fm else None
+            ms = self.frame(t0, st, budget / 1000.0 + 1.0)
+            ok = ms is not None
         over = ms is not None and ms > budget
         self.steps.append((task, mode, label or k, ms, ok and not over))
         if not ok or over:
@@ -164,11 +229,108 @@ class Runner:
         time.sleep(0.8)
 
 
-def tasks(r, rnd):
+def tasks(r, rnd, have):
+    def mapat(m):
+        """(zoom, lat, lon) of the open map, or None (other coordinate format)."""
+        x = r.ask("map", r"\[MAP\] open z(\d+) (?:no tiles +)?(-?\d+\.\d+),(-?\d+\.\d+)")
+        return (int(x.group(1)), float(x.group(2)), float(x.group(3))) if x else None
+
+    def mapmove(m):
+        r.key("mapmove", m, "A", r"\[MAP\] open", B_OPEN, "open")
+        r.settle()
+        was = mapat(m)
+        for _ in range(rnd.randint(2, 7)):
+            k = rnd.choice("FHTVZW")
+            if k in "ZW":                                     # at the last zoom nothing is drawn: check only
+                r.settle()
+                r.l.send("k " + k)
+                time.sleep(2.2)
+            else:
+                r.key("mapmove", m, k, None, B_KEY, {"F": "left", "H": "right", "T": "up", "V": "down"}[k])
+            now = mapat(m)
+            if was and now:
+                dz, dla, dlo = now[0] - was[0], now[1] - was[1], now[2] - was[2]
+                ok = {"F": dlo < 0, "H": dlo > 0, "T": dla > 0, "V": dla < 0,
+                      "Z": dz in (0, 1), "W": dz in (0, -1)}[k] or (dz < 0 and k in "FHTVZ")  # no map there: zoomed out
+                r.check("mapmove", m, "moved " + k, ok, "%s -> %s" % (was, now))
+            was = now
+        if have["position"]:
+            r.key("mapmove", m, "D", None, B_KEY, "own position")
+        r.key("mapmove", m, "^", r"\[MAP\] closed", B_KEY, "close")
+
+    def menu_rows():
+        """(row number, title) of the rows on this Settings page that open another page."""
+        st = r.l.mark()
+        r.l.send("ui")
+        r.l.wait(r"\[UI\] screen=", 3.0, st)
+        time.sleep(0.6)
+        with r.l.lock:
+            ls = [l for _, l in r.l.lines[st:]]
+        out = []
+        for l in ls:
+            x = re.search(r"\[UI\] srow \d+ (\d+) : Menu : (.+?) \|", l)
+            if x and int(x.group(1)) <= 9:
+                out.append((x.group(1), x.group(2)))
+        return out
+
+    def setpath(m):
+        r.key("setpath", m, "M", None, B_KEY, "menu")
+        r.key("setpath", m, "S", r"\[UI\] -> Settings", B_KEY, "open")
+        depth = 0
+        for _ in range(rnd.randint(1, 3)):
+            rows = menu_rows()
+            if not rows:
+                break
+            n, title = rnd.choice(rows)
+            if not r.key("setpath", m, n, r"\[UI\] page ", B_KEY, "into " + title):
+                break
+            depth += 1
+            for _ in range(rnd.randint(0, 3)):
+                r.key("setpath", m, "V", None, B_KEY, "row down")
+        for _ in range(depth):
+            r.key("setpath", m, "^", r"\[UI\] page ", B_KEY, "back up")
+
+    def sequence(m):
+        def go(k, sign, what, b=B_KEY):
+            r.key("sequence", m, k, sign, b, what)
+        acts = ["menu", "peers", "settings", "inbox"]
+        if have["contacts"]:
+            acts += ["contact", "contact"]
+        if have["atlas"]:
+            acts += ["map", "map"]
+        last = None
+        for _ in range(rnd.randint(3, 6)):
+            a = rnd.choice([x for x in acts if x != last])
+            last = a
+            if a == "menu":
+                go("M", None, "menu")
+                go("^", None, "menu closed")
+            elif a == "peers":
+                go("P", r"\[UI\] -> Peers", "peers")
+            elif a == "inbox":
+                go("I", r"\[UI\] -> Inbox", "inbox")
+            elif a == "contact":
+                go("C", r"\[UI\] -> Contacts", "contacts")
+                go("V", None, "row down")
+                go("~", None, "contact page", B_OPEN)
+                go("^", None, "back")
+            elif a == "settings":
+                go("M", None, "menu")
+                go("S", r"\[UI\] -> Settings", "settings")
+                go(str(rnd.choice((2, 4, 6, 9))), r"\[UI\] page ", "section")
+                go("^", r"\[UI\] page ", "back")
+                go("M", None, "menu")
+                go("I", r"\[UI\] -> Inbox", "inbox")
+            elif a == "map":
+                go("A", r"\[MAP\] open", "map", B_OPEN)
+                for _ in range(rnd.randint(1, 3)):
+                    go(rnd.choice("FHTV"), None, "pan")
+                go("^", r"\[MAP\] closed", "map closed")
+
     def atlas(m):
         r.key("atlas", m, "A", r"\[MAP\] open", B_OPEN, "open")
         for _ in range(rnd.randint(1, 8)):
-            r.key("atlas", m, rnd.choice("TFVHZW"), None, B_KEY, "pan/zoom")
+            r.key("atlas", m, rnd.choice("TFVH"), None, B_KEY, "pan")
         r.key("atlas", m, "^", r"\[MAP\] closed", B_KEY, "close")
 
     def settings(m):
@@ -253,7 +415,12 @@ def tasks(r, rnd):
 
     return {"atlas": atlas, "settings": settings, "contact": contact, "chat": chat,
             "markers": markers, "layers": layers, "library": library, "peers": peers,
-            "quickreply": quickreply, "sos": sos}
+            "quickreply": quickreply, "sos": sos, "mapmove": mapmove, "setpath": setpath, "sequence": sequence}
+
+
+# What each task needs on the radio (see have in main).
+NEEDS = {"atlas": "atlas", "markers": "markers", "layers": "card", "library": "library", "chat": "chats",
+         "quickreply": "chats", "contact": "contacts", "mapmove": "atlas", "sos": "sos"}
 
 
 def pct(v, p):
@@ -264,13 +431,31 @@ def pct(v, p):
 def main():
     ap = argparse.ArgumentParser(description="Timed random-task test (see the top of the file).")
     ap.add_argument("--port", help="a real unit's serial port (else a simulator)")
+    ap.add_argument("--wifi", help="a real unit's name: run over the WiFi remote console relay")
+    ap.add_argument("--host", default="debian-build", help="--wifi: ssh name of the relay machine")
+    ap.add_argument("--relay", help=argparse.SUPPRESS)         # on the relay machine itself
+    ap.add_argument("--only", help="only these tasks, comma separated")
+    ap.add_argument("--sos", action="store_true", help="real unit: also the SOS countdown task (cancelled each time)")
     ap.add_argument("--minutes", type=float, default=10)
-    ap.add_argument("--modes", default="0,1,2", help="energy modes to cycle (console pm<n>)")
+    ap.add_argument("--modes", default=None, help="energy modes to cycle (console pm<n>)")
     ap.add_argument("--seed", type=int, default=None)
     ap.add_argument("--budget-scale", type=float, default=1.0)
     ap.add_argument("--card", help="simulator: folder holding ratdeckpro/ for the SD card")
     ap.add_argument("--out", default=os.path.join(tempfile.gettempdir(), "rs_tasks"))
     a = ap.parse_args()
+    if a.wifi:                                                # hand over to the relay machine
+        me = os.path.abspath(__file__).replace("\\", "/")
+        subprocess.run(["scp", "-q", me, a.host + ":rscon/tasks.py"], check=True)
+        args = ["--relay", a.wifi, "--minutes", str(a.minutes), "--budget-scale", str(a.budget_scale),
+                "--out", "rscon/tasks_" + a.wifi]
+        args += ["--seed", str(a.seed)] if a.seed is not None else []
+        args += ["--only", a.only] if a.only else []
+        args += ["--sos"] if a.sos else []
+        rc = subprocess.run(["ssh", a.host, "python3 -u rscon/tasks.py " + " ".join(args)]).returncode
+        os.makedirs(a.out, exist_ok=True)
+        dst = os.path.join(a.out, "report_%s.txt" % a.wifi).replace("\\", "/")
+        subprocess.run(["scp", "-q", "%s:rscon/tasks_%s/report.txt" % (a.host, a.wifi), dst])
+        return rc
     seed = a.seed if a.seed is not None else int(time.time())
     rnd = random.Random(seed)
     os.makedirs(a.out, exist_ok=True)
@@ -283,7 +468,11 @@ def main():
         report.flush()
 
     proc = None
-    if a.port:
+    if a.relay:
+        link = Link(relay=a.relay)
+        log("unit", a.relay, "over WiFi")
+        time.sleep(1)
+    elif a.port:
         link = Link(port=a.port)
         log("unit on", a.port, "(opening the port may restart it: waiting for it)")
         link.wait(r"\[BOOT\] ready", 240, 0)
@@ -313,15 +502,57 @@ def main():
         time.sleep(5)
     link.send("hb 30")
     r = Runner(link, a.budget_scale, log)
-    T = tasks(r, rnd)
-    modes = [int(m) for m in a.modes.split(",") if m.strip()]
+    names = ["Full", "Balanced", "Eco", "Saver"]
+    x = r.ask("pw", r"mode=([A-Za-z-]+)")
+    start_mode = names.index(x.group(1)) if x and x.group(1) in names else None
+    real = bool(a.port or a.relay)
+    if a.relay and a.modes:
+        sys.exit("--wifi runs in the unit's own energy mode (Eco and Saver turn WiFi off)")
+    modes = [int(m) for m in (a.modes or ("" if a.relay else "0,1,2")).split(",") if m.strip()]
+    if not modes:
+        modes = [start_mode if start_mode is not None else 9]
+    r.home()
+    if not r.ask("ui", r"\[UI\] screen="):
+        sys.exit("no answer to 'ui': the radio is locked or not connected")
+
+    # What this radio has: tasks it cannot do are left out, not counted as failures.
+    r.ask("k C", r"-> Contacts", 5.0)
+    time.sleep(1.5)
+    x = r.ask("ui", r"\[UI\] screen=(\w+) sel=-?\d+ rows=(\d+)")
+    contacts = int(x.group(2)) - 1 if x else 0
+    st = link.mark()
+    r.ask("k I", r"-> Inbox", 5.0)
+    time.sleep(1.5)
+    r.ask("k ~", r"\[HIST\]", 3.0)                           # Enter on the first row: a chat with messages?
+    hist, _ = link.wait(r"\[HIST\] ([1-9]\d*) messages", 2.0, st)
+    r.home()
+    x = r.ask("mark", r"\[MARK\] (\d+) markers")
+    marks = int(x.group(1)) if x else 0
+    x = r.ask("sdls /ratdeckpro/library", r"\[SDLS\] +\d+ \S|\[SDLS\] cannot|no card")
+    lib = bool(x and re.search(r"\] +\d", x.group(0)))
+    x = r.ask("sdls /ratdeckpro", r"\[SDLS\] <dir> \S*(packs|maps)", 4.0)
+    x = r.ask("g", r"\[GPS\] position (none|-?\d)")
+    have = {"position": bool(x and x.group(1) != "none"), "contacts": contacts >= 1, "chats": bool(hist), "markers": marks > 0, "library": lib,
+            "card": bool(x), "atlas": True, "sos": not real or a.sos}
+    T = tasks(r, rnd, have)
+    left = [n for n in T if NEEDS.get(n) and not have[NEEDS[n]]]
+    if a.only:
+        left = [n for n in T if n in left or n not in a.only.split(",")]
+    for n in left:
+        T.pop(n)
+    log("on this radio:", have)
+    if left:
+        log("left out:", ", ".join(left))
+    if not T:
+        sys.exit("no task left to run")
     heap = {}
     log("seed", seed, "minutes", a.minutes, "modes", modes, "budgets: key %d ms, open %d ms (x%.1f)" % (B_KEY, B_OPEN, a.budget_scale))
     end = time.time() + a.minutes * 60
     per_mode = (a.minutes * 60) / max(1, len(modes))
     runs = []
     for m in modes:
-        link.send("pm%d" % m)
+        if m != start_mode and m != 9:
+            link.send("pm%d" % m)
         time.sleep(2)
         st = link.mark()
         r.home()
@@ -330,15 +561,23 @@ def main():
             name = rnd.choice(list(T))
             t0 = time.time()
             n0 = len(r.steps)
+            r.allow = 4000
             try:
                 T[name](m)
             except Exception as e:
                 log("   task", name, "error", e)
-            runs.append((name, m, time.time() - t0, all(s[4] for s in r.steps[n0:])))
+            took = time.time() - t0
+            limit = r.allow + 2500 * len(r.steps[n0:]) + 5000         # + the waits for a still screen
+            if took * 1000 > limit:
+                r.steps.append((name, m, "whole task", int(took * 1000), False))
+                log("   %s took %.0f s, limit %.0f s" % (name, took, limit / 1000))
+            runs.append((name, m, took, all(s[4] for s in r.steps[n0:])))
             r.home()
         with link.lock:
             hb = [int(x.group(1)) for t, l in link.lines[st:] for x in [re.search(r"\[HB\] .*?heap=(\d+)", l)] if x]
         heap[m] = (hb[0], min(hb), hb[-1]) if hb else None
+    if start_mode is not None and modes[-1] != start_mode:
+        link.send("pm%d" % start_mode)                        # as it was found
     log("\n== results (step times in ms: key to finished screen) ==")
     bad = 0
     for name in T:
