@@ -7,7 +7,7 @@ Adding works one way at a time: first Dad adds Mom, then Mom adds Dad. You can o
 ONE WAY: DAD ADDS MOM
 1. Mom: M, P (Peers). Opening Peers announces her radio (once a minute at most). R announces again.
 2. Dad: M, P. The radio heard last is on top: name, start of the address, signal (dBm), minutes ago.
-3. Many radios? N (new): only those heard in the last 1 min. Again: 10 min, 1 h, all. L finds by name.
+3. Only radios heard in the last 5 min are listed. N opens more: 1 h, 24 h, all. L finds by name.
 4. Pick Mom, Enter: 1 Message, 2 Save as contact, 3 Share, 4 Map number.
 5. Press 2 (SYM + E). Enter keeps the name she gave her radio, or type one first, then Enter.
 
@@ -36,7 +36,7 @@ Rename later: C, pick it, Enter, 2, type, Enter.
 
 Name this radio: C, row 0 (MyID), Enter, 2, type, Enter.
 
-Got a contact card ([card] Alice in a chat)? Open that chat and press Enter on the empty message line to save it.
+Got a contact card ([card] Mom in a chat)? Open that chat and press Enter on the empty message line to save it.
 
 Move all your contacts to another radio: on the new radio, setup wizard step 9, 1 (Listen). On the old one: M, S, 7 (Identity), row 7 Share all contacts, pick the new radio (Listen announces it, so it shows on Peers: P). Each contact arrives as a card and is saved, and so does the old radio itself.
 Or by SD card: M, S, 7, row 8 Export writes ratdeckpro/contacts.txt; on the other radio row 9 Import reads it (one "name<TAB>address" per line).

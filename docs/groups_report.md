@@ -12,7 +12,7 @@ docs/sharing_atak_report.md).
 - **Contacts > G** opens the Groups list: new group, members, rename, delete.
 - **A message to a group** goes to every member as a normal message, one after the other,
   through the outbox that already spaces sends and retries.
-- **Group chat**: one chat per group. It shows who said what ("ALEX: text") and, under each
+- **Group chat**: one chat per group. It shows who said what ("MOM: text") and, under each
   of your own messages, how many members have it ("2/3 delivered", "1 to send",
   "1 no reply"). **MIC** lists who got your last message, member by member.
 - **Groups are the first rows of the Inbox**, marked "group".
@@ -67,12 +67,12 @@ reading the group.
 (you first, then every member), readable on any LXMF app:
 
 ```
-Group card: TEAM #2fe77d85 2/3
-BOB
+Group card: MyFam #2fe77d85 2/4
+MOM
 689f6a9e3984879ec417061d527eb1b8
 ```
 
-The receiving radio shows "[group] TEAM 2/3 BOB". When all parts are in the chat, Enter on
+The receiving radio shows "[group] MyFam 2/4 MOM". When all parts are in the chat, Enter on
 the empty line joins: it saves unknown members as contacts (names you already gave are
 kept), leaves itself out, and adds the group. A group can only be sent to one of its own
 members, one member per share. Sending to all at once would be members x (members + 1)

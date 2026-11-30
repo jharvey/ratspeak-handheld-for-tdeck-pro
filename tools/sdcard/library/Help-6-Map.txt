@@ -22,7 +22,7 @@ In Full and Balanced, opening the map turns the GPS on for a fix. The saving mod
 their schedule and show the last fix (Custom: S.5.7 "Map wakes GPS").
 
 Contacts' last shared positions show as numbered rings. A thick ring is under an hour old.
-N steps through them, newest first: "#1 Alice 12km NE 8m ago".
+N steps through them, newest first: "#1 Mom 12km NE 8m ago".
 Type a number and Enter to open that contact's chat.
 
 Give a contact a number: C, pick, Enter, 4 (Map number), type 1-99, Enter.

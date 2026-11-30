@@ -6,8 +6,8 @@ Send someone's address to another person so they can message them.
 2. Press 3 (Share): hold SYM and press R.
 3. The list says "Send <name> to:". Pick who gets it, Enter. ^ cancels.
 
-It goes as a normal message any LXMF app can read: "Contact card: Alice" and the address.
+It goes as a normal message any LXMF app can read: "Contact card: Mom" and the address.
 
-On a RatSpeak T-Deck Pro the chat shows [card] Alice. Enter on the empty message line saves it as a contact.
+On a RatSpeak T-Deck Pro the chat shows [card] Mom. Enter on the empty message line saves it as a contact.
 
 Messages to a new contact may wait in the queue until that radio announces or is heard.

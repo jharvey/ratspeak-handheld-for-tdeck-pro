@@ -64,12 +64,12 @@ too (`name` alone restores the default).
 3. It goes as an ordinary LXMF message, readable on any client:
 
 ```
-Contact card: Alice
+Contact card: Mom
 39543b0f5fb5a72a2cb23b3014bd650a
 ```
 
-On a RatSpeak T-Deck Pro the chat shows **[card] Alice** and the compose line offers
-**[Enter] save card: Alice**: **Enter** on the empty draft saves it as a contact. Until
+On a RatSpeak T-Deck Pro the chat shows **[card] Mom** and the compose line offers
+**[Enter] save card: Mom**: **Enter** on the empty draft saves it as a contact. Until
 that contact announces (or a path is found), messages to it may wait in the queue.
 
 ### 1.2a2 Groups (2026-11-22, simulator)
@@ -910,7 +910,7 @@ had that number takes the old one. Unset: the lowest free number when their firs
 position arrives. On the map:
 
 - **N** steps through them, newest first, centring each; the bottom line reads
-  `#1 Alice 12.4km NE 8m ago` (distance / direction from you, age of the position).
+  `#1 Mom 12.4km NE 8m ago` (distance / direction from you, age of the position).
   **N** after the last one, **D** or **Enter**: back to your own position.
 - On screen: for 6 s after the map opens the bottom line shows
   `K = nav keys  N 3 contacts`; while a contact is selected the top line reads

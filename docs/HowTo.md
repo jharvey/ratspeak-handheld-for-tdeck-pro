@@ -140,8 +140,9 @@ way, on her radio. You can only add a radio that yours has heard announce.
    once a minute; **R** announces again.
 2. **Dad** presses **M**, **P**. The radio heard last is on top:
    `1 : MOM` / `a1b2c3d4.. -38dBm 0m` (name, start of the address, signal, minutes ago).
-3. Too many radios? **N** (new) shows only those heard in the last 1 minute. Again: 10
-   minutes, 1 hour, all. **L** finds one by name. **Space** is the next page.
+3. Only radios heard in the **last 5 minutes** are listed, so you don't pick an older one by
+   mistake. Not there? **N** opens more history: 1 hour, 24 hours, all. **L** finds one by
+   name, in all of them. **Space** is the next page.
 4. Pick Mom's row (**T** / **V**, or its number), **Enter**. Her page opens: 1 Message,
    2 Save as contact, 3 Share, 4 Map number.
 5. Press **2** (hold **SYM**, press **E**). The name line shows the name Mom gave her radio.
@@ -159,8 +160,8 @@ Until Mom does this, Dad is not in her Contacts, but she can read and answer his
 ### Which row is the person standing next to me?
 
 The top row, with `0m` and the strongest signal. The number closest to zero is the nearest:
--30 to -50 dBm is arm's length, -100 is far away. If in doubt, press **N** so only the last
-minute shows, and have them press **R** on their Peers screen.
+-30 to -50 dBm is arm's length, -100 is far away. If in doubt, have them press **R** on their
+Peers screen: their radio moves to the top.
 
 ### The row shows digits instead of a name
 
@@ -249,7 +250,7 @@ Kid1's copy is kept and arrives by itself when Kid1's radio is heard again.
 **5. When Kid1 is back**, Dad shares MyFam with Kid1 the same way (step 2), and with Mom.
 Until they have it, MyFam messages still reach them, in the chat with whoever wrote.
 
-A group is a name and up to 8 of your contacts, for example "FAMILY". A message to the
+A group is a name and up to 8 of your contacts, for example "MyFam". A message to the
 group goes to every member, one after the other (about 4 seconds each on LoRa).
 
 **Make a group**
@@ -267,16 +268,16 @@ group goes to every member, one after the other (about 4 seconds each on LoRa).
    "2/3 delivered", "1 to send" (still going out), "1 no reply" (out of range or off).
 3. **MIC** shows who got your last message, member by member. Any key goes back.
 
-Messages from the others show as "ALEX: text" in the group chat.
+Messages from the others show as "MOM: text" in the group chat.
 
 **Give the group to its members**
 
 Until a member has the group, your group messages arrive in their chat with you, marked
-**[FAMILY]**, and their answer comes back to you alone.
+**[MyFam]**, and their answer comes back to you alone.
 
 1. **C**, **G**, pick the group, **Enter**, then **4** (Share).
 2. Pick a member, **Enter**. Do this once for each member.
-3. On their radio the chat with you shows **[group] FAMILY 1/3 ...** lines. When all parts
+3. On their radio the chat with you shows **[group] MyFam 1/4 ...** lines. When all parts
    have arrived, **Enter** on the empty message line joins the group. Members they did not
    know are saved as contacts.
 
@@ -368,8 +369,8 @@ that announced and was heard shows in **Peers**, with its signal and how long ag
 
 1. **M**, then **P**: Peers. Opening it announces this radio; **R** announces again.
 2. When a new radio announces, it shows at the top of the list with its name (press **P** again to
-   refresh). **N** (new) shows only the radios heard in the last 1 minute, 10 minutes or
-   1 hour (press again for the next, then all). **L** finds one by name.
+   refresh). Only radios heard in the last 5 minutes are listed; **N** opens more history
+   (1 hour, 24 hours, all). **L** finds one by name.
 3. Pick it and press **Enter**: its contact page. **2** (Save as contact), **Enter** to keep its name or type one first:
    it is now a contact.
 4. **Enter** again, **1** (Message): type and **Enter** to send.
@@ -445,7 +446,7 @@ The radio tells one contact when its battery gets low: the battery % and its las
 
 1. **M**, **S**, **6** (Battery). **V** down to row 12, Low-battery notice, **Enter**.
 2. **2** (Send to): pick the contact by its number, **Enter**. The bottom line confirms,
-   for example "Low battery -> SAGE at 10%".
+   for example "Low battery -> MOM at 10%".
 3. Row 1 of the same page (Send at) changes the % or turns the notice off.
 
 ## Share your location

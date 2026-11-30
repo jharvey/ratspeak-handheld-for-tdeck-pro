@@ -239,7 +239,9 @@ drawn: it is redrawn every minute. Pick which screen: **M**, **S**, **4** (Scree
   no Map or Library page). Under 1 % on battery it stays on If found. Not in Minimal mode.
 - **Library page:** the page you last read.
 - **If found:** "IF FOUND, PLEASE RETURN TO:" with your details (row 9) and the radio's
-  address. It stays readable even with a flat battery.
+  address. It stays readable even with a flat battery. The last line is a Bible reference to
+  look up, Deuteronomy 22:1-3. Put your own text in row 10 (Misc 2) to replace it, or **-** for
+  no line. (Not in Minimal mode.)
 
 ### 3.4 Password lock
 
@@ -300,7 +302,7 @@ that radio is heard again.
 **Read:** the idle screen shows "1 NEW". Wake it, **I**, pick the marked chat, **Enter**.
 The newest message is at the bottom; **T** / **V** scroll.
 
-Long lists (up to 48 rows) show in pages: **Space** / **B** next / previous page (**N** too, except on Peers, where it is "new": only radios heard lately), **L** find.
+Long lists (up to 48 rows) show in pages: **Space** / **B** next / previous page (**N** too, except on Peers, where it opens more history), **L** find.
 
 ### 4.2 Quick replies
 
@@ -314,22 +316,23 @@ Its number sends it at once. Any other key closes the list. Works in group chats
 
 A new radio is not saved by itself: you save it by giving it a name.
 
-One way at a time. You add Bob:
+One way at a time (the family of [HowTo](HowTo.md#add-a-contact): Mom, Dad, Kid1, Kid2). Dad
+adds Mom:
 
-1. Bob presses **M**, **P** (Peers) on his radio: opening Peers announces it (once a minute
+1. Mom presses **M**, **P** (Peers) on her radio: opening Peers announces it (once a minute
    at most); **R** announces again.
-2. You press **M**, **P**: every radio heard, the one heard last on top, with its name, signal
-   and how long ago. **N** (new) steps through: heard in the last 1 minute, 10 minutes,
-   1 hour, all. **L** finds one by name. The person next to you is the top row with the
-   strongest signal (closest to zero).
-3. Pick Bob, **Enter**: his page (**1** Message, **2** Save as contact, **3** Share,
+2. Dad presses **M**, **P**: the radios heard in the last 5 minutes, the one heard last on
+   top, with its name, signal and how long ago. **N** opens more history: 1 hour, 24 hours,
+   all. **L** finds one by name. The person next to you is the top row with the strongest
+   signal (closest to zero).
+3. Pick Mom, **Enter**: her page (**1** Message, **2** Save as contact, **3** Share,
    **4** Map number).
-4. **2**, then **Enter** to keep the name he announced, or type a name first. He is now in
+4. **2**, then **Enter** to keep the name she announced, or type a name first. She is now in
    Contacts (**M**, **C**). Peers marks saved radios with \*. A radio that announces no name
    shows the start of its address instead: compare it with the address on its own MyID page
    (**M**, **C**, row 0, **Enter**), then type a name.
 
-Then the other way: you announce, and Bob does steps 2 to 4 on his radio.
+Then the other way: Dad announces, and Mom does steps 2 to 4 on her radio.
 
 Your own radio is row 0 (MyID) in Contacts. Rename it the same way.
 

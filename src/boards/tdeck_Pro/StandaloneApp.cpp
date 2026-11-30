@@ -2572,12 +2572,14 @@ void appendConversations(int limit) {
         if (PeerRow* r = addRow(g_convCache[i].peer)) r->unread = g_convCache[i].unread;
 }
 
-// Peers list: only radios heard within this many minutes (0 = all). Key N ("new"; H does the
-// same) on Peers steps through all / 1 min / 10 min / 1 h; not saved, a restart shows all. A peer known only
+// Peers list: only radios heard within this many minutes (0 = all). Key N (H does the same)
+// opens up more history: 5 min (what Peers opens with, so an older radio is not picked by
+// mistake), 1 h, 24 h, all. Every visit to Peers starts at 5 min again. A peer known only
 // from storage (not heard since this start) has no time and is hidden while a limit is set.
-uint16_t g_peersHeardMin = 0;
+constexpr uint16_t kPeersHeardMin = 5;
+uint16_t g_peersHeardMin = kPeersHeardMin;
 const char* peersHeardText() {
-    return g_peersHeardMin == 1 ? "1 min" : g_peersHeardMin == 10 ? "10 min" : g_peersHeardMin == 60 ? "1 hour" : "all";
+    return g_peersHeardMin == 5 ? "5 min" : g_peersHeardMin == 60 ? "1 hour" : g_peersHeardMin == 1440 ? "24 h" : "all";
 }
 
 void appendAnnounced(bool savedOnly, bool withSignal) {
@@ -5601,7 +5603,7 @@ void buildSettingsRows(Page p) {
         for (int i = 0; i < 10; i++) {
             const char* e = g_foundField == i ? editingSub(Entry::FoundText) : nullptr;
             if (e) srow(RK_ENTRY, kFoundLabel[i], "%s", e);
-            else   srow(RK_ENTRY, kFoundLabel[i], "%s", g_cfg.found[i][0] ? g_cfg.found[i] : "not entered yet");
+            else   srow(RK_ENTRY, kFoundLabel[i], "%s", g_cfg.found[i][0] ? g_cfg.found[i] : i == 9 ? "Deuteronomy 22:1-3 (- = none)" : "not entered yet");
         }
         break;
 
@@ -6704,12 +6706,12 @@ void renderList() {
     drawHeader(hdr, g_listScroll > 0);
     // Peers: a second line with its keys. The 4 rows fit below it (26 px were spare).
     const int listTop = LIST_TOP + (g_screen == SCR_PEERS ? 18 : 0);
-    if (g_screen == SCR_PEERS) text(4, LIST_TOP, g_shareActive ? "^ = cancel" : "R=announce  N=new  L=find", false, W - 8);
+    if (g_screen == SCR_PEERS) text(4, LIST_TOP, g_shareActive ? "^ = cancel" : "R=announce N=more L=find", false, W - 8);
 
     if (g_rowCount == 0) {
         const char* empty = g_filter[0] || g_entry == Entry::Search ? "No match"
                           : g_screen == SCR_CONTACTS ? "No contacts - see Peers"
-                          : g_screen == SCR_PEERS    ? (g_peersHeardMin ? "None heard in that time: N" : "No peers yet: R = announce")
+                          : g_screen == SCR_PEERS    ? (g_peersHeardMin ? "None in that time: N = more" : "No peers yet: R = announce")
                                                      : "No chats yet";
         text(8, listTop + 8, empty);
     }
@@ -14468,6 +14470,7 @@ bool paintIdleLibrary() {
 // Idle screen "If found": who to return the radio to, as the owner typed it (';' = new
 // line), and this radio's name + LXMF address so a finder with RatSpeak can message it.
 // Also the locked screen; e-ink keeps it readable when the battery is flat.
+constexpr const char* kFoundVerse = "Deuteronomy 22:1-3";
 void paintIdleFound() {
     clearRoot();
     drawIdleTop();
@@ -14481,9 +14484,13 @@ void paintIdleFound() {
     snprintf(place, sizeof(place), "%s%s%s%s%s", F[4], F[4][0] && (F[5][0] || F[6][0]) ? ", " : "", F[5],
              F[5][0] && F[6][0] ? " " : "", F[6]);
     const char* show[8] = {F[0], F[1], F[2], F[3], place, F[7], F[8], F[9]};
-    const char* lines[8];
+    const char* lines[9];
     int n = 0;
-    for (const char* s : show) if (s[0]) lines[n++] = s;
+    for (const char* s : show) if (s[0] && strcmp(s, "-")) lines[n++] = s;
+    // Last line: a Bible reference to look up (on returning what someone lost), unless the
+    // owner wrote an own Misc 2 ("-" = no line). Not in Minimal mode.
+    const bool verse = !minimalMode() && !F[9][0];
+    if (n && verse) lines[n++] = kFoundVerse;
     if (n) {
         const int bottom = g_cfg.foundAddr ? 222 : 296;
         if (n * 20 <= bottom - y) {                  // the normal font, the name in bold
@@ -14499,6 +14506,7 @@ void paintIdleFound() {
         label(0, y, W, 20, "not entered yet");
         label(0, y + 22, W, 20, "configure M.S.4.2.9");
         y += 44;
+        if (verse) { label(0, y, W, 20, kFoundVerse); y += 22; }
     }
     if (g_cfg.foundAddr) {
         y = y < 226 ? 226 : y + 4;
@@ -15104,6 +15112,7 @@ void startNameEntry(const uint8_t peer[16]) {
 void goScreen(ScreenId s) {
     // Picking who gets a contact card: Contacts and Peers both offer people; anything else cancels.
     if (g_shareActive && (s == SCR_CONTACTS || s == SCR_PEERS)) {
+        if (s == SCR_PEERS) g_peersHeardMin = 0;       // picking who gets it: everyone
         g_menuOpen = false;
         if (g_screen != s) { g_listScroll = 0; g_filter[0] = 0; }
         g_screen = s;
@@ -15129,6 +15138,7 @@ void goScreen(ScreenId s) {
         g_scroll = 0;
     }
     const bool newPeers = s == SCR_PEERS && g_screen != SCR_PEERS;
+    if (newPeers) g_peersHeardMin = kPeersHeardMin;
     if (g_screen != s) { g_listScroll = 0; g_filter[0] = 0; }
     g_screen = s;
     if (s == SCR_INBOX || s == SCR_CONTACTS || s == SCR_PEERS) loadRows(s);
@@ -15777,16 +15787,17 @@ void browseKey(const KeyEvent& ev) {
             if (g_screen == SCR_CONTACTS && !g_shareActive) grpOpenList();
             break;
         case 'L':                                   // lists: locate (type to filter)
+            if (g_screen == SCR_PEERS && g_peersHeardMin) { g_peersHeardMin = 0; loadRows(SCR_PEERS); }   // find: in everyone
             if (isListScreen(g_screen)) startEntry(Entry::Search, g_filter);
             break;
 
         case 'B': pageJump(-1); break;
-        case 'N':                                   // Home: Announce ID; lists: next page; Peers: new
-        case 'H':                                   // Peers: only those heard in the last 1 min / 10 min / 1 h
+        case 'N':                                   // Home: Announce ID; lists: next page; Peers: more
+        case 'H':                                   // Peers: more history, 5 min / 1 h / 24 h / all
             if (toupper((unsigned char)raw) == 'N' && g_screen == SCR_HOME) activateCurrent();
             else if (toupper((unsigned char)raw) == 'N' && (g_screen != SCR_PEERS || g_shareActive)) pageJump(+1);
             else if (g_screen == SCR_PEERS && !g_shareActive) {
-                g_peersHeardMin = g_peersHeardMin == 0 ? 1 : g_peersHeardMin == 1 ? 10 : g_peersHeardMin == 10 ? 60 : 0;
+                g_peersHeardMin = g_peersHeardMin == 5 ? 60 : g_peersHeardMin == 60 ? 1440 : g_peersHeardMin == 1440 ? 0 : 5;
                 g_listSel = g_listScroll = 0;       // the radio heard last is the top row
                 g_rememberValid[SCR_PEERS] = false;
                 loadRows(SCR_PEERS);
