@@ -1,0 +1,37 @@
+# Peers: two header lines, L = last (1 min, 10 min, 1 hour, all; H does the same), F = find,
+# R = announce; L stays "find" on Contacts. Opening Peers announces.
+#   run-script.bat scripts\peers_last.txt pl fresh
+expect 60000 [BOOT] ready
+serial wiz skip
+wait 1500
+key SPACE
+wait 800
+key M
+wait 800
+key P
+expect 5000 [PEERS] announce on open
+wait 6000
+shot peersl-01-all.png
+key L
+expect 3000 [PEERS] heard within: 1 min
+wait 800
+shot peersl-02-1min.png
+key L
+expect 3000 [PEERS] heard within: 10 min
+key L
+expect 3000 [PEERS] heard within: 1 hour
+key L
+expect 3000 [PEERS] heard within: all
+key H
+expect 3000 [PEERS] heard within: 1 min
+key F
+wait 1200
+shot peersl-03-find.png
+key BACK
+wait 800
+key C
+wait 1000
+key L
+wait 1200
+shot peersl-04-contacts-find.png
+quit

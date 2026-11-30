@@ -129,73 +129,81 @@ Video: [read_message.mp4](videos/read_message.mp4)
 
 Video: [add_contact.mp4](videos/add_contact.mp4)
 
-New radios are not saved by themselves. A radio you have heard is on **Peers**; you make it
-a contact from there. Menu paths below start with **M** (MENU).
+Adding a contact works **one way at a time**. First you add Bob. Then Bob adds you, the same
+way, on his radio. You can only add a radio that yours has heard announce.
 
-### 1. Find the person standing next to you
+### One way: you add Bob
 
-1. Both of you press **M**, **P** (Peers). Opening Peers announces your radio (at most once
-   a minute; **R** announces again at any time).
-2. Peers lists every radio heard, **the one heard last on top**. Each row has the name, the
-   start of its address, the signal and the minutes since it was heard:
-   `1 : BOB` / `a1b2c3d4.. -38dBm 0m`.
-3. Too many radios? Press **H**: only those heard in the last 10 minutes. (**H** again:
-   1 hour, 24 hours, all.)
-4. The person next to you is the row at the top with `0m` and the strongest signal. The
-   signal number closest to zero is the nearest radio: -30 to -50 dBm is arm's length, -100
-   is far away.
+1. **Bob** announces: **M**, **P** (Peers) on his radio. Opening Peers announces it, at most
+   once a minute; **R** announces again.
+2. **You** press **M**, **P**. The radio heard last is on top:
+   `1 : BOB` / `a1b2c3d4.. -38dBm 0m` (name, start of the address, signal, minutes ago).
+3. Too many radios? **L** (last) shows only those heard in the last 1 minute. Again: 10
+   minutes, 1 hour, all. **F** finds one by name.
+4. Pick Bob's row (**T** / **V**, or its number), **Enter**. His page opens: 1 Message,
+   2 Save as contact, 3 Share, 4 Map number.
+5. Press **2** (hold **SYM**, press **E**). The name line shows the name Bob gave his radio.
+   **Enter** keeps it. Or type another name, then **Enter**.
 
-### 2. They named their radio: save it under that name
+Bob is now in your Contacts (**M**, **C**). Peers marks saved radios with \*.
 
-The name they typed (setup wizard, or **M**, **C**, row 0) travels with their announce, so
-the row already says `BOB`.
+### The other way: Bob adds you
 
-1. **M**, **P**. Pick the row (**T** / **V**, or its number) and press **Enter**. The contact
-   page opens: 1 Message, 2 Save as contact, 3 Share, 4 Map number.
-2. Press **2** (hold **SYM**, press **E**). The name line shows `BOB`.
-3. Press **Enter**. Saved as BOB. (Or type another name first: the first key replaces BOB.)
+1. **You** announce: **M**, **P**. (You just did, in step 2 above, if Bob's radio was on.)
+2. **Bob** does steps 2 to 5 on his radio and picks your row.
 
-That is four keys after Peers: row, **Enter**, **2**, **Enter**.
+Until Bob does this you are not in his Contacts, but he can read and answer your messages.
 
-### 3. No name comes with it
+### Which row is the person standing next to me?
+
+The top row, with `0m` and the strongest signal. The number closest to zero is the nearest:
+-30 to -50 dBm is arm's length, -100 is far away. If in doubt, press **L** so only the last
+minute shows, and have them press **R** on their Peers screen.
+
+### The row shows digits instead of a name
 
 Radios with older firmware, or other Reticulum apps, may announce without a name. The row
-then shows the start of the address instead of a name: `1 : 5e1a7c3b9d2f`.
+then starts with the address: `1 : 5e1a7c3b9d2f`.
 
-1. Make sure it is their radio: on **their** radio press **M**, **C**, row 0 (MyID),
-   **Enter**. The small line under the name is its address. The first digits must match your
-   row.
-2. On yours: pick the row, **Enter**, **2**, type a name, **Enter**.
+1. Make sure it is theirs. On **their** radio: **M**, **C**, row 0 (MyID), **Enter**. The
+   small line is its address. The first digits must match your row.
+2. On yours: the row, **Enter**, **2**, type a name, **Enter**.
 
-Better still, have them send their card: see [Swap contacts](#swap-contacts-send-a-contact-card).
+### Names
 
-### 4. Bob just announced: make him a contact by hand
-
-1. **M**, **P**, then **H** (heard in the last 10 minutes). Bob is the top row, `0m` or `1m`.
-2. Row, **Enter**, **2**.
-3. If the name line already says what you want, **Enter**. Otherwise type `Bob`, **Enter**.
-
-It is now in Contacts (**M**, **C**). Peers marks saved radios with \*. Rename later: **M**,
-**C**, pick it, **Enter**, **2**, type, **Enter**.
-
-To name your own radio: **M**, **C**, row 0 (MyID), **Enter**, **2**, type, **Enter**.
+Rename a contact: **M**, **C**, pick it, **Enter**, **2**, type, **Enter**. Your own radio's
+name: **M**, **C**, row 0 (MyID), **Enter**, **2**, type, **Enter**.
 
 ## Swap contacts (send a contact card)
 
 Video: [contact_exchange.mp4](videos/contact_exchange.mp4) (Jack and Jill, side by side)
 
-Send your own address (or a contact's) to another radio so they can message you.
+A contact card is a name and an address, sent as a message. It can be **your own** card, or
+**any contact of yours**. That person does not need to be there: their radio can be off.
 
-1. Press **C** for Contacts. Row 0 (MyID) is your own card: **Enter**.
-   (Any other contact sends theirs.)
+### Send a card
+
+1. **M**, **C** (Contacts). Pick whose card to send: row 0 (MyID) is your own; any other row
+   is that contact. **Enter**.
 2. Press **3** (Share): hold **SYM**, press **R**.
 3. The list reads "Send *name* to:". Pick who gets it and press **Enter**. Someone who is
-   not a contact yet: **P** switches to Peers, where every radio that announced is listed.
-   **^** cancels.
+   not a contact yet: **P** switches to Peers. **^** cancels.
 
-The other radio shows **[card] name** in the chat; **Enter** on the empty message line
-saves it as a contact. They can send their card back the same way. Other LXMF apps see
-"Contact card: name" and the address.
+### Save a card you got
+
+The chat shows **[card] name**. Open the chat and press **Enter** on the empty message line.
+
+### Example: give Dad Mom's contact while Mom is away
+
+You have both Mom and Dad as contacts. Mom's radio is off.
+
+1. **You:** **M**, **C**, Mom, **Enter**, **3**, Dad, **Enter**.
+2. **Dad:** opens the chat with you, **Enter** on the empty line. Mom is in his Contacts.
+3. **Dad** can write to Mom at once. If her radio can't be reached, his message is kept (up to
+   14 days) and goes out by itself when Mom's radio is heard again.
+
+This is one way too: Dad has Mom, but Mom does not have Dad. Send Mom his card the same way
+(**M**, **C**, Dad, **Enter**, **3**, Mom), when her radio is on.
 
 ## Groups: one message to several contacts
 
@@ -322,8 +330,8 @@ that announced and was heard shows in **Peers**, with its signal and how long ag
 
 1. **M**, then **P**: Peers. Opening it announces this radio; **R** announces again.
 2. When a new radio announces, it shows at the top of the list with its name (press **P** again to
-   refresh). **H** shows only the radios heard in the last 10 minutes, 1 hour or 24 hours
-   (press again for the next, then all).
+   refresh). **L** (last) shows only the radios heard in the last 1 minute, 10 minutes or
+   1 hour (press again for the next, then all). **F** finds one by name.
 3. Pick it and press **Enter**: its contact page. **2** (Save as contact), **Enter** to keep its name or type one first:
    it is now a contact.
 4. **Enter** again, **1** (Message): type and **Enter** to send.

@@ -2494,12 +2494,12 @@ void appendConversations(int limit) {
         if (PeerRow* r = addRow(g_convCache[i].peer)) r->unread = g_convCache[i].unread;
 }
 
-// Peers list: only radios heard within this many minutes (0 = all). Key H on Peers steps
-// through all / 10 min / 1 h / 24 h; not saved, a restart shows all again. A peer known only
+// Peers list: only radios heard within this many minutes (0 = all). Key L ("last"; H does the
+// same) on Peers steps through all / 1 min / 10 min / 1 h; not saved, a restart shows all. A peer known only
 // from storage (not heard since this start) has no time and is hidden while a limit is set.
 uint16_t g_peersHeardMin = 0;
 const char* peersHeardText() {
-    return g_peersHeardMin == 10 ? "10 min" : g_peersHeardMin == 60 ? "1 h" : g_peersHeardMin == 1440 ? "24 h" : "all";
+    return g_peersHeardMin == 1 ? "1 min" : g_peersHeardMin == 10 ? "10 min" : g_peersHeardMin == 60 ? "1 hour" : "all";
 }
 
 void appendAnnounced(bool savedOnly, bool withSignal) {
@@ -6620,25 +6620,24 @@ void renderList() {
         snprintf(hdr, sizeof(hdr), "Send %.12s to:", nm);
     } else {
         snprintf(hdr, sizeof(hdr), pages > 1 ? "%s %d%s" : "%s (%d)%s", screenName(g_screen), g_rowCount, pg);
-        if (g_screen == SCR_PEERS && g_peersHeardMin) {
-            snprintf(hdr, sizeof(hdr), "Peers %d%s H=%s", g_rowCount, pg, peersHeardText());
-        } else if (g_screen == SCR_PEERS && strlen(hdr) + 15 < sizeof(hdr)) {
-            strlcat(hdr, " R=ann H=heard", sizeof(hdr));
-        }
+        if (g_screen == SCR_PEERS) snprintf(hdr, sizeof(hdr), "Peers %d%s  last: %s", g_rowCount, pg, peersHeardText());
         if (g_screen == SCR_CONTACTS && pages <= 1) strlcat(hdr, "  G=groups", sizeof(hdr));
     }
     drawHeader(hdr, g_listScroll > 0);
+    // Peers: a second line with its keys. The 4 rows fit below it (26 px were spare).
+    const int listTop = LIST_TOP + (g_screen == SCR_PEERS ? 18 : 0);
+    if (g_screen == SCR_PEERS) text(4, LIST_TOP, g_shareActive ? "^ = cancel" : "R=announce  L=last  F=find", false, W - 8);
 
     if (g_rowCount == 0) {
         const char* empty = g_filter[0] || g_entry == Entry::Search ? "No match"
                           : g_screen == SCR_CONTACTS ? "No contacts - see Peers"
-                          : g_screen == SCR_PEERS    ? (g_peersHeardMin ? "None heard in that time: H" : "No peers yet: R = announce")
+                          : g_screen == SCR_PEERS    ? (g_peersHeardMin ? "None heard in that time: L" : "No peers yet: R = announce")
                                                      : "No chats yet";
-        text(8, LIST_TOP + 8, empty);
+        text(8, listTop + 8, empty);
     }
     for (int i = g_listScroll; i < pEnd && i < g_listScroll + VIS_ROWS; i++) {
         const PeerRow& r = g_rows[i];
-        const int y = LIST_TOP + (i - g_listScroll) * ROW_H;
+        const int y = listTop + (i - g_listScroll) * ROW_H;
         char title[36];
         snprintf(title, sizeof(title), "%d : %s%s", rowNumber(g_screen, i), r.name,
                  (g_screen == SCR_PEERS && r.saved) ? " *" : "");
@@ -12578,7 +12577,7 @@ void renderCard() {
         snprintf(line, sizeof(line), "%d : %s", i + 1, kCardActs[i]);
         if (i == 1 && !isSelf(g_cardPeer) && !hasLocalName(g_cardPeer)) {   // not a contact yet
             snprintf(line, sizeof(line), "2 : Save as contact");
-            snprintf(sub, sizeof(sub), "Enter keeps the name, or type one");
+            snprintf(sub, sizeof(sub), "then Enter, or type a name");
         }
         listRow(y, line, sub, i == g_cardSel);
         addHit(2, y, W - 4, ROW_H, H_CARD, i);
@@ -15669,19 +15668,24 @@ void browseKey(const KeyEvent& ev) {
         case 'G':                                   // Contacts: the groups
             if (g_screen == SCR_CONTACTS && !g_shareActive) grpOpenList();
             break;
-        case 'L':                                   // locate: type to filter the list
-            if (isListScreen(g_screen)) { startEntry(Entry::Search, g_filter); }
+        case 'F':                                   // Peers: find (L is "last" there)
+            if (g_screen == SCR_PEERS) startEntry(Entry::Search, g_filter);
             break;
         case 'N':                                   // Home: Announce ID; lists: next page
             if (g_screen == SCR_HOME) activateCurrent();
             else pageJump(+1);
             break;
         case 'B': pageJump(-1); break;
-        case 'H':                                   // Peers: only those heard in the last 10 min / 1 h / 24 h
-            if (g_screen == SCR_PEERS && !g_shareActive) {
-                g_peersHeardMin = g_peersHeardMin == 0 ? 10 : g_peersHeardMin == 10 ? 60 : g_peersHeardMin == 60 ? 1440 : 0;
+        case 'L':                                   // Inbox, Contacts: locate (type to filter); Peers: see H
+        case 'H':                                   // Peers: only those heard in the last 1 min / 10 min / 1 h
+            if (toupper((unsigned char)raw) == 'L' && isListScreen(g_screen) && g_screen != SCR_PEERS) {
+                startEntry(Entry::Search, g_filter);
+            } else if (g_screen == SCR_PEERS && !g_shareActive) {
+                g_peersHeardMin = g_peersHeardMin == 0 ? 1 : g_peersHeardMin == 1 ? 10 : g_peersHeardMin == 10 ? 60 : 0;
+                g_listSel = g_listScroll = 0;       // the radio heard last is the top row
+                g_rememberValid[SCR_PEERS] = false;
                 loadRows(SCR_PEERS);
-                toast(g_peersHeardMin ? "Peers heard in %s" : "Peers: %s", peersHeardText());
+                toast(g_peersHeardMin ? "Heard in the last %s" : "Peers: %s", peersHeardText());
                 Serial.printf("[PEERS] heard within: %s, %d rows%c", peersHeardText(), g_rowCount, 10);
                 requestRedraw();
             }

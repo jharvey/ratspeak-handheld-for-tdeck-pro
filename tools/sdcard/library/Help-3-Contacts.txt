@@ -1,23 +1,27 @@
 HELP: ADD A CONTACT
 
-New radios are not added to Contacts by themselves. A radio you have heard is on Peers; you save it from there.
+Adding a contact works one way at a time: first you add Bob, then Bob adds you. You can only add a radio yours has heard announce.
 
-FIND THE PERSON NEXT TO YOU
-1. Both press M, P (Peers). Opening Peers announces your radio (once a minute at most). R announces again.
-2. The radio heard last is on top. Each row: name, start of the address, signal (dBm), minutes since heard.
-3. Many radios? H shows only those heard in the last 10 min (again: 1 h, 24 h, all).
-4. Next to you = top row, 0m, strongest signal. The number closest to zero is nearest: -40 is arm's length, -100 is far.
+ONE WAY: YOU ADD BOB
+1. Bob: M, P (Peers). Opening Peers announces his radio (once a minute at most). R announces again.
+2. You: M, P. The radio heard last is on top: name, start of the address, signal (dBm), minutes ago.
+3. Many radios? L (last): only those heard in the last 1 min. Again: 10 min, 1 h, all. F finds by name.
+4. Pick Bob, Enter: 1 Message, 2 Save as contact, 3 Share, 4 Map number.
+5. Press 2 (SYM + E). Enter keeps the name he gave his radio, or type one first, then Enter.
 
-THEY NAMED THEIR RADIO (the row says BOB)
-Pick the row, Enter. The contact page opens: 1 Message, 2 Save as contact, 3 Share, 4 Map number.
-Press 2 (SYM + E). The name line shows BOB. Enter saves it. Typing first replaces the name.
+THE OTHER WAY: BOB ADDS YOU
+You announce (M, P), then Bob does steps 2 to 5 and picks your row.
+
+WHO IS NEXT TO ME?
+The top row, 0m, strongest signal. The number closest to zero is nearest: -40 is arm's length, -100 is far.
 
 NO NAME (the row shows digits, like 5e1a7c3b9d2f)
 On their radio: M, C, row 0 (MyID), Enter. The small line is its address: the first digits must match your row.
-On yours: pick the row, Enter, 2, type a name, Enter.
+On yours: the row, Enter, 2, type a name, Enter.
 
-BOB JUST ANNOUNCED
-M, P, H. Bob is the top row (0m or 1m). Row, Enter, 2, type Bob (or keep the name shown), Enter.
+GIVE SOMEONE A CONTACT OF YOURS (that person can be away, radio off)
+M, C, pick whose card, Enter, 3 (SYM + R), pick who gets it, Enter. They open the chat with you and press Enter on the empty line.
+They can write at once. If that radio is off, the message is kept and goes out when it is heard again.
 
 Saved radios are in Contacts (M, C). Peers marks them with *.
 

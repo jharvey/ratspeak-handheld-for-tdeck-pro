@@ -192,7 +192,7 @@ look wrong. Battery page row 10 resets the calibration.
 | **A** | Atlas, the offline map |
 | **T** / **V** | Up / down in lists |
 | **N** / **B** | Next / previous page of a long list |
-| **L** | Find: in a list (type to filter), a place on the map, a word in a Library file |
+| **L** | Find: in a list (type to filter), a place on the map, a word in a Library file. On Peers **L** is "last" (who was heard lately) and **F** finds |
 | **K** | The keys card on the Atlas, in the Library and in the games |
 | **Enter** | Open, send, save |
 | **^** (Shift tapped alone) | Back |
@@ -300,7 +300,7 @@ that radio is heard again.
 **Read:** the idle screen shows "1 NEW". Wake it, **I**, pick the marked chat, **Enter**.
 The newest message is at the bottom; **T** / **V** scroll.
 
-Long lists (up to 48 rows) show in pages: **N** / **B** next / previous page, **L** find.
+Long lists (up to 48 rows) show in pages: **N** / **B** next / previous page, **L** find (**F** on Peers).
 
 ### 4.2 Quick replies
 
@@ -314,17 +314,22 @@ Its number sends it at once. Any other key closes the list. Works in group chats
 
 A new radio is not saved by itself: you save it by giving it a name.
 
-1. Both press **M**, **P** (Peers). Opening Peers announces the radio (once a minute at
-   most); **R** announces again.
-2. Peers lists every radio heard, the one heard last on top, with its name, signal and how
-   long ago. **H** steps through: heard in the last 10 minutes, 1 hour, 24 hours, all. The
-   person next to you is the top row with the strongest signal (closest to zero).
-3. Pick the new radio, **Enter**: its page (**1** Message, **2** Save as contact, **3** Share,
+One way at a time. You add Bob:
+
+1. Bob presses **M**, **P** (Peers) on his radio: opening Peers announces it (once a minute
+   at most); **R** announces again.
+2. You press **M**, **P**: every radio heard, the one heard last on top, with its name, signal
+   and how long ago. **L** (last) steps through: heard in the last 1 minute, 10 minutes,
+   1 hour, all. **F** finds one by name. The person next to you is the top row with the
+   strongest signal (closest to zero).
+3. Pick Bob, **Enter**: his page (**1** Message, **2** Save as contact, **3** Share,
    **4** Map number).
-4. **2**, then **Enter** to keep the name it announced, or type a name first. It is now in
+4. **2**, then **Enter** to keep the name he announced, or type a name first. He is now in
    Contacts (**M**, **C**). Peers marks saved radios with \*. A radio that announces no name
    shows the start of its address instead: compare it with the address on its own MyID page
    (**M**, **C**, row 0, **Enter**), then type a name.
+
+Then the other way: you announce, and Bob does steps 2 to 4 on his radio.
 
 Your own radio is row 0 (MyID) in Contacts. Rename it the same way.
 
