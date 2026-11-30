@@ -33,7 +33,7 @@ def run(unit, cmd, secs=6):
 
 
 def push(unit, path, dest):
-    name = os.path.basename(path).replace(" ", "_")
+    name = os.path.basename(path.replace("\\", "/")).replace(" ", "_")
     rel = dest.rstrip("/") + "/" + name
     data = open(path, "rb").read() or b"\n"
     off = 0

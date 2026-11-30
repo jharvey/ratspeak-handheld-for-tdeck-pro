@@ -34,7 +34,8 @@ def main():
     ap.add_argument("--host", default="debian-build", help="ssh name of the relay machine")
     a = ap.parse_args()
     pats = a.files or [os.path.join(HERE, "library", "*.txt")]
-    files = sorted(p for pat in pats for p in (glob.glob(pat) or [pat]))
+    # Forward slashes: scp from Git Bash takes a backslash path as one long file name.
+    files = sorted(p.replace("\\", "/") for pat in pats for p in (glob.glob(pat) or [pat]))
     for f in files:
         if not os.path.isfile(f):
             sys.exit("no such file: " + f)
