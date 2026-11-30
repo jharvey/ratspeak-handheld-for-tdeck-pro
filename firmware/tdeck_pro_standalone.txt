@@ -1,8 +1,8 @@
-build 2026-11-29T16:47_507d6be
+build 2026-11-29T18:59_b5c8c76+
 env tdeck_pro_standalone
-source 507d6be110a0f44edd0c2d8f07aeada4c65ab741
-built 2026-11-29 16:48 on debian-build (tools/vm_build.py)
-size 2788960
-sha256 4e500e83601e5c8f13d2d94e784f9a17272ead67fc5e922531e7290ca0f1d90b
+source b5c8c76088c23cb3ba79b9c0b4dc3d0557a8dfe3 + uncommitted changes
+built 2026-11-29 19:00 on debian-build (tools/vm_build.py)
+size 2790192
+sha256 d2027b7f027b9433fd49d83ff7cc3ab878e8a286e66b734a2187f47df673c2bf
 uncommitted changes in the build:
-  none
+   M src/boards/tdeck_Pro/StandaloneApp.cpp
