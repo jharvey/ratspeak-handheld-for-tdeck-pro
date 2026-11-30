@@ -129,35 +129,37 @@ Video: [read_message.mp4](videos/read_message.mp4)
 
 Video: [add_contact.mp4](videos/add_contact.mp4)
 
-Adding a contact works **one way at a time**. First you add Bob. Then Bob adds you, the same
-way, on his radio. You can only add a radio that yours has heard announce.
+The examples use a family: **Mom**, **Dad**, **Kid1** and **Kid2**. You are Dad.
 
-### One way: you add Bob
+Adding a contact works **one way at a time**. First Dad adds Mom. Then Mom adds Dad, the same
+way, on her radio. You can only add a radio that yours has heard announce.
 
-1. **Bob** announces: **M**, **P** (Peers) on his radio. Opening Peers announces it, at most
+### One way: Dad adds Mom
+
+1. **Mom** announces: **M**, **P** (Peers) on her radio. Opening Peers announces it, at most
    once a minute; **R** announces again.
-2. **You** press **M**, **P**. The radio heard last is on top:
-   `1 : BOB` / `a1b2c3d4.. -38dBm 0m` (name, start of the address, signal, minutes ago).
-3. Too many radios? **L** (last) shows only those heard in the last 1 minute. Again: 10
-   minutes, 1 hour, all. **F** finds one by name.
-4. Pick Bob's row (**T** / **V**, or its number), **Enter**. His page opens: 1 Message,
+2. **Dad** presses **M**, **P**. The radio heard last is on top:
+   `1 : MOM` / `a1b2c3d4.. -38dBm 0m` (name, start of the address, signal, minutes ago).
+3. Too many radios? **N** (new) shows only those heard in the last 1 minute. Again: 10
+   minutes, 1 hour, all. **L** finds one by name. **Space** is the next page.
+4. Pick Mom's row (**T** / **V**, or its number), **Enter**. Her page opens: 1 Message,
    2 Save as contact, 3 Share, 4 Map number.
-5. Press **2** (hold **SYM**, press **E**). The name line shows the name Bob gave his radio.
+5. Press **2** (hold **SYM**, press **E**). The name line shows the name Mom gave her radio.
    **Enter** keeps it. Or type another name, then **Enter**.
 
-Bob is now in your Contacts (**M**, **C**). Peers marks saved radios with \*.
+Mom is now in Dad's Contacts (**M**, **C**). Peers marks saved radios with \*.
 
-### The other way: Bob adds you
+### The other way: Mom adds Dad
 
-1. **You** announce: **M**, **P**. (You just did, in step 2 above, if Bob's radio was on.)
-2. **Bob** does steps 2 to 5 on his radio and picks your row.
+1. **Dad** announces: **M**, **P**. (He just did, in step 2, if Mom's radio was on.)
+2. **Mom** does steps 2 to 5 on her radio and picks Dad's row.
 
-Until Bob does this you are not in his Contacts, but he can read and answer your messages.
+Until Mom does this, Dad is not in her Contacts, but she can read and answer his messages.
 
 ### Which row is the person standing next to me?
 
 The top row, with `0m` and the strongest signal. The number closest to zero is the nearest:
--30 to -50 dBm is arm's length, -100 is far away. If in doubt, press **L** so only the last
+-30 to -50 dBm is arm's length, -100 is far away. If in doubt, press **N** so only the last
 minute shows, and have them press **R** on their Peers screen.
 
 ### The row shows digits instead of a name
@@ -193,23 +195,59 @@ A contact card is a name and an address, sent as a message. It can be **your own
 
 The chat shows **[card] name**. Open the chat and press **Enter** on the empty message line.
 
-### Example: give Dad Mom's contact while Mom is away
+### Example: give Kid2 the contact of Kid1 while Kid1 is away
 
-You have both Mom and Dad as contacts. Mom's radio is off.
+Dad has both kids as contacts. Kid1's radio is off, or out of range.
 
-1. **You:** **M**, **C**, Mom, **Enter**, **3**, Dad, **Enter**.
-2. **Dad:** opens the chat with you, **Enter** on the empty line. Mom is in his Contacts.
-3. **Dad** can write to Mom at once. If her radio can't be reached, his message is kept (up to
-   14 days) and goes out by itself when Mom's radio is heard again.
+1. **Dad:** **M**, **C**, Kid1, **Enter**, **3**, Kid2, **Enter**.
+2. **Kid2:** opens the chat with Dad, **Enter** on the empty line. Kid1 is in Kid2's Contacts.
+3. **Kid2** can write to Kid1 at once. If Kid1's radio can't be reached, the message is kept
+   (up to 14 days) and goes out by itself when Kid1's radio is heard again.
 
-This is one way too: Dad has Mom, but Mom does not have Dad. Send Mom his card the same way
-(**M**, **C**, Dad, **Enter**, **3**, Mom), when her radio is on.
+This is one way: Kid2 has Kid1, but Kid1 does not have Kid2. Send Kid1 the card of Kid2 the
+same way (**M**, **C**, Kid2, **Enter**, **3**, Kid1, **Enter**) when Kid1's radio is on.
+
+To give the whole family at once, use a group: next section.
 
 ## Groups: one message to several contacts
 
 Video: [Group_messages.mp4](videos/Group_messages.mp4) (two radios, side by side)
 
 Full details: [groups_report.md](groups_report.md).
+
+### Example: the family as one group, "MyFam"
+
+Dad has Mom, Kid1 and Kid2 as contacts. Kid1 is away. Kid2 already has Dad, and has Mom under
+the name "Mama".
+
+**1. Dad makes the group**
+
+1. **M**, **C** (Contacts), **G** (Groups).
+2. **N** (New group). Type `MyFam`, **Enter**.
+3. The list of contacts opens. **Enter** on Mom, on Kid1 and on Kid2: each shows **[x]**.
+   **^** when done. (Dad himself is always in it.)
+
+**2. Dad shares the whole family with Kid2**
+
+1. **M**, **C**, **G**, MyFam, **Enter**, **4** (Share).
+2. Kid2, **Enter**. Four messages go out, one for each person in the group.
+
+**3. Kid2 joins**
+
+1. Kid2 opens the chat with Dad. It shows **[group] MyFam 1/4** to **4/4**.
+2. When all four are there: **Enter** on the empty line.
+
+Kid2 now has the group MyFam, and:
+
+- **Kid1** is added to Kid2's Contacts, although Kid1 is away.
+- **Mom** was already a contact: she keeps the name Kid2 gave her ("Mama") and is not added
+  a second time.
+
+**4. Kid2 writes to MyFam:** **M**, **I** (Inbox), MyFam, type, **Enter**. Dad and Mom get it.
+Kid1's copy is kept and arrives by itself when Kid1's radio is heard again.
+
+**5. When Kid1 is back**, Dad shares MyFam with Kid1 the same way (step 2), and with Mom.
+Until they have it, MyFam messages still reach them, in the chat with whoever wrote.
 
 A group is a name and up to 8 of your contacts, for example "FAMILY". A message to the
 group goes to every member, one after the other (about 4 seconds each on LoRa).
@@ -330,8 +368,8 @@ that announced and was heard shows in **Peers**, with its signal and how long ag
 
 1. **M**, then **P**: Peers. Opening it announces this radio; **R** announces again.
 2. When a new radio announces, it shows at the top of the list with its name (press **P** again to
-   refresh). **L** (last) shows only the radios heard in the last 1 minute, 10 minutes or
-   1 hour (press again for the next, then all). **F** finds one by name.
+   refresh). **N** (new) shows only the radios heard in the last 1 minute, 10 minutes or
+   1 hour (press again for the next, then all). **L** finds one by name.
 3. Pick it and press **Enter**: its contact page. **2** (Save as contact), **Enter** to keep its name or type one first:
    it is now a contact.
 4. **Enter** again, **1** (Message): type and **Enter** to send.

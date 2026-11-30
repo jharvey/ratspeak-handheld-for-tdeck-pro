@@ -1,0 +1,38 @@
+# No SD card: the Atlas still shows the world (zoom 1 and 2 are built into the firmware), with
+# the own position; zooming in further goes back to zoom 2. Also the battery formula against
+# points of a recorded discharge (TDP-0E34 2026-11-29).
+#   set SIM_ARGS=--nosd, then run-script.bat scriptsuiltin_world.txt bw fresh
+expect 60000 [BOOT] ready
+serial wiz skip
+wait 9000
+key SPACE
+wait 800
+key M
+wait 1000
+shot bw-01-menu.png
+key A
+expect 5000 [MAP] open
+wait 3000
+shot bw-02-z2.png
+key Z
+expect 5000 [MAP] no tiles at z3: zoom 2
+wait 1000
+key W
+wait 2500
+shot bw-03-z1.png
+key BACK
+wait 800
+serial idlescr 1
+serial idle now
+expect 5000 [IDLE] enter
+wait 2500
+shot bw-04-idle.png
+serial batsoc 1500 1500 4.118 0
+expect 3000 [BAT] soc 100
+serial batsoc 918 1500 3.646 -90
+expect 3000 [BAT] soc 51
+serial batsoc 335 1500 3.400 -94
+expect 3000 [BAT] soc 0
+serial batsoc 1998 2010 4.133 0
+expect 3000 [BAT] soc 99
+quit

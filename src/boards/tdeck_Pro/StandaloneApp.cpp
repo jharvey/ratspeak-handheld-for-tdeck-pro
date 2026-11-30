@@ -662,7 +662,7 @@ void learnFullCharge(bool full, bool fallback, int rawSoc) {
     if (rawSoc > episodeMax) episodeMax = rawSoc;
     const uint32_t need = fallback ? 60000UL : 30000UL;
     if (millis() - since < need) return;
-    if (episodeMax < 60 || episodeMax > 100) return;      // implausible: ignore
+    if (episodeMax < 30 || episodeMax > 100) return;      // implausible: ignore (a gauge set for 3000 mAh reads 67)
     if (episodeMax != g_fullSoc) saveBatteryCal((uint8_t)episodeMax);
 }
 
@@ -697,6 +697,7 @@ int restedPct(float v) {
     return 50;
 }
 
+void useLoad();
 void capLoad() {
     Preferences p;
     if (!p.begin("rs_bat", true)) return;
@@ -704,6 +705,7 @@ void capLoad() {
     g_capW = p.getUShort("capW", 0);
     g_capN = p.getUChar("capN", 0);
     p.end();
+    useLoad();
     if (g_capMah < 600 || g_capMah > 3000) g_capMah = g_capW = g_capN = 0;
     if (g_capMah) Serial.printf("[BAT] learned capacity %u mAh from %u discharges\n", (unsigned)g_capMah, (unsigned)g_capN);
 }
@@ -715,6 +717,73 @@ void capSave() {
     p.putUShort("capW", g_capW);
     p.putUChar("capN", g_capN);
     p.end();
+}
+
+// ---- State of charge ---------------------------------------------------------------------
+// What the battery delivers from a full charge down to the switch-off voltage (3.40 V) at about
+// 90 mA: 1165 mAh (TDP-0E34) and 1222 mAh (TDP-1448), 2026-11-29. The gauge counts mAh well but
+// takes the cell for 1500 mAh (COM8: 3000), so it read 20 % when the cell was empty. Here:
+//   % = (gauge mAh - gauge mAh at empty) / usable mAh,  at empty = at full - usable
+// and near the end (under 3.60 V on battery) the voltage takes over, so 0 % is 3.40 V. On USB
+// the voltage is not used: charging at 2 A lifts it, and the % jumped from 68 to 86 within 5
+// minutes of plugging in, and back when unplugged. Measured on the recorded discharges: mean
+// error 1 point (was 4 to 7). usable is learned again at every real empty switch-off.
+constexpr uint16_t kUsableMah = 1190;
+uint16_t g_useMah = kUsableMah;
+bool     g_useLearned = false;
+
+// Loaded cell (90 mA) volts -> % left to 3.40 V; the mean of the two discharges above.
+float loadedPct(float v) {
+    static const float vv[] = {3.400f, 3.418f, 3.434f, 3.478f, 3.513f, 3.543f, 3.581f, 3.609f, 3.644f, 3.712f, 3.790f,
+                               3.882f, 3.983f, 4.090f};
+    static const float pp[] = {0, 2, 5, 10, 15, 20, 30, 40, 50, 60, 70, 80, 90, 100};
+    constexpr int n = sizeof(vv) / sizeof(vv[0]);
+    if (v <= vv[0]) return 0;
+    for (int i = 0; i < n - 1; i++)
+        if (v <= vv[i + 1]) return pp[i] + (pp[i + 1] - pp[i]) * (v - vv[i]) / (vv[i + 1] - vv[i]);
+    return 100;
+}
+
+// % from the gauge's remaining mAh alone. full = gauge mAh at a full charge.
+float gaugePct(float rem, float full) { return 100.0f * (rem - (full - g_useMah)) / g_useMah; }
+
+// % on battery. settled: 10 min or more since USB was taken out (the cell's voltage is still
+// lifted before that).
+float batteryPct(float rem, float full, float volts, int ma, bool settled) {
+    float g = gaugePct(rem, full);
+    const int load = ma < 0 ? -ma : 0;
+    const float v90 = volts + (load - 90) * 0.00015f;      // as it would be at 90 mA (0.15 ohm)
+    const float pv = loadedPct(v90);
+    if (settled && load < 300) {
+        float w = (3.60f - v90) / 0.15f;
+        w = w < 0 ? 0 : w > 1 ? 1 : w;
+        g = g * (1 - w) + pv * w;
+        if (fabsf(g - pv) > 30) g = (g + pv) / 2;          // gauge and cell disagree: meet halfway
+    }
+    return g < 0 ? 0 : g > 100 ? 100 : g;
+}
+
+void useLoad() {
+    Preferences p;
+    if (!p.begin("rs_bat", true)) return;
+    const uint16_t v = p.getUShort("useMah", 0);
+    p.end();
+    g_useLearned = v >= 600 && v <= 2800;
+    g_useMah = g_useLearned ? v : kUsableMah;
+    Serial.printf("[BAT] usable capacity %u mAh (%s)\n", (unsigned)g_useMah, g_useLearned ? "measured" : "default");
+}
+
+// At the empty switch-off: what came out since the gauge's full point.
+void useLearn() {
+    if (!g_bat.valid || g_bat.usb || g_bat.fccMah < 500 || g_bat.avgMa < -150 || g_bat.avgMa > 0) return;
+    const float full = g_bat.fccMah * g_fullSoc / 100.0f, used = full - g_bat.remMah;
+    if (used < 600 || used > 2800) { Serial.printf("[BAT] usable: %.0f mAh not plausible, kept %u\n", used, (unsigned)g_useMah); return; }
+    g_useMah = (uint16_t)(g_useLearned ? (g_useMah + used) / 2 + 0.5f : used + 0.5f);
+    g_useLearned = true;
+    Preferences p;
+    if (p.begin("rs_bat", false)) { p.putUShort("useMah", g_useMah); p.end(); }
+    Serial.printf("[BAT] usable: this discharge %.0f mAh -> %u mAh\n", used, (unsigned)g_useMah);
+    soakLog("BAT usable %.0f mAh this discharge -> %u", used, (unsigned)g_useMah);
 }
 
 void capAnchor(int pct, const char* how) {
@@ -744,9 +813,10 @@ void capSample(int fromPct, int toPct, float mah) {
 
 // Capacity for estimates; *learned says which.
 uint16_t batCapacityMah(bool* learned) {
-    if (learned) *learned = g_capMah != 0;
+    if (learned) *learned = g_useLearned || g_capMah != 0;
+    if (g_useLearned) return g_useMah;                     // measured down to empty: the best there is
     if (g_capMah) return g_capMah;
-    return (g_bat.valid && g_bat.fccMah >= 500 && g_bat.fccMah <= 6000) ? g_bat.fccMah : kNominalMah;
+    return g_useMah;
 }
 
 // After each battery reading (main loop).
@@ -825,25 +895,33 @@ bool readBattery() {
     }
     learnFullCharge(chargeDone, !chargerOk, raw);
 
-    // Scale the raw gauge by this device's learned full point, then blend toward
-    // the voltage curve only when the two disagree badly (unlearned gauge).
-    int pct = lipoPctFromVolts(volts);
-    // Low-voltage branch with hysteresis: the cell sits at 3.55 V for a long time and its
-    // reading wobbles +-10 mV; switching formulas on every sample moved the % by 2-3 points
-    // every few seconds and redrew the idle screen each time (TDP-0E34 2026-11-29).
-    static bool s_lowV = false;
-    if (volts <= 3.55f) s_lowV = true; else if (volts >= 3.59f) s_lowV = false;
-    const bool lowV = s_lowV;
-    if (raw >= 0) {
-        const int gauge = constrain((raw * 100 + g_fullSoc / 2) / g_fullSoc, 0, 100);
-        const int curve = pct;
-        const int err = abs(gauge - curve);
-        if (err <= 25)                                       pct = gauge;
-        else if (charging && volts >= 4.00f)                 pct = (gauge + curve * 2) / 3;
-        else if (!charging && lowV && gauge > curve + 20) pct = (gauge + curve * 2) / 3;
-        else if (err > 45)                                   pct = (gauge + curve) / 2;
-        else                                                 pct = (gauge * 2 + curve) / 3;
+    int pct = lipoPctFromVolts(volts);          // no gauge: the voltage alone
+#if defined(SIMULATOR)
+    if (raw >= 0) pct = constrain((raw * 100 + g_fullSoc / 2) / g_fullSoc, 0, 100);   // the simulator's gauge is exact
+#else
+    static uint32_t s_unplugMs = 0;             // 0 = on battery since the start (settled)
+    static bool s_prevUsb = false, s_first = true;
+    static float s_plugShown = -1, s_plugGauge = 0;
+    if (raw >= 0 && fcc >= 500) {
+        const float full = fcc * g_fullSoc / 100.0f;
+        if (usb) {
+            // Coulombs only. Plugged in at 47 % while the gauge alone says 50: carry on from 47
+            // and close the gap on the way up, so the % does not jump.
+            const float g = gaugePct(rem, full);
+            if (!s_prevUsb && !s_first && s_plugShown < 0) { s_plugShown = g_bat.valid ? g_bat.pct : -1; s_plugGauge = g; }
+            float shown = g;
+            if (s_plugShown >= 0 && s_plugGauge < 99 && g >= s_plugGauge)
+                shown = s_plugShown + (g - s_plugGauge) * (100 - s_plugShown) / (100 - s_plugGauge);
+            pct = constrain((int)(shown + 0.5f), 0, 99);           // 100 only when the charger says done
+        } else {
+            if (s_prevUsb) s_unplugMs = millis() | 1;
+            s_plugShown = -1;
+            pct = (int)(batteryPct(rem, full, volts, avgMa, !s_unplugMs || millis() - s_unplugMs > 600000UL) + 0.5f);
+        }
     }
+    s_prevUsb = usb;
+    s_first = false;
+#endif
     if (chargeDone) pct = 100;    // charger says full: it is full
 
 #if defined(SIMULATOR)
@@ -2494,7 +2572,7 @@ void appendConversations(int limit) {
         if (PeerRow* r = addRow(g_convCache[i].peer)) r->unread = g_convCache[i].unread;
 }
 
-// Peers list: only radios heard within this many minutes (0 = all). Key L ("last"; H does the
+// Peers list: only radios heard within this many minutes (0 = all). Key N ("new"; H does the
 // same) on Peers steps through all / 1 min / 10 min / 1 h; not saved, a restart shows all. A peer known only
 // from storage (not heard since this start) has no time and is hidden while a limit is set.
 uint16_t g_peersHeardMin = 0;
@@ -6620,18 +6698,18 @@ void renderList() {
         snprintf(hdr, sizeof(hdr), "Send %.12s to:", nm);
     } else {
         snprintf(hdr, sizeof(hdr), pages > 1 ? "%s %d%s" : "%s (%d)%s", screenName(g_screen), g_rowCount, pg);
-        if (g_screen == SCR_PEERS) snprintf(hdr, sizeof(hdr), "Peers %d%s  last: %s", g_rowCount, pg, peersHeardText());
+        if (g_screen == SCR_PEERS) snprintf(hdr, sizeof(hdr), "Peers %d%s  heard: %s", g_rowCount, pg, peersHeardText());
         if (g_screen == SCR_CONTACTS && pages <= 1) strlcat(hdr, "  G=groups", sizeof(hdr));
     }
     drawHeader(hdr, g_listScroll > 0);
     // Peers: a second line with its keys. The 4 rows fit below it (26 px were spare).
     const int listTop = LIST_TOP + (g_screen == SCR_PEERS ? 18 : 0);
-    if (g_screen == SCR_PEERS) text(4, LIST_TOP, g_shareActive ? "^ = cancel" : "R=announce  L=last  F=find", false, W - 8);
+    if (g_screen == SCR_PEERS) text(4, LIST_TOP, g_shareActive ? "^ = cancel" : "R=announce  N=new  L=find", false, W - 8);
 
     if (g_rowCount == 0) {
         const char* empty = g_filter[0] || g_entry == Entry::Search ? "No match"
                           : g_screen == SCR_CONTACTS ? "No contacts - see Peers"
-                          : g_screen == SCR_PEERS    ? (g_peersHeardMin ? "None heard in that time: L" : "No peers yet: R = announce")
+                          : g_screen == SCR_PEERS    ? (g_peersHeardMin ? "None heard in that time: N" : "No peers yet: R = announce")
                                                      : "No chats yet";
         text(8, listTop + 8, empty);
     }
@@ -8039,11 +8117,10 @@ void drawBottomBar() {
     }
 }
 
-// Menu rows shown: Minimal = Settings, Contacts, Inbox; else all, Atlas only with maps on the
-// card. Library reads "Games" when the card has no library files (Rat Trap, Chess live there).
+// Menu rows shown: Minimal = Settings, Contacts, Inbox; else all. Library reads "Games" when the card has no library files (Rat Trap, Chess live there).
 bool menuShown(int i) {
     if (minimalMode()) return kMenuKeys[i] == 'S' || kMenuKeys[i] == 'C' || kMenuKeys[i] == 'I';
-    if (i == kMenuMap) return g_haveMaps && feature(F_ATLAS);
+    if (i == kMenuMap) return feature(F_ATLAS);            // without a card: the built-in world map
     if (i == kMenuLib) return feature(F_LIBRARY);
     if (kMenuKeys[i] == 'P') return feature(F_PEERS);
     return true;
@@ -8091,7 +8168,26 @@ struct CardWait {
     }
 };
 
+// The whole world at zoom 1 and 2, built into the firmware (tools/maptiles/make_builtin_world.py,
+// Natural Earth, public domain; 62 KB), so a radio with no card still shows where on the globe
+// it is. Served as layered packs; zoom 1 and 2 always come from here.
+#include "BuiltinWorld.inc"
+size_t builtinMapRead(const char* rel, uint32_t offset, uint8_t* buf, size_t len, bool& mine) {
+    const uint8_t* d = nullptr;
+    size_t n = 0;
+    if (!strcmp(rel, "/packs/1/0/0.rmp")) { d = kWorldZ1; n = sizeof(kWorldZ1); }
+    else if (!strcmp(rel, "/packs/2/0/0.rmp")) { d = kWorldZ2; n = sizeof(kWorldZ2); }
+    mine = d != nullptr;
+    if (!mine || offset >= n) return 0;
+    if (len > n - offset) len = n - offset;
+    memcpy(buf, d + offset, len);
+    return len;
+}
+
 size_t mapReadTile(const char* rel, uint32_t offset, uint8_t* buf, size_t len) {
+    bool builtin = false;
+    const size_t got = builtinMapRead(rel, offset, buf, len, builtin);
+    if (builtin) return got;
     CardWait card;
     if (!g_sdMounted) {
         if (g_mapSdTried) return 0;          // one mount attempt per map visit
@@ -8147,6 +8243,10 @@ void mapReadDone() {
     g_looseChecked = 0;                     // files may have changed: look again
 }
 
+// The 12 px font: width of a text, and a text centred on cx.
+int smallW(const char* s) { return lv_txt_get_width(s, strlen(s), &lv_font_montserrat_12, 0, LV_TEXT_FLAG_NONE); }
+void smallCentre(int cx, int y, const char* s, bool bold = false) { smallText(cx - smallW(s) / 2, y, s, bold); }
+
 // A box the map does not draw over (the "no map data" note, drawn before the map): w 0 = none.
 int g_mapKeepX = 0, g_mapKeepY = 0, g_mapKeepW = 0, g_mapKeepH = 0;
 void mapPixel(int x, int y, bool black) {
@@ -8159,8 +8259,17 @@ void mapPixel(int x, int y, bool black) {
 // the map is stamped; the caller clears g_mapKeepW after the stamp.
 void mapNote(int top, int h) {
     g_mapKeepW = 0;
-    if (!mapview::centreMissing() || h < 90) return;
+    if (h < 90) return;
     const bool card = g_sdMounted && g_sdStore.isReady();
+    if (!mapview::centreMissing()) {
+        if (card) return;                        // no card: a line at the top says what this map is
+        const char* t = "NO SD CARD: world map only";
+        const int tw = smallW(t) + 8;
+        box((W - tw) / 2, top + 2, tw, 18, 1);
+        smallCentre(W / 2, top + 4, t);
+        g_mapKeepX = (W - tw) / 2; g_mapKeepY = top + 2; g_mapKeepW = tw; g_mapKeepH = 18;
+        return;
+    }
     const int bw = 188, bh = 40, bx = (W - bw) / 2, by = top + h / 2 - bh - 12;
     box(bx, by, bw, bh, 1);
     label(bx, by + 2, bw, 18, card ? "no map data" : "NO SD CARD", true);
@@ -14085,9 +14194,6 @@ uint32_t uptimeShownS() {
 #endif
 }
 
-// The 12 px font: width of a text, and a text centred on cx.
-int smallW(const char* s) { return lv_txt_get_width(s, strlen(s), &lv_font_montserrat_12, 0, LV_TEXT_FLAG_NONE); }
-void smallCentre(int cx, int y, const char* s, bool bold = false) { smallText(cx - smallW(s) / 2, y, s, bold); }
 
 // SD card size and free space for the idle top banner, in GB as printed on the card
 // (1 GB = 1000 MB). Read when the idle screen starts (the free-space count can take a
@@ -14156,7 +14262,7 @@ uint8_t idleScreenNow() {
     int n = 0;
     const bool card = g_sdMounted && g_sdStore.isReady();
     list[n++] = IDLE_SPLASH;
-    if (!g_locked && card && g_haveMaps && (g_gpsPosValid || g_cfg.hasPos)) list[n++] = IDLE_MAP;
+    if (!g_locked && (g_gpsPosValid || g_cfg.hasPos)) list[n++] = IDLE_MAP;   // no card: the built-in world map
     if (!g_locked && card && g_haveLib) list[n++] = IDLE_LIBRARY;
     if (found) list[n++] = IDLE_FOUND;
     return list[g_idleRotN % n];
@@ -14613,6 +14719,7 @@ void drawBootSplash() {
 [[noreturn]] void batteryShutdown(bool redraw, bool early) {
     Serial.printf("[BAT] empty (%.2f V, no USB): %s, switching off until USB\n", g_bat.volts,
                   redraw ? "drawing the idle screen" : "the panel already shows it");
+    if (!early) useLearn();
     soakLog("EMPTY %.3fV %d%%: switching off until USB", g_bat.volts, g_bat.pct);
     Serial.flush();
     bootNvsSetU8("empty", 1);
@@ -15647,6 +15754,7 @@ void browseKey(const KeyEvent& ev) {
     const char raw = ev.character;
     if (!(raw >= '0' && raw <= '9')) g_digitPend = -1;   // any other key: the waiting digit is dropped
     if (ev.enter) { activateCurrent(); return; }
+    if (ev.space && isListScreen(g_screen)) { pageJump(+1); return; }   // next page, as in the Library reader
     if (ev.del || ev.space) return;
     if (raw >= '0' && raw <= '9') { digitPressed(raw - '0'); return; }
     switch (toupper((unsigned char)raw)) {
@@ -15668,19 +15776,16 @@ void browseKey(const KeyEvent& ev) {
         case 'G':                                   // Contacts: the groups
             if (g_screen == SCR_CONTACTS && !g_shareActive) grpOpenList();
             break;
-        case 'F':                                   // Peers: find (L is "last" there)
-            if (g_screen == SCR_PEERS) startEntry(Entry::Search, g_filter);
+        case 'L':                                   // lists: locate (type to filter)
+            if (isListScreen(g_screen)) startEntry(Entry::Search, g_filter);
             break;
-        case 'N':                                   // Home: Announce ID; lists: next page
-            if (g_screen == SCR_HOME) activateCurrent();
-            else pageJump(+1);
-            break;
+
         case 'B': pageJump(-1); break;
-        case 'L':                                   // Inbox, Contacts: locate (type to filter); Peers: see H
+        case 'N':                                   // Home: Announce ID; lists: next page; Peers: new
         case 'H':                                   // Peers: only those heard in the last 1 min / 10 min / 1 h
-            if (toupper((unsigned char)raw) == 'L' && isListScreen(g_screen) && g_screen != SCR_PEERS) {
-                startEntry(Entry::Search, g_filter);
-            } else if (g_screen == SCR_PEERS && !g_shareActive) {
+            if (toupper((unsigned char)raw) == 'N' && g_screen == SCR_HOME) activateCurrent();
+            else if (toupper((unsigned char)raw) == 'N' && (g_screen != SCR_PEERS || g_shareActive)) pageJump(+1);
+            else if (g_screen == SCR_PEERS && !g_shareActive) {
                 g_peersHeardMin = g_peersHeardMin == 0 ? 1 : g_peersHeardMin == 1 ? 10 : g_peersHeardMin == 10 ? 60 : 0;
                 g_listSel = g_listScroll = 0;       // the radio heard last is the top row
                 g_rememberValid[SCR_PEERS] = false;
@@ -18054,6 +18159,16 @@ void handleSerialLine(char* p) {
                       (unsigned)batCapacityMah(nullptr));
         return;
     }
+    if (!strncmp(p, "batsoc", 6)) {           // batsoc | batsoc <rem> <full> <volts> <mA>: the % the formula gives
+        float rem = 0, full = 0, v = 0; int ma = 0;
+        if (sscanf(p + 6, "%f %f %f %d", &rem, &full, &v, &ma) == 4)
+            Serial.printf("[BAT] soc %.1f%% (gauge alone %.1f%%, voltage %.1f%%)\n", batteryPct(rem, full, v, ma, true),
+                          gaugePct(rem, full), loadedPct(v + ((ma < 0 ? -ma : 0) - 90) * 0.00015f));
+        else Serial.printf("[BAT] shown %d%%, gauge %d%% %u of %u mAh, full at %u%%, usable %u mAh (%s), %.3f V %d mA, usb %d, done %d\n",
+                           g_bat.pct, g_bat.rawSoc, (unsigned)g_bat.remMah, (unsigned)g_bat.fccMah, (unsigned)g_fullSoc,
+                           (unsigned)g_useMah, g_useLearned ? "measured" : "default", g_bat.volts, (int)g_bat.avgMa, g_bat.usb, g_bat.full);
+        return;
+    }
     if (!strncmp(p, "batleft", 7)) {          // batleft [feed <mA> <min>]: estimate (bench: feed drain data)
         int ma = 0, mins = 0;
         if (sscanf(p + 7, " feed %d %d", &ma, &mins) == 2 && ma > 0 && mins > 0)
@@ -19596,8 +19711,7 @@ int batHoursLeft10(int* dataMin) {
     if (sec < 1800 || !mah10 || !g_bat.valid) return -1;
     const float ma = (mah10 / 10.0f) * 3600.0f / sec;
     if (ma < 0.5f) return -1;
-    const float rem = g_capMah ? g_capMah * g_bat.pct / 100.0f
-                    : g_bat.remMah ? (float)g_bat.remMah : kNominalMah * g_bat.pct / 100.0f;
+    const float rem = batCapacityMah(nullptr) * g_bat.pct / 100.0f;   // (the gauge's own mAh has ~300 that never come out)
     return (int)(rem / ma * 10.0f);
 }
 

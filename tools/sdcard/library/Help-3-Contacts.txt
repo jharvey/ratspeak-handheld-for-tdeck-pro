@@ -1,16 +1,18 @@
 HELP: ADD A CONTACT
 
-Adding a contact works one way at a time: first you add Bob, then Bob adds you. You can only add a radio yours has heard announce.
+The example family: Mom, Dad, Kid1, Kid2. You are Dad.
 
-ONE WAY: YOU ADD BOB
-1. Bob: M, P (Peers). Opening Peers announces his radio (once a minute at most). R announces again.
-2. You: M, P. The radio heard last is on top: name, start of the address, signal (dBm), minutes ago.
-3. Many radios? L (last): only those heard in the last 1 min. Again: 10 min, 1 h, all. F finds by name.
-4. Pick Bob, Enter: 1 Message, 2 Save as contact, 3 Share, 4 Map number.
-5. Press 2 (SYM + E). Enter keeps the name he gave his radio, or type one first, then Enter.
+Adding works one way at a time: first Dad adds Mom, then Mom adds Dad. You can only add a radio yours has heard announce.
 
-THE OTHER WAY: BOB ADDS YOU
-You announce (M, P), then Bob does steps 2 to 5 and picks your row.
+ONE WAY: DAD ADDS MOM
+1. Mom: M, P (Peers). Opening Peers announces her radio (once a minute at most). R announces again.
+2. Dad: M, P. The radio heard last is on top: name, start of the address, signal (dBm), minutes ago.
+3. Many radios? N (new): only those heard in the last 1 min. Again: 10 min, 1 h, all. L finds by name.
+4. Pick Mom, Enter: 1 Message, 2 Save as contact, 3 Share, 4 Map number.
+5. Press 2 (SYM + E). Enter keeps the name she gave her radio, or type one first, then Enter.
+
+THE OTHER WAY: MOM ADDS DAD
+Dad announces (M, P), then Mom does steps 2 to 5 and picks Dad's row.
 
 WHO IS NEXT TO ME?
 The top row, 0m, strongest signal. The number closest to zero is nearest: -40 is arm's length, -100 is far.
@@ -19,9 +21,14 @@ NO NAME (the row shows digits, like 5e1a7c3b9d2f)
 On their radio: M, C, row 0 (MyID), Enter. The small line is its address: the first digits must match your row.
 On yours: the row, Enter, 2, type a name, Enter.
 
-GIVE SOMEONE A CONTACT OF YOURS (that person can be away, radio off)
-M, C, pick whose card, Enter, 3 (SYM + R), pick who gets it, Enter. They open the chat with you and press Enter on the empty line.
-They can write at once. If that radio is off, the message is kept and goes out when it is heard again.
+GIVE KID2 THE CONTACT OF KID1 WHILE KID1 IS AWAY
+Dad: M, C, Kid1, Enter, 3 (SYM + R), Kid2, Enter. Kid2: open the chat with Dad, Enter on the empty line.
+Kid2 can write at once. The message is kept and goes out when Kid1's radio is heard again.
+
+THE WHOLE FAMILY AS A GROUP
+Dad: M, C, G (Groups), N (New), type MyFam, Enter. Enter on Mom, Kid1 and Kid2 ([x]). ^ when done.
+Share it: M, C, G, MyFam, Enter, 4, Kid2, Enter. Kid2: open the chat with Dad; when 1/4 to 4/4 are there, Enter on the empty line.
+Kid2 now has MyFam. Kid1 is added although away; Mom, already a contact, keeps the name Kid2 gave her.
 
 Saved radios are in Contacts (M, C). Peers marks them with *.
 

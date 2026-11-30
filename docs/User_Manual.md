@@ -192,7 +192,7 @@ look wrong. Battery page row 10 resets the calibration.
 | **A** | Atlas, the offline map |
 | **T** / **V** | Up / down in lists |
 | **N** / **B** | Next / previous page of a long list |
-| **L** | Find: in a list (type to filter), a place on the map, a word in a Library file. On Peers **L** is "last" (who was heard lately) and **F** finds |
+| **L** | Find: in a list (type to filter), a place on the map, a word in a Library file. |
 | **K** | The keys card on the Atlas, in the Library and in the games |
 | **Enter** | Open, send, save |
 | **^** (Shift tapped alone) | Back |
@@ -300,7 +300,7 @@ that radio is heard again.
 **Read:** the idle screen shows "1 NEW". Wake it, **I**, pick the marked chat, **Enter**.
 The newest message is at the bottom; **T** / **V** scroll.
 
-Long lists (up to 48 rows) show in pages: **N** / **B** next / previous page, **L** find (**F** on Peers).
+Long lists (up to 48 rows) show in pages: **Space** / **B** next / previous page (**N** too, except on Peers, where it is "new": only radios heard lately), **L** find.
 
 ### 4.2 Quick replies
 
@@ -319,8 +319,8 @@ One way at a time. You add Bob:
 1. Bob presses **M**, **P** (Peers) on his radio: opening Peers announces it (once a minute
    at most); **R** announces again.
 2. You press **M**, **P**: every radio heard, the one heard last on top, with its name, signal
-   and how long ago. **L** (last) steps through: heard in the last 1 minute, 10 minutes,
-   1 hour, all. **F** finds one by name. The person next to you is the top row with the
+   and how long ago. **N** (new) steps through: heard in the last 1 minute, 10 minutes,
+   1 hour, all. **L** finds one by name. The person next to you is the top row with the
    strongest signal (closest to zero).
 3. Pick Bob, **Enter**: his page (**1** Message, **2** Save as contact, **3** Share,
    **4** Map number).
@@ -752,6 +752,12 @@ Sub-pages worth knowing:
 **Charging:** plug in a USB-C charger. The battery icon shows the charging sign. **M**,
 **S**, **6** shows the voltage, %, and the current in (+) or out (-).
 
+**The %** is what is left until the radio switches itself off (3.40 V), not what the gauge
+chip says: its own number never reaches 0 (it read about 20 % when the battery was empty). On
+USB it counts what goes in and shows 100 % only when the charger says the battery is full.
+After each run down to empty the radio measures its battery again. Console `batsoc` shows the
+numbers behind it.
+
 **Time left:** Battery row 11, and "~34h" on the idle screen. It is measured from the real
 drain after 30 minutes on battery.
 
@@ -870,8 +876,8 @@ to remove, new messages are refused and a note shows. Back up to the card and de
 chats. Storage row 3 and row 4 show the state.
 
 **The Atlas is missing, or the map says "no tiles".** A box above the centre of the map says
-why: **NO SD CARD / no map data** (no card in the radio), or **no map data / at this zoom
-level** (the card has no map files for that place at any zoom). When the card has the place
+why: **no map data / at this zoom level**. Without a card the radio shows its built-in map of
+the whole world (zoom 1 and 2) with your position, marked **NO SD CARD: world map only**. When the card has the place
 only at a wider zoom, the map goes to that zoom by itself and the bottom line says so
 ("z10 is the deepest map here"). See [2.2](#22-prepare-the-sd-card-optional).
 
