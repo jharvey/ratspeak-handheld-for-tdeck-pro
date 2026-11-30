@@ -1,0 +1,21 @@
+# File copy to the SD card as text lines (console "sdb", used by tools/sdcard/push_wifi.py
+# through the WiFi remote console): first piece writes the file, the next appends, a wrong
+# CRC, a wrong offset and a path with ".." are refused, a repeated piece reports the length.
+# Run: run-script.bat scripts\sdb_copy.txt sdb fresh
+expect 60000 [BOOT] ready
+serial sdb 0 2f1dabc1 /library/zz-wifi-test.txt Q29waWVkIG92ZXIgV2lGaS4K
+expect 5000 [SDB] ok 18
+serial sdb 18 80050227 /library/zz-wifi-test.txt U2Vjb25kIHBpZWNlIG9mIHRoZSBmaWxlLgo=
+expect 5000 [SDB] ok 44
+# The same piece again (its answer was lost): the file is already that long.
+serial sdb 18 80050227 /library/zz-wifi-test.txt U2Vjb25kIHBpZWNlIG9mIHRoZSBmaWxlLgo=
+expect 5000 [SDB] err offset (file is 44)
+serial sdb 44 12345678 /library/zz-wifi-test.txt U2Vjb25kIHBpZWNlIG9mIHRoZSBmaWxlLgo=
+expect 5000 [SDB] err crc
+serial sdb 0 2f1dabc1 /library/../x.txt Q29waWVkIG92ZXIgV2lGaS4K
+expect 5000 [SDB] err usage
+serial sdb 0 00000000 /library/x.txt !!!!
+expect 5000 [SDB] err base64
+# The file shows in the Library list.
+serial sdls /ratdeckpro/library
+expect 5000 zz-wifi-test.txt

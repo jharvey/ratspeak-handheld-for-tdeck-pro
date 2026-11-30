@@ -17650,6 +17650,57 @@ bool sdputPoll() {
     return g_putActive;
 }
 
+// ---- sdb: file copy to the SD card as text lines (works over the WiFi remote console) ----
+// "sdb <offset> <crc32 hex> </path under ratdeckpro> <base64>": one piece of a file per
+// console line (about 90 bytes; tools/sdcard/push_wifi.py). Offset 0 writes the file anew,
+// a later offset appends and the file must be exactly that long. Answers
+// "[SDB] ok <new length>" or "[SDB] err <why>" ("err offset (file is N)" lets the sender
+// see that a piece whose answer was lost did arrive).
+void sdbPut(const char* args) {
+    unsigned long off = 0, crc = 0;
+    char rel[80] = "";
+    int used = 0;
+    if (sscanf(args, "%lu %lx %79s %n", &off, &crc, rel, &used) < 3 || !used || rel[0] != '/' || strstr(rel, "..")) {
+        Serial.println("[SDB] err usage: sdb <offset> <crc32 hex> </path under ratdeckpro> <base64>");
+        return;
+    }
+    uint8_t buf[136];
+    size_t n = 0;
+    uint32_t acc = 0;
+    int bits = 0;
+    for (const char* q = args + used; *q && *q != '='; q++) {
+        const char c = *q;
+        const int v = c >= 'A' && c <= 'Z' ? c - 'A' : c >= 'a' && c <= 'z' ? c - 'a' + 26 :
+                      c >= '0' && c <= '9' ? c - '0' + 52 : c == '+' ? 62 : c == '/' ? 63 : -1;
+        if (v < 0 || n >= sizeof(buf)) { Serial.println("[SDB] err base64"); return; }
+        acc = (acc << 6) | (uint32_t)v;
+        bits += 6;
+        if (bits >= 8) { bits -= 8; buf[n++] = (uint8_t)(acc >> bits); }
+    }
+    if (!n) { Serial.println("[SDB] err empty"); return; }
+    if (crc32Of(buf, n) != (uint32_t)crc) { Serial.println("[SDB] err crc"); return; }
+    if (!sdMount()) { Serial.println("[SDB] err no SD card"); return; }
+    mapReadDone();
+    handheld::storage::StorageLease lease(false);
+    for (const uint32_t t0 = millis(); !lease.tryAcquire() && millis() - t0 < 3000;) delay(2);
+    char path[96], dir[96];
+    snprintf(path, sizeof(path), "%s%s", SD_PATH_ROOT, rel);
+    snprintf(dir, sizeof(dir), "%s", path);
+    if (char* slash = strrchr(dir, '/')) *slash = 0;
+    if (!off) {
+        if (!g_sdStore.ensureDir(dir)) { Serial.println("[SDB] err mkdir"); return; }
+        if (!g_sdStore.writeSimple(path, buf, n)) { Serial.println("[SDB] err write"); return; }
+    } else {
+        File af = g_sdStore.openFile(path, FILE_APPEND);
+        if (!af) { Serial.println("[SDB] err open"); return; }
+        if (af.size() != off) { const unsigned sz = (unsigned)af.size(); af.close(); Serial.printf("[SDB] err offset (file is %u)\n", sz); return; }
+        const size_t wr = af.write(buf, n);
+        af.close();
+        if (wr != n) { Serial.println("[SDB] err write"); return; }
+    }
+    Serial.printf("[SDB] ok %lu\n", off + (unsigned long)n);
+}
+
 void handleSerialLine(char* p) {
     while (*p == ' ') p++;
     if (!*p) return;
@@ -18645,6 +18696,8 @@ void handleSerialLine(char* p) {
         requestRedraw();
     } else if (!strncmp(p, "sdput ", 6)) {
         sdputStart(p + 6);
+    } else if (!strncmp(p, "sdb ", 4)) {
+        sdbPut(p + 4);
     } else if (!strncmp(p, "sdget ", 6)) {
         // Read one SD file (absolute card path, <= 16 KB): "[SDGET] <len> <crc32 hex>", then
         // exactly <len> raw bytes (tools/maptiles/copy_tiles.py checks the CRC).

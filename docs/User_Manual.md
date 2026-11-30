@@ -120,7 +120,7 @@ Messaging needs no card. The card holds:
 - **Maps:** made on a PC with the scripts in `tools/maptiles/` (see
   [tools/maptiles/README.md](../tools/maptiles/README.md)). Copy the `ratdeckpro` folder to
   the root of a FAT32 card. You can also send files to the card in the radio over USB with
-  `tools/sdcard/push_files.py` (the radio must be unlocked).
+  `tools/sdcard/push_files.py` (the radio must be unlocked). Without a cable: `python tools/sdcard/push_wifi.py <radio name>` copies the Library pages over WiFi (Remote console must be on; small text files only, about 1 KB a second).
 - **Library:** copy `tools/sdcard/library/*` into `ratdeckpro/library/` on the card.
 - Use a card that FAT32 can format. A 32 GB card has been used on the test units.
 
