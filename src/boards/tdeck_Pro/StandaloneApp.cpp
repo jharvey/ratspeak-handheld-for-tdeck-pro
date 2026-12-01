@@ -3995,7 +3995,7 @@ void haNewKey() {
 }
 
 enum class Entry : uint8_t { None, Message, Name, RtcField, IdleSecs, Latitude, Longitude, WifiPass,
-                             PassOld, PassNew, PassConfirm, PassEnc, BackupPw, RestorePw,   // Pass*: lock password (arg = purpose)
+                             PassOld, PassNew, PassConfirm, PassEnc, PassWeb, BackupPw, RestorePw,   // Pass*: lock password (arg = purpose)
                              Search,                            // list filter (Inbox / Contacts / Peers)
                              TcpHost, TcpPort,
                              MapNum,                            // contact page: map number
@@ -4017,7 +4017,7 @@ char    g_buf[BUF_CAP + 1] = "";
 size_t  g_bufLen = 0;
 
 bool entryActive() { return g_entry != Entry::None; }
-bool passEntry(Entry e) { return e == Entry::PassOld || e == Entry::PassNew || e == Entry::PassConfirm || e == Entry::PassEnc ||
+bool passEntry(Entry e) { return e == Entry::PassOld || e == Entry::PassNew || e == Entry::PassConfirm || e == Entry::PassEnc || e == Entry::PassWeb ||
                             e == Entry::BackupPw || e == Entry::RestorePw; }
 bool browseMode()  { return !entryActive(); }
 bool entryNumeric() {
@@ -5753,7 +5753,9 @@ void buildSettingsRows(Page p) {
         srow(RK_ACTION, "Share all contacts", "every contact, as cards");
         srow(RK_ACTION, "Export contacts (SD)", "ratdeckpro/contacts.txt");
         srow(RK_ACTION, "Import contacts (SD)", "ratdeckpro/contacts.txt");
-        if (feature(F_WIFI)) srow(RK_ACTION, "Phone / PC setup page", "contacts, groups over WiFi");
+        e = editingSub(Entry::PassWeb);
+        if (e) srow(RK_ENTRY, "Lock password", "%s", e);
+        else if (feature(F_WIFI)) srow(RK_ACTION, "Phone / PC setup page", "phone on same WiFi, or hotspot");
         else srowSkip();
         break;
 
@@ -6518,7 +6520,12 @@ void activateSetting(int idx) {
         else if (idx == 6) shareAllStart();
         else if (idx == 7) { const int n = contactsExport(); if (n >= 0) toast("%d contacts -> contacts.txt", n); }
         else if (idx == 8) { const int n = contactsImport(); if (n >= 0) toast("%d contacts imported", n); }
-        else if (idx == 9) webOpen(false);
+        else if (idx == 9) {
+            // With a lock password: typed here, on the radio. Never into the browser, whose
+            // connection is not encrypted on a shared WiFi.
+            if (lockHasPassword() && feature(F_WIFI)) startEntry(Entry::PassWeb);
+            else webOpen(false);
+        }
         break;
 
     case PG_IDS:
@@ -10160,6 +10167,11 @@ void renderWebSetup() {
     lv_obj_center(q);
     lv_qrcode_update(q, qr, strlen(qr));
     int y = LIST_TOP + kQr + 12;
+    if (!join) {                                     // the usual reason a phone cannot open it
+        if (g_webAp) snprintf(line, sizeof(line), "Phone on WiFi: %s", g_webSsid);
+        else snprintf(line, sizeof(line), "Use same WiFi: %.16s", g_wifiTarget);
+        label(0, y, W, 18, line); y += 18;
+    }
     if (join) {
         snprintf(line, sizeof(line), "WiFi: %s", g_webSsid);
         label(0, y, W, 18, line); y += 18;
@@ -10178,7 +10190,21 @@ void renderWebSetup() {
 }
 
 // Console "web": state; "web on" / "web hotspot" / "web off". The PIN is on the screen only.
+// With a lock password: "web on <password>".
 void webConsole(const char* p) {
+    char cmd[12] = "", pw[40] = "";
+    if (sscanf(p, "web %11s %39s", cmd, pw) >= 1 && (!strcmp(cmd, "on") || !strcmp(cmd, "hotspot")) && lockHasPassword()) {
+        if (lockWaitS()) { Serial.println("[WEB] wrong too often: wait"); return; }
+        if (!vault::checkPassword(pw)) {
+            if (pw[0]) lockNoteWrong();
+            Serial.println("[WEB] lock password needed: web on|hotspot <password>");
+            return;
+        }
+        lockNoteRight();
+        memset(pw, 0, sizeof(pw));
+        webOpen(!strcmp(cmd, "hotspot"));
+        return;
+    }
     if (!strcmp(p, "web on")) webOpen(false);
     else if (!strcmp(p, "web hotspot")) webOpen(true);
     else if (!strcmp(p, "web off")) webClose("key");
@@ -16450,6 +16476,15 @@ void commitEntry() {
         endEntry();
         cryptSwitch(!off, pw);
         memset(pw, 0, sizeof(pw));
+        return;
+    }
+    case Entry::PassWeb: {                       // S.7.10: the setup page behind the lock password
+        if (lockWaitS()) { toast("Wrong too often: wait %u s", (unsigned)lockWaitS()); return; }
+        const bool ok = vault::checkPassword(g_buf);
+        endEntry();
+        if (!ok) { lockNoteWrong(); toast("Wrong password"); return; }
+        lockNoteRight();
+        webOpen(false);
         return;
     }
     case Entry::BackupPw: {                      // S.11.5 Back up now: arg 0 = password, 1 = again

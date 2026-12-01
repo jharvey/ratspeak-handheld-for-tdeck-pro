@@ -223,6 +223,10 @@ To give the whole family at once, use a group: [below](#groups-one-message-to-se
 
 ![The radio's screen with the QR code, and the page on a phone](images/setup_page.png)
 
+**The phone or PC must be on the same WiFi as the radio** (its name is on the screen under the
+code), or on the radio's own WiFi. With a lock password set, the radio asks for it before it opens
+the page.
+
 The radio shows a small web page over WiFi. Any browser works: iPhone, Android, Windows, Mac,
 Linux. No app, no internet, no account.
 

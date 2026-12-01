@@ -543,6 +543,40 @@ def main():
             assert refused()
             sim.send("opmode 2")
         G.step(13, "not in Minimal mode", s13)
+
+        def s14():
+            def keys(text):
+                for k in text.split():
+                    sim.send("k " + k)
+                    time.sleep(1.2)
+            sim.send("wifi join Coffee-Shop")
+            time.sleep(6)
+            keys("n ^ ^ ^ ^ M S 4 2 5 tigerlily ~ tigerlily ~")
+            sim.ask("lock", r"password=1", 20)
+            sim.mark()
+            sim.send("web on")
+            sim.expect(r"lock password needed", 10)
+            sim.send("web on wrongone")
+            sim.expect(r"lock password needed", 10)
+            assert refused()
+            keys("^ ^ ^ ^ M S 7 V V V V V V V V V ~ wrongone ~")
+            time.sleep(1)
+            assert refused(), "opened with a wrong password"
+            sim.mark()
+            keys("~ tigerlily ~")
+            st["pin"] = sim.expect(r"\[WEB\] pin (\d{6})", 20).group(1)
+            login()
+            assert post("state", st["tok"])[0] == 200
+            time.sleep(2)
+            shot(sim, "qr_after_password")
+            keys("^")
+            sim.mark()
+            sim.send("web on tigerlily")
+            sim.expect(r"\[WEB\] pin \d{6}", 20)
+            sim.send("web off")
+            keys("^ ^ ^ ^ M S 4 2 6 tigerlily ~")
+            sim.ask("lock", r"password=0", 20)
+        G.step(14, "with a lock password: asked on the radio before it opens", s14)
     except Exception as e:
         G.results.append((0, "setup", False, str(e)))
         print("FAIL setup:", e)

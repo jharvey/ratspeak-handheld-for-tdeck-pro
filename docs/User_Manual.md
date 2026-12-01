@@ -350,7 +350,8 @@ it. Other LXMF apps see "Contact card: name" and the address.
 
 All contacts to one radio at once: **M**, **S**, **7**, row 7 (Share all contacts). Export
 or import them through the SD card: rows 8 and 9. From a phone or PC, with a web page the radio
-serves over WiFi: row 10 ([how to](HowTo.md#set-up-contacts-and-groups-from-a-phone-or-pc)).
+serves over WiFi (phone on the same WiFi, or on the radio's own; asks for the lock password if one
+is set): row 10 ([how to](HowTo.md#set-up-contacts-and-groups-from-a-phone-or-pc)).
 
 ### 4.5 Groups
 
