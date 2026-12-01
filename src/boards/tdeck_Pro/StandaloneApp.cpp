@@ -21399,6 +21399,10 @@ bool begin() {
                       (unsigned long)(millis() - t0));
     }
 
+    // The last message ids were only needed to fill the duplicate filter: the list (up to ~10 KB of
+    // internal RAM with a full store) was kept for good until 2026-12-01.
+    g_msgStore.releaseStartupSeeds();
+
     spiBusIdle();
     g_display.setBusyCallback(onPanelBusy);
 
