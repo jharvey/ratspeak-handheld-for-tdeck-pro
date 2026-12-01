@@ -119,6 +119,10 @@ $videos = @(
        devices = [ordered]@{ hv_robin = "ROBIN"; hv_sage = "SAGE"; hv_wren = "WREN" }
        comps = @("Group_messages_sage.txt@hv_sage", "Group_messages_wren.txt@hv_wren")
        rec2 = "hv_sage"; labels = @("Robin", "Sage") },
+    @{ name = "MyFam_YourFam"; title = "My family and your family: swap groups"; main = "hv_me"
+       devices = [ordered]@{ hv_me = "ME"; hv_you = "YOU"; hv_mydad = "SAM"; hv_yourdad = "JO" }
+       comps = @("MyFam_YourFam_you.txt@hv_you", "MyFam_YourFam_dad.txt@hv_mydad", "MyFam_YourFam_dad.txt@hv_yourdad")
+       rec2 = "hv_you"; labels = @("My radio", "Your radio") },
     # seed "library" = tools\sdcard\library\*.txt in <seed>\library\ratdeckpro\library;
     # seed "fw" = a firmware .bin (firmware\tdeck_pro_standalone.bin) in <seed>\fw\firmware
     @{ name = "SD_backup_and_restore"; title = "SD card: back up and restore"; main = "hv_robin"

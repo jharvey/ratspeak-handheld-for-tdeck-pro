@@ -616,6 +616,27 @@ script picks the right row every time.
 End: both units are on the idle screen.
 
 
+-- MyFam_YourFam.mp4
+
+Status: MADE 1 Dec 2026 (sim/scripts/howto/MyFam_YourFam.txt, MyFam_YourFam_you.txt,
+MyFam_YourFam_dad.txt).
+Depends: CAN BE MADE NOW.
+Remake when: the group pages, the group chat or the Inbox change.
+
+Purpose: docs/MyFam_YourFam.md. Two families each make a group MYFAM and share it with the
+other, where it becomes YOURFAM; then a message to YOURFAM.
+
+Setup: two radios side by side, "My radio" left (ME), "Your radio" right (YOU). Two more radios,
+a dad of each family, are not shown. YOU / ME become contacts from the console, so that the
+share list always reads in the same order.
+
+Steps: 1 each makes MYFAM with My Dad in it; 2 you share with me; 3 I share with you; 4 you join,
+Enter keeps the name YOURFAM; 5 I join the same way and see YOUR DAD in Contacts; 6 I write to
+YOURFAM and you answer.
+
+End: both units are on the idle screen.
+
+
 -- Markers.mp4
 
 Status: MADE 23 Nov 2026 (sim/scripts/howto/Markers.txt, Markers_sage.txt), 99 s.

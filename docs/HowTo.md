@@ -129,33 +129,37 @@ Video: [read_message.mp4](videos/read_message.mp4)
 
 Video: [add_contact.mp4](videos/add_contact.mp4)
 
-The examples use a family: **Mom**, **Dad**, **Kid1** and **Kid2**. You are Dad.
+The examples use **my family** (Me, My Mom, My Dad, My Kid) and **your family** (You, Your Mom,
+Your Dad, Your Kid). I am the one with the radio in hand. You are the friend next to me.
 
-Adding a contact works **one way at a time**. First Dad adds Mom. Then Mom adds Dad, the same
-way, on her radio. You can only add a radio that yours has heard announce.
+Adding a contact works **one way at a time**. First I add you. Then you add me, the same way, on
+your radio. I can only add a radio that mine has heard announce.
 
-### One way: Dad adds Mom
+### One way: I add you
 
-1. **Mom** announces: **M**, **P** (Peers) on her radio. Opening Peers announces it, at most
+1. **You** announce: **M**, **P** (Peers) on your radio. Opening Peers announces it, at most
    once a minute; **R** announces again.
-2. **Dad** presses **M**, **P**. The radio heard last is on top:
-   `1 : MOM` / `a1b2c3d4.. -38dBm 0m` (name, start of the address, signal, minutes ago).
-3. Only radios heard in the **last 5 minutes** are listed, so you don't pick an older one by
+2. **I** press **M**, **P**. The radio heard last is on top:
+   `1 : YOU` / `a1b2c3d4.. -38dBm 0m` (name, start of the address, signal, minutes ago).
+3. Only radios heard in the **last 5 minutes** are listed, so I don't pick an older one by
    mistake. Not there? **N** opens more history: 1 hour, 24 hours, all. **L** finds one by
    name, in all of them. **Space** is the next page.
-4. Pick Mom's row (**T** / **V**, or its number), **Enter**. Her page opens: 1 Message,
+4. I pick your row (**T** / **V**, or its number), **Enter**. Your page opens: 1 Message,
    2 Save as contact, 3 Share, 4 Map number.
-5. Press **2** (hold **SYM**, press **E**). The name line shows the name Mom gave her radio.
+5. I press **2** (hold **SYM**, press **E**). The name line shows the name you gave your radio.
    **Enter** keeps it. Or type another name, then **Enter**.
 
-Mom is now in Dad's Contacts (**M**, **C**). Peers marks saved radios with \*.
+You are now in my Contacts (**M**, **C**). Peers marks saved radios with \*.
 
-### The other way: Mom adds Dad
+### The other way: you add me
 
-1. **Dad** announces: **M**, **P**. (He just did, in step 2, if Mom's radio was on.)
-2. **Mom** does steps 2 to 5 on her radio and picks Dad's row.
+1. **I** announce: **M**, **P**. (I just did, in step 2, if your radio was on.)
+2. **You** do steps 2 to 5 on your radio and pick my row.
 
-Until Mom does this, Dad is not in her Contacts, but she can read and answer his messages.
+Until you do this, I am not in your Contacts, but you can read and answer my messages.
+
+My Mom, My Dad and My Kid are added the same way. Save them as `My Mom`, `My Dad`, `My Kid`; you
+save yours with the same names. Swapping the families: [MyFam_YourFam.md](MyFam_YourFam.md).
 
 ### Which row is the person standing next to me?
 
@@ -196,19 +200,21 @@ A contact card is a name and an address, sent as a message. It can be **your own
 
 The chat shows **[card] name**. Open the chat and press **Enter** on the empty message line.
 
-### Example: give Kid2 the contact of Kid1 while Kid1 is away
+### Example: give My Kid the contact of My Dad while My Dad is away
 
-Dad has both kids as contacts. Kid1's radio is off, or out of range.
+I have both as contacts. My Dad's radio is off, or out of range.
 
-1. **Dad:** **M**, **C**, Kid1, **Enter**, **3**, Kid2, **Enter**.
-2. **Kid2:** opens the chat with Dad, **Enter** on the empty line. Kid1 is in Kid2's Contacts.
-3. **Kid2** can write to Kid1 at once. If Kid1's radio can't be reached, the message is kept
-   (up to 14 days) and goes out by itself when Kid1's radio is heard again.
+1. **I:** **M**, **C**, My Dad, **Enter**, **3**, My Kid, **Enter**.
+2. **My Kid:** opens the chat with me, **Enter** on the empty line. My Dad is in My Kid's
+   Contacts.
+3. **My Kid** can write to My Dad at once. If My Dad's radio can't be reached, the message is
+   kept (up to 14 days) and goes out by itself when that radio is heard again.
 
-This is one way: Kid2 has Kid1, but Kid1 does not have Kid2. Send Kid1 the card of Kid2 the
-same way (**M**, **C**, Kid2, **Enter**, **3**, Kid1, **Enter**) when Kid1's radio is on.
+This is one way: My Kid has My Dad, but My Dad does not have My Kid. I send My Dad the card of
+My Kid the same way (**M**, **C**, My Kid, **Enter**, **3**, My Dad, **Enter**) when My Dad's
+radio is on.
 
-To give the whole family at once, use a group: next section.
+To give the whole family at once, use a group: [below](#groups-one-message-to-several-contacts).
 
 ## Use with phones and other RatSpeak devices
 
@@ -246,15 +252,15 @@ Get the RatSpeak app from [ratspeak.org/download.html](https://ratspeak.org/down
 
 ### A phone near you, over WiFi (no LoRa needed)
 
-Example: Mom has the RatSpeak app on her phone, Dad has the radio.
+Example: You have the RatSpeak app on your phone, I have the radio.
 
 1. Put both on the same WiFi: your home network, or the phone's own hotspot. Radio: **M**,
    **S**, **3**, **3** (Scan networks). Not in Eco or Saver: they turn WiFi off.
 2. Radio: **M**, **S**, **3**, row **8** Mesh over WiFi is on (it is by default).
 3. Phone: turn on the **Local Network** interface in the app's network settings (Sideband:
    "AutoInterface").
-4. Mom announces in her app. Dad: **M**, **P**: she is on top. **Enter**, **2**, **Enter**.
-5. Dad announces (**R**). Mom sees him in her app and adds him there.
+4. You announce in your app. I: **M**, **P**: you are on top. **Enter**, **2**, **Enter**.
+5. I announce (**R**). You see me in your app and add me there.
 
 Guest networks, and some hotspots, do not let devices see each other: then it does not work.
 
@@ -278,6 +284,8 @@ the phone and this radio hear each other directly, miles apart, with no network.
 
 ### What works between them
 
+The full list, ATAK included: [Compatibility.md](Compatibility.md).
+
 | | RatSpeak T-Deck Pro | Other LXMF apps |
 |---|---|---|
 | Text messages, delivery status | yes | yes |
@@ -299,39 +307,45 @@ Video: [Group_messages.mp4](videos/Group_messages.mp4) (two radios, side by side
 
 Full details: [groups_report.md](groups_report.md).
 
-### Example: the family as one group, "MyFam"
+### Example: my family as one group, "MyFam"
 
-Dad has Mom, Kid1 and Kid2 as contacts. Kid1 is away. Kid2 already has Dad, and has Mom under
-the name "Mama".
+I have My Mom, My Dad and My Kid as contacts. My Dad is away. My Kid already has me, and has My
+Mom under the name "Mama".
 
-**1. Dad makes the group**
+**1. I make the group**
 
 1. **M**, **C** (Contacts), **G** (Groups).
 2. **N** (New group). Type `MyFam`, **Enter**.
-3. The list of contacts opens. **Enter** on Mom, on Kid1 and on Kid2: each shows **[x]**.
-   **^** when done. (Dad himself is always in it.)
+3. The list of contacts opens. **Enter** on My Mom, on My Dad and on My Kid: each shows **[x]**.
+   **^** when done. (I am always in it.)
 
-**2. Dad shares the whole family with Kid2**
+**2. I share the whole family with My Kid**
 
 1. **M**, **C**, **G**, MyFam, **Enter**, **4** (Share).
-2. Kid2, **Enter**. Four messages go out, one for each person in the group.
+2. My Kid, **Enter**. Four messages go out, one for each person in the group.
 
-**3. Kid2 joins**
+**3. My Kid joins**
 
-1. Kid2 opens the chat with Dad. It shows **[group] MyFam 1/4** to **4/4**.
+1. My Kid opens the chat with me. It shows **[group] MyFam 1/4** to **4/4**.
 2. When all four are there: **Enter** on the empty line.
 
-Kid2 now has the group MyFam, and:
+My Kid now has the group MyFam, and:
 
-- **Kid1** is added to Kid2's Contacts, although Kid1 is away.
-- **Mom** was already a contact: she keeps the name Kid2 gave her ("Mama") and is not added
-  a second time.
+- **My Dad** is added to My Kid's Contacts, although My Dad is away.
+- **My Mom** was already a contact: she keeps the name "Mama" and is not added a second time.
 
-**4. Kid2 writes to MyFam:** **M**, **I** (Inbox), MyFam, type, **Enter**. Dad and Mom get it.
-Kid1's copy is kept and arrives by itself when Kid1's radio is heard again.
+**4. My Kid writes to MyFam:** **M**, **I** (Inbox), MyFam, type, **Enter**. My Mom and I get it.
+My Dad's copy is kept and arrives by itself when his radio is heard again.
 
-**5. When Kid1 is back**, Dad shares MyFam with Kid1 the same way (step 2), and with Mom.
-Until they have it, MyFam messages still reach them, in the chat with whoever wrote.
+**5. When My Dad is back**, I share MyFam with him the same way (step 2), and with My Mom. Until
+they have it, MyFam messages still reach them, in the chat with whoever wrote.
+
+### My family and your family
+
+You have a MyFam too. I share mine with you and you share yours with me; on the other radio it
+becomes **YourFam**. Step by step, with a video: [MyFam_YourFam.md](MyFam_YourFam.md).
+
+### Group keys
 
 A group is a name and up to 8 of your contacts, for example "MyFam". A message to the
 group goes to every member, one after the other (about 4 seconds each on LoRa).
@@ -359,10 +373,12 @@ Until a member has the group, your group messages arrive in their chat with you,
 **[MyFam]**, and their answer comes back to you alone.
 
 1. **C**, **G**, pick the group, **Enter**, then **4** (Share).
-2. Pick a member, **Enter**. Do this once for each member.
+2. Pick a member, **Enter**. Do this once for each member. Contacts that are not in the group
+   are listed after the members: they get the group without being in it.
 3. On their radio the chat with you shows **[group] MyFam 1/4 ...** lines. When all parts
    have arrived, **Enter** on the empty message line joins the group. Members they did not
-   know are saved as contacts.
+   know are saved as contacts. If they already have a group with that name, the radio asks
+   for another one.
 
 **Change a group**
 

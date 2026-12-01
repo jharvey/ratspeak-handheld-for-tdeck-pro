@@ -83,6 +83,8 @@ once from full until the unit switches itself off, then charge it full again
 |---|---|
 | [docs/User_Manual.md](docs/User_Manual.md) ([PDF](docs/User_Manual.pdf)) | The user manual: install, first start, every feature, Settings reference, troubleshooting, limits |
 | [docs/HowTo.md](docs/HowTo.md) | Step-by-step guides, each with a video ([docs/videos](docs/videos)) |
+| [docs/Compatibility.md](docs/Compatibility.md) | What works with what: other RatSpeak radios and apps, Sideband, ATAK, phones, hardware |
+| [docs/MyFam_YourFam.md](docs/MyFam_YourFam.md) | Two families: a group each, and swap them (with a video) |
 | [RatSpeak_TDeck-Pro_Description.md](src/boards/tdeck_Pro/RatSpeak_TDeck-Pro_Description.md) | The full description: every screen, key and setting |
 | [docs/sharing_atak_report.md](docs/sharing_atak_report.md) | Status sharing, markers and the ATAK feed: design, tests, open questions |
 | [docs/groups_report.md](docs/groups_report.md) | Groups |

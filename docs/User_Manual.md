@@ -316,23 +316,23 @@ Its number sends it at once. Any other key closes the list. Works in group chats
 
 A new radio is not saved by itself: you save it by giving it a name.
 
-One way at a time (the family of [HowTo](HowTo.md#add-a-contact): Mom, Dad, Kid1, Kid2). Dad
-adds Mom:
+One way at a time. I add you (me and you: [HowTo](HowTo.md#add-a-contact)):
 
-1. Mom presses **M**, **P** (Peers) on her radio: opening Peers announces it (once a minute
+1. You press **M**, **P** (Peers) on your radio: opening Peers announces it (once a minute
    at most); **R** announces again.
-2. Dad presses **M**, **P**: the radios heard in the last 5 minutes, the one heard last on
-   top, with its name, signal and how long ago. **N** opens more history: 1 hour, 24 hours,
-   all. **L** finds one by name. The person next to you is the top row with the strongest
-   signal (closest to zero).
-3. Pick Mom, **Enter**: her page (**1** Message, **2** Save as contact, **3** Share,
+2. I press **M**, **P**: the radios heard in the last 5 minutes, the one heard last on top,
+   with its name, signal and how long ago. **N** opens more history: 1 hour, 24 hours, all.
+   **L** finds one by name. The person next to me is the top row with the strongest signal
+   (closest to zero).
+3. I pick your row, **Enter**: your page (**1** Message, **2** Save as contact, **3** Share,
    **4** Map number).
-4. **2**, then **Enter** to keep the name she announced, or type a name first. She is now in
-   Contacts (**M**, **C**). Peers marks saved radios with \*. A radio that announces no name
+4. **2**, then **Enter** to keep the name you announced, or type a name first. You are now in
+   my Contacts (**M**, **C**). Peers marks saved radios with \*. A radio that announces no name
    shows the start of its address instead: compare it with the address on its own MyID page
    (**M**, **C**, row 0, **Enter**), then type a name.
 
-Then the other way: Dad announces, and Mom does steps 2 to 4 on her radio.
+Then the other way: I announce, and you do steps 2 to 4 on your radio. Whole families, as
+groups: [MyFam_YourFam.md](MyFam_YourFam.md).
 
 Your own radio is row 0 (MyID) in Contacts. Rename it the same way.
 
@@ -504,6 +504,8 @@ position, nearest first.
 Up to 24 markers. When the list is full a new one replaces the oldest received one.
 
 ### 4.10 ATAK feed
+
+Which ATAK features work and which do not: [Compatibility.md](Compatibility.md#atak-wintak-itak).
 
 Phones running ATAK (or WinTAK, iTAK) can see this radio, its contacts' shared positions
 and the markers, with no TAK server. LoRa carries them between radios. Only the last few

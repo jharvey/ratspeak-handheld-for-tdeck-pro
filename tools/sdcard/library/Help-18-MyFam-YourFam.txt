@@ -1,0 +1,25 @@
+HELP: MY FAMILY AND YOUR FAMILY
+
+Each of us makes a group MyFam, then gives it to the other. There it becomes YourFam. You do the same steps as I do.
+
+FIRST: I have My Mom, My Dad, My Kid as contacts; you have yours, with the same names; and we have each other (Help-3).
+
+1. EACH MAKES MYFAM
+M, C, G (Groups), N (New), type MyFam, Enter. Enter on My Mom, My Dad, My Kid ([x]). ^ when done. I don't put you in it.
+
+2. I SHARE IT WITH YOU
+M, C, G, MyFam, Enter, 4 (SYM + S). Pick you, Enter (contacts not in the group come after the members).
+
+3. YOU JOIN AND RENAME IT
+Open the chat with me. When 1/4 to 4/4 are there: Enter on the empty line. You have a MyFam already, so it asks for another name: YourFam. Enter keeps it.
+My dad is saved as Your Dad, because you have a My Dad.
+
+4. YOU SHARE YOURS WITH ME
+The same, the other way.
+
+5. WRITE TO THEM
+M, I (Inbox): groups are the first rows. MyFam = my family. YourFam = you and your family.
+
+LATER
+Changed the members? Share again, Enter in the chat: the name YourFam stays.
+Rename a group: M, C, G, pick it, Enter, 3. A person: M, C, pick, Enter, 2.
