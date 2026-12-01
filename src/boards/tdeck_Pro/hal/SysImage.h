@@ -36,8 +36,11 @@ bool nvsPut(const char* ns, const char* key, uint8_t type, const uint8_t* data, 
 bool otaCheck(uint32_t size, char* why, size_t whyCap);
 bool otaBegin(uint32_t size, char* why, size_t whyCap);
 bool otaWrite(const uint8_t* data, size_t len);
-// The signature (security/FwKey.h) is checked first: without a good one the new image does not
-// boot, unless allowUnsigned (a person at the radio said so). *unsignedImage: that was why.
+// The signature (security/FwKey.h) is checked first. With "Signed updates only" on (off by
+// default), an image without a good one does not boot unless allowUnsigned (a person at the radio
+// said so); *unsignedImage: that was why. With it off every image is taken, as before 2026-12.
+bool signedOnly();
+void setSignedOnly(bool on);
 bool otaEnd(char* why, size_t whyCap, bool allowUnsigned = false, bool* unsignedImage = nullptr);
 void otaAbort();
 const char* runningSlot();          // "app0" / "app1"

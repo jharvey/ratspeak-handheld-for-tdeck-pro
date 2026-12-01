@@ -680,9 +680,11 @@ saved ones, or erase one. Each step asks for **Enter** twice and restarts the ra
 
 If the new firmware does not start properly, the radio goes back to the old one by itself.
 
-Official images are **signed**. Over WiFi the radio takes nothing else, and nothing older than its
-security level. From the card an unsigned file (your own build) needs **0** and **Enter** a second
-time. USB flashing is not checked. Your own signing key: `tools/sign_fw.py --make-key`, the public
+Official images are **signed**. Checking that is a switch, **off** by default: **M**, **S**, **3**
+(WiFi), row 12 (Remote console), row 8 **Signed updates only**. With it on, the radio takes nothing
+else over WiFi and nothing older than its security level, and from the card an unsigned file (your
+own build) needs **0** and **Enter** a second time. It can only be changed on the radio itself.
+USB flashing is never checked. Your own signing key: `tools/sign_fw.py --make-key`, the public
 half into `security/FwKey.h`, flash once over USB.
 
 ### 4.22 GPS: fix levels, signals and the field log

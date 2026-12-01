@@ -751,6 +751,7 @@ Video: [Firmware_update_from_SD.mp4](videos/Firmware_update_from_SD.mp4)
    **Enter**, **5** (SD card).
 3. **0** (row 10, Update firmware), then **Enter** again to install. It takes about half a
    minute, then the radio restarts. Do not switch it off meanwhile.
+   With "Signed updates only" on (off by default; Settings, WiFi, Remote console, row 8),
    "not signed! 0 again" means the file is not an official build (or was changed): **0** twice
    more installs it anyway, if it is your own.
 

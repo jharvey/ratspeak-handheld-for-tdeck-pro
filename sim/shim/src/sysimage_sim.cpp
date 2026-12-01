@@ -4,6 +4,7 @@
 #include "hal/SysImage.h"
 
 #include <Arduino.h>
+#include <Preferences.h>
 #include <string.h>
 
 namespace sim {
@@ -50,13 +51,30 @@ bool otaWrite(const uint8_t* d, size_t n) {
     }
     return true;
 }
+// "Signed updates only" (S.3.12 row 8, console "fwsigned"): off unless the owner turns it on.
+static int g_signedOnly = -1;
+bool signedOnly() {
+    if (g_signedOnly < 0) {
+        Preferences p;
+        g_signedOnly = 0;
+        if (p.begin("rs_fwsig", true)) { g_signedOnly = p.getUChar("on", 0) ? 1 : 0; p.end(); }
+    }
+    return g_signedOnly == 1;
+}
+void setSignedOnly(bool on) {
+    Preferences p;
+    if (p.begin("rs_fwsig", false)) { p.putUChar("on", on ? 1 : 0); p.end(); }
+    g_signedOnly = on ? 1 : 0;
+    Serial.printf("[OTA] signed updates only: %s\n", on ? "on" : "off");
+}
 void otaAbort() { g_open = false; }
 bool otaEnd(char* why, size_t cap, bool allowUnsigned, bool* unsignedImage) {
     // (Only whether there is a signature: the simulator has no ECDSA.)
     const bool sig = g_tailN == sizeof(g_tail) && !memcmp(g_tail, "RSSIGv1", 8);
-    if (unsignedImage) *unsignedImage = g_open && !sig;
-    Serial.printf("[OTA] signature: %s\n", sig ? "good" : "not signed");
-    if (g_open && !sig && !allowUnsigned) { g_open = false; say(why, cap, "not signed"); return false; }
+    const bool need = signedOnly();
+    if (unsignedImage) *unsignedImage = g_open && !sig && need;
+    Serial.printf("[OTA] signature: %s%s\n", sig ? "good" : "not signed", !sig && !need ? " (not required)" : "");
+    if (g_open && !sig && need && !allowUnsigned) { g_open = false; say(why, cap, "not signed"); return false; }
     if (!g_open) { say(why, cap, "not started"); return false; }
     g_open = false;
     if (g_got != g_size || !g_magicOk) { say(why, cap, "not a valid image"); return false; }

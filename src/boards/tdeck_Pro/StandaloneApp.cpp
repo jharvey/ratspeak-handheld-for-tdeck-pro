@@ -5377,6 +5377,7 @@ void buildSettingsRows(Page p) {
         srow(RK_ENTRY, "Internet relay", "%s", e ? e : nc.pub[0] ? nc.pub : "not set (home only)");
         srow(RK_INFO, "Status", "%s", nc.on ? netcon::status() : "off");
         srow(RK_INFO, "Sent", "%lu KB, %lu connections", (unsigned long)netcon::sentKb(), (unsigned long)netcon::connects());
+        srow(RK_TOGGLE, "Signed updates only", "%s", sysimg::signedOnly() ? "ON" : "OFF: any image is taken");
         break;
     }
 
@@ -6155,6 +6156,9 @@ void activateSetting(int idx) {
             startEntry(Entry::NetKey, "");
         } else if (idx == 4) {
             startEntry(Entry::NetPub, nc.pub);
+        } else if (idx == 7) {
+            sysimg::setSignedOnly(!sysimg::signedOnly());
+            requestRedraw();
         }
         break;
     }
@@ -19307,6 +19311,12 @@ void handleSerialLine(char* p) {
         else if (!strcmp(q, "play")) { if (g_threadOpen) loadHistory(g_threadPeer); vmPlayLast(); }
         else if (!strcmp(q, "close")) vmClose();
         Serial.printf("[VM] open %d rec %d len %u: %s\n", g_vmOpen, g_vmRec, (unsigned)g_vmLen, g_vmStatus);
+        return;
+    }
+    if (!strcmp(p, "fwsigned") || !strncmp(p, "fwsigned ", 9)) {   // fwsigned [0|1]: signed updates only
+        if (p[8] && g_fromNet) Serial.println("[OTA] changed on the radio (S.3.12) or the USB console only");
+        else if (p[8]) sysimg::setSignedOnly(p[9] == '1');
+        Serial.printf("[OTA] signed updates only: %s\n", sysimg::signedOnly() ? "on" : "off");
         return;
     }
     if (!strncmp(p, "crypt ", 6)) {                    // crypt on|off <lock password> (USB only; bench)

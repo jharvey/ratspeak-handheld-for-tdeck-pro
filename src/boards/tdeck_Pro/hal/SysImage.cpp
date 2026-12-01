@@ -223,6 +223,23 @@ bool otaWrite(const uint8_t* d, size_t n) {
     return true;
 }
 
+// "Signed updates only" (S.3.12 row 8, console "fwsigned"): off unless the owner turns it on.
+static int g_signedOnly = -1;
+bool signedOnly() {
+    if (g_signedOnly < 0) {
+        Preferences p;
+        g_signedOnly = 0;
+        if (p.begin("rs_fwsig", true)) { g_signedOnly = p.getUChar("on", 0) ? 1 : 0; p.end(); }
+    }
+    return g_signedOnly == 1;
+}
+void setSignedOnly(bool on) {
+    Preferences p;
+    if (p.begin("rs_fwsig", false)) { p.putUChar("on", on ? 1 : 0); p.end(); }
+    g_signedOnly = on ? 1 : 0;
+    Serial.printf("[OTA] signed updates only: %s\n", on ? "on" : "off");
+}
+
 void otaAbort() {
     if (g_ota) { esp_ota_abort(g_ota); mbedtls_sha256_free(&g_sha); }
     g_ota = 0;
@@ -232,9 +249,10 @@ bool otaEnd(char* why, size_t cap, bool allowUnsigned, bool* unsignedImage) {
     if (!g_ota) { say(why, cap, "not started"); return false; }
     const char* bad = checkSignature();
     mbedtls_sha256_free(&g_sha);
-    if (unsignedImage) *unsignedImage = bad != nullptr;
-    Serial.printf("[OTA] signature: %s\n", bad ? bad : "good");
-    if (bad && !allowUnsigned) {
+    const bool need = signedOnly();
+    if (unsignedImage) *unsignedImage = bad != nullptr && need;
+    Serial.printf("[OTA] signature: %s%s\n", bad ? bad : "good", bad && !need ? " (not required)" : "");
+    if (bad && need && !allowUnsigned) {
         esp_ota_abort(g_ota);
         g_ota = 0;
         say(why, cap, bad);
