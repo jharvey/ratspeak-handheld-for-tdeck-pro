@@ -892,7 +892,7 @@ chats. Storage row 3 and row 4 show the state.
 
 **The Atlas is missing, or the map says "no tiles".** A box above the centre of the map says
 why: **no map data / at this zoom level**. Without a card the radio shows its built-in map of
-the whole world (zoom 1 to 3) with your position, marked **NO SD CARD: world map only**. When the card has the place
+the whole world (zoom 1 to 6) with your position, marked **NO SD CARD: world map only**. When the card has the place
 only at a wider zoom, the map goes to that zoom by itself and the bottom line says so
 ("z10 is the deepest map here"). See [2.2](#22-prepare-the-sd-card-optional).
 
