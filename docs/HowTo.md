@@ -235,7 +235,7 @@ Linux. No app, no internet, no account.
 1. On the radio: **M**, **S**, **7** (Identity), **V** down to row 10 (Phone / PC setup page),
    **Enter**.
 2. Phone: point the camera at the code and open the link. PC: type the address the radio
-   shows, then its code (12 letters and digits).
+   shows, then its 8-digit code.
 
 **Away from home (no WiFi):** the same keys. The radio makes its own WiFi.
 
@@ -247,8 +247,9 @@ Linux. No app, no internet, no account.
 
 **H** on the radio changes from the home WiFi to its own WiFi.
 
-**Encrypted:** the code is the key. It is in the QR code, or you type it; it is never sent. Names,
-addresses, groups and changes go encrypted both ways, so others on the WiFi cannot read along. What
+**Encrypted:** the phone and the radio agree on a fresh key each time, and the code proves the
+phone is yours. The code is in the QR code, or you type it; it is never sent. Names, addresses,
+groups and changes go encrypted both ways, so others on the WiFi cannot read along. What
 it cannot stop is somebody running the WiFi itself who swaps the page for a fake one. Where you do
 not trust the WiFi (hotel, campsite), use the radio's own (H).
 

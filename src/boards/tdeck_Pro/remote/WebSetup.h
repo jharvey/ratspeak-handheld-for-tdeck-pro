@@ -6,11 +6,12 @@
 // about contacts or groups: the app gives it a handler (StandaloneApp.cpp "Setup page").
 //
 // Who gets in, and what others on the WiFi see:
-//   * a random 12-character code (60 bits) per opening, shown on the radio's screen. It is in the QR
-//     code's link after '#', which a browser never sends; on a PC it is typed. It is the key: every
-//     call and every answer is ChaCha20-Poly1305 under keys made from it and a fresh salt, with a
-//     counter (nothing can be replayed). Only the page itself, which says nothing about anybody,
-//     goes in the clear.
+//   * a random 8-digit code per opening, shown on the radio's screen. It is in the QR code's link
+//     after '#', which a browser never sends; on a PC it is typed.
+//   * each browser session starts with a key exchange (X25519); the shared secret with the code
+//     mixed in keys ChaCha20-Poly1305 for every call and answer, with a counter (nothing can be
+//     replayed). So listening in gives nothing, and without the code no record opens. Only the
+//     page itself, which says nothing about anybody, goes in the clear.
 //   * 5 records that do not open (a wrong code) = blown() and the app closes the page;
 //   * a new login ends the older one; the Host header must be the address the radio shows; calls
 //     need a header a plain form of another web site cannot send.
@@ -44,7 +45,7 @@ bool start(const Handler& h, const char* host);   // host: "192.168.1.5", as the
 void stop();
 bool running();
 void tick();
-const char* code();           // "ABCDEFGHJKLM"
+const char* code();           // "12345678"
 bool loggedIn();
 bool blown();                 // 5 wrong codes: close the page
 uint32_t lastUseMs();         // millis() of the last good call (or start)

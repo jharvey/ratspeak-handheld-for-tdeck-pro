@@ -77,6 +77,28 @@ def mac(key, nonce, ct):
     return ((a + s) & ((1 << 128) - 1)).to_bytes(16, "little")
 
 
+def x25519(k, u):
+    k = bytearray(k)
+    k[0] &= 248
+    k[31] = k[31] & 127 | 64
+    P = 2 ** 255 - 19
+    kk, x1 = int.from_bytes(k, "little"), int.from_bytes(u, "little") & ((1 << 255) - 1)
+    x2, z2, x3, z3, sw = 1, 0, x1, 1, 0
+    for t in range(254, -1, -1):
+        kt = kk >> t & 1
+        sw ^= kt
+        if sw:
+            x2, x3, z2, z3 = x3, x2, z3, z2
+        sw = kt
+        A, B, C, D = (x2 + z2) % P, (x2 - z2) % P, (x3 + z3) % P, (x3 - z3) % P
+        AA, BB, DA, CB = A * A % P, B * B % P, D * A % P, C * B % P
+        E = (AA - BB) % P
+        x3, z3, x2, z2 = (DA + CB) ** 2 % P, x1 * (DA - CB) ** 2 % P, AA * BB % P, E * (AA + 121665 * E) % P
+    if sw:
+        x2, x3, z2, z3 = x3, x2, z3, z2
+    return (x2 * pow(z2, P - 2, P) % P).to_bytes(32, "little")
+
+
 def http_post(path, headers, body=b"", host=HOST):
     c = http.client.HTTPConnection("127.0.0.1", PORT, timeout=15)
     c.request("POST", "/api/" + path, body, dict(headers, Host=host))
@@ -90,10 +112,15 @@ class Tok:
     """A session, as the page has one. code: what was typed."""
 
     def __init__(self, code, host=HOST):
-        st, b = http_post("hello", {"X-Rs": "1"}, host=host)
+        mine = os.urandom(32)
+        st, b = http_post("hello", {"X-Rs": "1"}, x25519(mine, b"\x09" + bytes(31)).hex().encode(), host=host)
         assert st == 200, st
-        self.s = json.loads(b)["s"]
-        ks = crypt(code.encode().ljust(32, b"\0"), bytes.fromhex(self.s), bytes(64))
+        j = json.loads(b)
+        self.s = j["s"]
+        key = bytearray(x25519(mine, bytes.fromhex(j["p"])))
+        for i in range(8):
+            key[i] ^= ord(code[i])
+        ks = crypt(bytes(key), bytes.fromhex(self.s), bytes(64))
         self.up, self.down, self.n = ks[:32], ks[32:], 0
 
     def record(self, what, data=None, n=None):
@@ -360,7 +387,7 @@ def main():
     def opened(cmd="web on"):
         sim.mark()
         sim.send(cmd)
-        st["pin"] = sim.expect(r"\[WEB\] code ([A-Z2-9]{12})", 20).group(1)
+        st["pin"] = sim.expect(r"\[WEB\] code (\d{8})", 20).group(1)
 
     def login():
         st["tok"] = Tok(st["pin"])
@@ -380,7 +407,7 @@ def main():
             sim.expect(r"\[WIFI\] connected", 60)
             sim.mark()
             sim.keys("^", "^", "M", "S", "7", "V", "V", "V", "V", "V", "V", "V", "V", "V", "~")
-            st["pin"] = sim.expect(r"\[WEB\] code ([A-Z2-9]{12})", 20).group(1)
+            st["pin"] = sim.expect(r"\[WEB\] code (\d{8})", 20).group(1)
             b = raw(("GET / HTTP/1.1\r\nHost: %s\r\n\r\n" % HOST).encode())
             assert b.startswith(b"HTTP/1.1 200") and b"RatSpeak setup" in b and b.rstrip().endswith(b"</html>"), b[:200]
             assert b"Content-Security-Policy: default-src 'none'" in b and b"Access-Control" not in b
@@ -394,11 +421,17 @@ def main():
 
         def s3():
             assert mac(bytes(range(0x80, 0xA0)), bytes.fromhex("070000004041424344454647"), b"") is not None
+            assert x25519(bytes.fromhex("a546e36bf0527c9d3b16154b82465edd62144c0ac1fc5a18506a2244ba449ac4"),
+                          bytes.fromhex("e6db6867583030db3594c1a424b15f7c726624ec26b3353b10a903a6d0ab1c4c")).hex() == \
+                "c3da55379de9c6908e94ea4df28d084f32eccf03491c71f754b4075577a28552"
             assert http_post("hello", {})[0] == 403                          # what another site could send
+            assert http_post("hello", {"X-Rs": "1"}, b"zz" * 32)[0] == 400
+            assert http_post("hello", {"X-Rs": "1"}, b"00" * 32)[0] == 400       # a key that gives nothing
+            assert http_post("hello", {"X-Rs": "1"})[0] == 400
             assert http_post("x", {"X-S": "0" * 24, "X-N": "1"}, bytes(40))[0] == 401
             assert http_post("state", {"X-Rs": "1"})[0] == 404
-            assert http_post("hello", {"X-Rs": "1"}, host="evil.example")[0] == 421
-            bad = Tok("AAAABBBBCCCC")
+            assert http_post("hello", {"X-Rs": "1"}, b"09" + b"00" * 31, host="evil.example")[0] == 421
+            bad = Tok("%08d" % ((int(st["pin"]) + 7) % 10 ** 8))
             assert post("state", bad)[0] == 403
             login()
             t = st["tok"]
@@ -579,7 +612,7 @@ def main():
             opened()
             sim.mark()
             for i in range(5):
-                post("state", Tok("ABCDEFGHJKL" + "MNPQR"[i]))
+                post("state", Tok("%08d" % ((int(st["pin"]) + 1 + i) % 10 ** 8)))
             sim.expect(r"\[WEB\] closed \(5 wrong codes\)", 10)
             assert refused()
             opened()
@@ -641,7 +674,7 @@ def main():
             assert refused(), "opened with a wrong password"
             sim.mark()
             keys("~ tigerlily ~")
-            st["pin"] = sim.expect(r"\[WEB\] code ([A-Z2-9]{12})", 20).group(1)
+            st["pin"] = sim.expect(r"\[WEB\] code (\d{8})", 20).group(1)
             login()
             assert post("state", st["tok"])[0] == 200
             time.sleep(2)
@@ -649,7 +682,7 @@ def main():
             keys("^")
             sim.mark()
             sim.send("web on tigerlily")
-            sim.expect(r"\[WEB\] code [A-Z2-9]{12}", 20)
+            sim.expect(r"\[WEB\] code \d{8}", 20)
             sim.send("web off")
             keys("^ ^ ^ ^ M S 4 2 6 tigerlily ~")
             sim.ask("lock", r"password=0", 20)

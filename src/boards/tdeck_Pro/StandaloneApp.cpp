@@ -10231,7 +10231,7 @@ void renderWebSetup() {
         snprintf(line, sizeof(line), "http://%s", g_webIp);
         label(0, y, W, 18, line); y += 18;
         const char* k = websetup::code();
-        snprintf(line, sizeof(line), "Code %.4s-%.4s-%.4s", k, k + 4, k + 8);
+        snprintf(line, sizeof(line), "Code %.4s %.4s", k, k + 4);
         label(0, y, W, 18, line, true);
     }
     box(0, FOOT_Y, W, FOOT_H, 1);
@@ -15499,7 +15499,11 @@ void updateIdle() {
     const int unread = g_storeReady ? g_msgStore.totalUnreadCount() : 0;
     const bool minute = millis() / 60000UL != g_idleShownMin;
     const bool state = idleState() != g_idleShownState && millis() - g_idleStateAt > 20000UL;
-    if (pct == g_idleShownPct && unread == g_idleShownUnread && !minute && !state) return;
+    // The battery % is shown anew with the minute, or at once when it moved by 2 or more: a reading
+    // that sits between two values flipped every second or two, and each flip redrew the banner
+    // (TDP-179C 2026-12-01: ten panel updates a minute, its black text going grey).
+    const bool pctNow = pct != g_idleShownPct && (g_idleShownPct < 0 || pct < 0 || abs(pct - g_idleShownPct) >= 2);
+    if (!pctNow && unread == g_idleShownUnread && !minute && !state) return;
     if (state && !minute) Serial.printf("[IDLE] state %02x -> %02x\n", g_idleShownState, idleState());
     if (minute && g_cfg.idleScreen == IDLE_ROTATE) g_idleRotN++;
     const bool swapped = idleScreenNow() != g_idlePainted;   // the minute's turn, or the battery ran down

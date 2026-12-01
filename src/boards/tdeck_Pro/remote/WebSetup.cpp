@@ -2,6 +2,7 @@
 #include "WebSetup.h"
 #include "WebTcp.h"
 #include "voice/ChaChaPoly.h"
+#include "security/X25519.h"
 
 #include <Arduino.h>
 #include <ctype.h>
@@ -42,7 +43,7 @@ Conn g_conn[kConns];
 Handler g_h = {};
 bool g_on = false;
 char g_host[40] = "";
-char g_code[13] = "";
+char g_code[9] = "";
 bool g_login = false;
 // A browser's session: the salt it was given and the keys made from it and the code.
 struct Sess {
@@ -180,16 +181,35 @@ size_t answer(const char* req, size_t n, char* head, size_t headCap, const char*
         s->used = true;
         s->at = millis();
         esp_fill_random(s->salt, sizeof(s->salt));
-        uint8_t key[32] = {}, zero[64] = {}, ks[64 + 16];
-        memcpy(key, g_code, 12);
+        // Key exchange (X25519): the body is the browser's public key. What is shared, with the
+        // code mixed in, makes the keys: listening in gives nothing, whatever the code's length.
+        uint8_t theirs[32], mine[32], pub[32], key[32], zero[64] = {}, ks[64 + 16];
+        static const uint8_t kBase[32] = {9};
+        bool good = cl == 64;
+        for (int i = 0; good && i < 32; i++) {
+            const int a = hexVal(req[hl + 2 * i]), b = hexVal(req[hl + 2 * i + 1]);
+            good = a >= 0 && b >= 0;
+            theirs[i] = (uint8_t)((a << 4) | b);
+        }
+        uint8_t any = 0;
+        if (good) {
+            esp_fill_random(mine, sizeof(mine));
+            x25519(pub, mine, kBase);
+            x25519(key, mine, theirs);
+            memset(mine, 0, sizeof(mine));
+            for (uint8_t b : key) any |= b;
+        }
+        if (!good || !any) { *s = Sess{}; return plain("400 Bad Request", "key"); }
+        for (int i = 0; i < 8; i++) key[i] ^= (uint8_t)g_code[i];
         chachapoly::seal(key, s->salt, nullptr, 0, zero, sizeof(zero), ks);   // its key stream
         memcpy(s->c2s, ks, 32);
         memcpy(s->s2c, ks + 32, 32);
         memset(ks, 0, sizeof(ks));
         memset(key, 0, sizeof(key));
-        char hex[25];
+        char hex[25], ph[65];
         for (int i = 0; i < 12; i++) snprintf(hex + 2 * i, 3, "%02x", s->salt[i]);
-        const int m = snprintf(scratch, scratchCap, "{\"s\":\"%s\"}", hex);
+        for (int i = 0; i < 32; i++) snprintf(ph + 2 * i, 3, "%02x", pub[i]);
+        const int m = snprintf(scratch, scratchCap, "{\"s\":\"%s\",\"p\":\"%s\"}", hex, ph);
         return reply("200 OK", "application/json", scratch, (size_t)m);
     }
     if (strcmp(what, "x")) return plain("404 Not Found", "not here");
@@ -249,9 +269,8 @@ bool start(const Handler& h, const char* host) {
     g_h = h;
     const char* o = webtcp::hostOverride();
     snprintf(g_host, sizeof(g_host), "%s", o ? o : host);
-    static const char kAlpha[] = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";       // 32: no I, O, 0, 1
-    for (int i = 0; i < 12; i++) g_code[i] = kAlpha[esp_random() & 31];
-    g_code[12] = 0;
+    const uint64_t r = (uint64_t)esp_random() << 32 | esp_random();
+    snprintf(g_code, sizeof(g_code), "%08lu", (unsigned long)(r % 100000000ULL));
     for (auto& s : g_sess) s = Sess{};
     g_login = false;
     g_wrong = 0;

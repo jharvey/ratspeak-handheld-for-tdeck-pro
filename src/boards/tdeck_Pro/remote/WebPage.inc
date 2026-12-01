@@ -25,13 +25,13 @@ label.pick{display:flex;gap:10px;align-items:center;padding:7px 0}
 label.pick input{width:20px;height:20px}
 #msg{position:fixed;left:0;right:0;bottom:0;padding:12px 16px;background:var(--ink);color:var(--bg);text-align:center;display:none}
 #msg.bad{background:var(--bad);color:#fff}
-#pin{font-size:1.25rem;letter-spacing:.06em;text-align:center;max-width:260px;text-transform:uppercase}
+#pin{font-size:1.5rem;letter-spacing:.12em;text-align:center;max-width:230px}
 [hidden]{display:none!important}
 </style></head><body><main>
 <section id="login">
 <h1>RatSpeak setup</h1>
-<p>Type the code the radio shows. Everything sent is encrypted with it.</p>
-<form id="lf" class="row"><input id="pin" type="text" maxlength="20" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="ABCD-EFGH-JKLM" aria-label="Code"><button class="go">Open</button></form>
+<p>Type the 8-digit code the radio shows. Everything sent is encrypted.</p>
+<form id="lf" class="row"><input id="pin" type="text" inputmode="numeric" maxlength="12" autocomplete="off" placeholder="1234 5678" aria-label="Code"><button class="go">Open</button></form>
 </section>
 <section id="app" hidden>
 <h1 id="who"></h1><p class="mono" id="addr"></p>
@@ -87,12 +87,25 @@ function num(n){const o=new Uint8Array(12);new DataView(o.buffer).setUint32(4,n,
 async function send(path,headers,body){
   try{return await fetch("/api/"+path,{method:"POST",headers,body})}
   catch(e){throw new Error("The radio does not answer. Are you on the same WiFi, and is the page still open on it?")}}
+const P25=2n**255n-19n,le=b=>{let v=0n;for(let i=b.length-1;i>=0;i--)v=v<<8n|BigInt(b[i]);return v};
+function x25519(k,u){
+  const s=new Uint8Array(k);s[0]&=248;s[31]=s[31]&127|64;
+  const kk=le(s),x1=le(u)&((1n<<255n)-1n),m=(a,b)=>a*b%P25;
+  let x2=1n,z2=0n,x3=x1,z3=1n,sw=0n;
+  for(let t=254n;t>=0n;t--){const kt=kk>>t&1n;sw^=kt;if(sw){[x2,x3]=[x3,x2];[z2,z3]=[z3,z2]}sw=kt;
+    const A=(x2+z2)%P25,AA=m(A,A),B=(x2-z2+P25)%P25,BB=m(B,B),E=(AA-BB+P25)%P25,C=(x3+z3)%P25,D=(x3-z3+P25)%P25,DA=m(D,A),CB=m(C,B);
+    x3=m(DA+CB,DA+CB);z3=m(m(DA-CB+P25,DA-CB+P25),x1);x2=m(AA,BB);z2=m(E,AA+121665n*E)}
+  if(sw){[x2,x3]=[x3,x2];[z2,z3]=[z3,z2]}
+  let e=P25-2n,r=1n,b=z2;while(e>0n){if(e&1n)r=m(r,b);b=m(b,b);e>>=1n}
+  r=m(x2,r);const o=new Uint8Array(32);for(let i=0;i<32;i++){o[i]=Number(r&255n);r>>=8n}return o}
+const hex=b=>[...b].map(v=>v.toString(16).padStart(2,"0")).join(""),unhex=s=>Uint8Array.from(s.match(/../g),v=>parseInt(v,16));
 async function hello(code){
-  const r=await send("hello",{"X-Rs":"1"});if(!r.ok)throw new Error("The radio refused: "+r.status);
-  const s=(await r.json()).s,salt=new Uint8Array(12),key=new Uint8Array(32);
-  for(let i=0;i<12;i++)salt[i]=parseInt(s.substr(2*i,2),16);
-  key.set(u8(code));const ks=crypt(key,salt,new Uint8Array(64));
-  K={s,up:ks.slice(0,32),down:ks.slice(32),n:0}}
+  const mine=crypto.getRandomValues(new Uint8Array(32)),base=new Uint8Array(32);base[0]=9;
+  const r=await send("hello",{"X-Rs":"1"},hex(x25519(mine,base)));if(!r.ok)throw new Error("The radio refused: "+r.status);
+  const j=await r.json(),key=x25519(mine,unhex(j.p));
+  for(let i=0;i<8;i++)key[i]^=code.charCodeAt(i);
+  const ks=crypt(key,unhex(j.s),new Uint8Array(64));
+  K={s:j.s,up:ks.slice(0,32),down:ks.slice(32),n:0}}
 function api(what,data){const go=async()=>{
   if(!K)throw new Error("Logged out");
   const n=++K.n,k=K;
@@ -190,7 +203,7 @@ async function importFile(file){
 async function login(code){
   try{await hello(code);S=await api("state");draw()}
   catch(e){K=null;say(e.message,true)}}
-$("lf").onsubmit=e=>{e.preventDefault();const p=$("pin").value.toUpperCase().replace(/[^A-Z0-9]/g,"");if(p.length===12)login(p);else say("The code has 12 letters and digits",true)};
+$("lf").onsubmit=e=>{e.preventDefault();const p=$("pin").value.replace(/\D/g,"");if(p.length===8)login(p);else say("The code has 8 digits",true)};
 $("reload").onclick=()=>doIt("state");
 $("done").onclick=async()=>{try{await api("close")}catch(e){}out();say("Closed. The radio's page is off.")};
 $("mysave").onclick=()=>{const n=clean($("myname").value,23);if(!n)return say("Type a name first",true);doIt("name",{n},"Saved")};
@@ -203,7 +216,7 @@ $("gadd").onclick=async()=>{const n=clean($("gn").value,16);if(!n)return say("Ty
 $("exp").onclick=exportFile;
 $("imp").onchange=e=>{const f=e.target.files[0];e.target.value="";if(f)importFile(f)};
 document.querySelector("label.file").onkeydown=e=>{if(e.key==="Enter"||e.key===" "){e.preventDefault();$("imp").click()}};
-const hp=/^#([A-Z2-9]{12})$/.exec(location.hash);
+const hp=/^#(\d{8})$/.exec(location.hash);
 if(hp){history.replaceState(null,"","/");login(hp[1])}else $("pin").focus();
 </script></body></html>
 )rsweb"
