@@ -1,8 +1,16 @@
-build 2026-11-30T15:15_0b1f8fb
+build 2026-12-01T06:41_ae02633+
 env tdeck_pro_standalone
-source 0b1f8fbe8bd69253a4a92001ab41b184d2cdda6f
-built 2026-11-30 15:16 on debian-build (tools/vm_build.py)
-size 2993888
-sha256 d611704df797a993ef65093ab2eaf048ff8012bd5cb4ea2aa7234efeb4a2406a
+source ae026332191ffb5e988b2bed049293a5d5ad9bcb + uncommitted changes
+built 2026-12-01 06:42 on debian-build (tools/vm_build.py)
+size 2994672
+sha256 bf7cfe610b0afc09871db39559409fd3371c92fdcc3828a48eabea9fdb68ab34
 uncommitted changes in the build:
-  none
+   M README.md
+   M docs/HowTo.md
+   M docs/User_Manual.md
+   M docs/videos/Video_Descriptions.txt
+   M tools/howto/make_videos.ps1
+   M tools/sdcard/library/Help-3-Contacts.txt
+   M tools/sdcard/library/Help-4-Share-card.txt
+   M tools/sdcard/library/Help-5-Location.txt
+   M tools/sdcard/library/Help-6-Map.txt
