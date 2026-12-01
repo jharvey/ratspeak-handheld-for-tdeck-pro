@@ -20068,6 +20068,16 @@ void handleSerialLine(char* p) {
         sdputStart(p + 6);
     } else if (!strncmp(p, "sdb ", 4)) {
         sdbPut(p + 4);
+    } else if (!strcmp(p, "epdclean")) {
+        // An old image that stays as a ghost (TDP-179C: "send -> DeckPro" from a stress test):
+        // the whole panel black, then white, four times, then the screen again. ~12 s of flashing.
+        for (int i = 0; i < 4; i++) {
+            clearRoot(); box(0, 0, W, H, 0, true); lv_refr_now(nullptr); g_display.markDirty(); g_display.fullRefresh();
+            clearRoot(); lv_refr_now(nullptr); g_display.markDirty(); g_display.fullRefresh();
+        }
+        if (g_idleActive) { paintIdle(); g_display.fullRefresh(); }
+        else { g_fullRefreshReq = true; requestRedraw(); }
+        Serial.println("[EINK] panel cleaned");
     } else if (!strcmp(p, "eink") || !strncmp(p, "eink ", 5)) {
         // eink [0|1|2]: how partial updates are sent (Eink/DisplayEink.h setPartialMode);
         // "eink full" = one full refresh now.
