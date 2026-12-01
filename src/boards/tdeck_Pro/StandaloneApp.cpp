@@ -15499,11 +15499,10 @@ void updateIdle() {
     const int unread = g_storeReady ? g_msgStore.totalUnreadCount() : 0;
     const bool minute = millis() / 60000UL != g_idleShownMin;
     const bool state = idleState() != g_idleShownState && millis() - g_idleStateAt > 20000UL;
-    // The battery % is shown anew with the minute, or at once when it moved by 2 or more: a reading
-    // that sits between two values flipped every second or two, and each flip redrew the banner
-    // (TDP-179C 2026-12-01: ten panel updates a minute, its black text going grey).
-    const bool pctNow = pct != g_idleShownPct && (g_idleShownPct < 0 || pct < 0 || abs(pct - g_idleShownPct) >= 2);
-    if (!pctNow && unread == g_idleShownUnread && !minute && !state) return;
+    // The battery % is shown anew only with the minute. Every partial update of the panel takes a
+    // little black out of everything on it, and TDP-179C, whose gauge jumps between 30 and 41 %,
+    // redrew its banner ten times a minute: all its text went grey within a minute (2026-12-01).
+    if (unread == g_idleShownUnread && !minute && !state) return;
     if (state && !minute) Serial.printf("[IDLE] state %02x -> %02x\n", g_idleShownState, idleState());
     if (minute && g_cfg.idleScreen == IDLE_ROTATE) g_idleRotN++;
     const bool swapped = idleScreenNow() != g_idlePainted;   // the minute's turn, or the battery ran down
