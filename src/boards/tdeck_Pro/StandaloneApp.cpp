@@ -9765,7 +9765,8 @@ void webClose(const char* why) {
     webReleaseWifi();
     g_webOpen = false;
     g_webCloseReq = false;
-    Serial.printf("[WEB] closed (%s)\n", why);
+    Serial.printf("[WEB] closed (%s), lowest free internal RAM since boot %u\n", why,
+                  (unsigned)heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL));
     if (strcmp(why, "key")) toast("Setup page off: %s", why);
     g_fullRefreshReq = true;
     requestRedraw();
@@ -9812,6 +9813,7 @@ void webOpen(bool hotspot) {
     if (!g_haveSelf) { toast("Identity not loaded"); return; }
     if (!webStart(hotspot || !wifiConnected())) { toast("Setup page failed to start"); return; }
     g_webOpen = true;
+    if (g_idleActive) { g_idleActive = false; noteInput(); }     // opened from the console
     g_webCloseReq = false;
     g_webSince = millis();
     g_webNoWifiAt = 0;

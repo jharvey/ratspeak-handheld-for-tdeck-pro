@@ -443,6 +443,8 @@ S     Settings                      ← M then S
 │   │                               Run setup wizard (§1.3), Share all contacts (a card per
 │   │                               contact to one radio), Export / Import contacts
 │   │                               (<SD>/ratdeckpro/contacts.txt, "name<TAB>32 hex" per line)
+│   ├── S.7.10 Phone / PC setup     web page over WiFi / own hotspot: contacts, groups, name, file
+│   │                               (remote/WebSetup; PIN, QR codes; not in Minimal mode)
 │   └── S.7.5  Identities           slots; New identity (make + switch + restart); per slot:
 │                                   Switch (restart) / Erase (key deleted; the active one is
 │                                   replaced by a new identity first). Enter twice to confirm.

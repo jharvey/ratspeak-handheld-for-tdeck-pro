@@ -103,7 +103,8 @@ How to: [User manual 4.10](User_Manual.md#410-atak-feed).
 |---|---|---|
 | A phone's WiFi hotspot | the radio joins it like any WiFi (2.4 GHz) | Yes (one phone) |
 | Android phone | ATAK bridge app over Bluetooth | Sim |
-| iPhone | no app of its own here | No |
+| iPhone | no app of its own here; the setup page works in its browser | page: not tried |
+| Any phone or PC browser over WiFi | setup page: contacts, groups, name, copy to another radio | PC Yes (Chrome, one radio); phones not tried |
 | Windows, Mac, Linux PC over USB | flashing, console, SD card as a USB drive | Windows Yes; Mac and Linux Doc |
 | Home Assistant | push-to-talk, wake word, announcements, battery and position sensors | see [manual 4.14](User_Manual.md#414-home-assistant-voice) |
 | GPX files (other GPS devices, map programs) | tracks out, routes in | Sim |

@@ -57,6 +57,7 @@ More: [walkie-talkie](docs/videos/walkie_talkie.mp4) ·
 [energy modes](docs/videos/Energy_modes.mp4) ·
 [Library and games](docs/videos/Library_and_games.mp4) ·
 [password lock](docs/videos/Password_lock_and_unlock.mp4) ·
+[set it up from a phone or PC](docs/HowTo.md#set-up-contacts-and-groups-from-a-phone-or-pc) ·
 [ATAK over Bluetooth](docs/videos/ATAK_over_Bluetooth.mp4) ·
 [all videos](docs/videos)
 

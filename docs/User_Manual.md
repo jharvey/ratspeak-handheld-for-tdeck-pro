@@ -349,7 +349,8 @@ The other radio shows **[card] name** in the chat; **Enter** on the empty messag
 it. Other LXMF apps see "Contact card: name" and the address.
 
 All contacts to one radio at once: **M**, **S**, **7**, row 7 (Share all contacts). Export
-or import them through the SD card: rows 8 and 9.
+or import them through the SD card: rows 8 and 9. From a phone or PC, with a web page the radio
+serves over WiFi: row 10 ([how to](HowTo.md#set-up-contacts-and-groups-from-a-phone-or-pc)).
 
 ### 4.5 Groups
 
@@ -724,7 +725,7 @@ row 5); in Minimal only row 1 (Mode) is there.
 | 4.2 | Idle splash | 1 Off · 2 On, no password · 3 On + password · 4 Timeout (10-99999 s) · 5 Set / Change password · 6 Remove password · 7 Lock now · 8 Idle screen · 9 If-found details · 10 If found: my address shown / hidden |
 | 5 | **Power** | 1 Full power · 2 Balanced · 3 Eco · 4 Saver · 5 Ultra-low · 6 On demand · 7 Check-in (and its schedule) · 8 Custom · 9 Energy monitor · 10 Full power on USB · 11 Standby when idle · 12 Standby after · 13 Switch off (storage; daily contact) · 14 Now · 15 Battery draw · 16 Capacity the times use |
 | 6 | **Battery** | 1 Voltage · 2 Charge · 3 Avg current · 4 Status · 5 USB power · 6 Gauge flags · 7 Capacity · 8 Battery log · 9 Full-charge cal · 10 Reset calibration · 11 Time left (measured) · 12 Low-battery notice · 13 Learned capacity |
-| 7 | **Identity** | 1 Address 1-16 · 2 Display name · 3 Address 17-32 · 4 Announce ID · 5 Identities · 6 Run setup wizard · 7 Share all contacts · 8 Export contacts (SD) · 9 Import contacts (SD) |
+| 7 | **Identity** | 1 Address 1-16 · 2 Display name · 3 Address 17-32 · 4 Announce ID · 5 Identities · 6 Run setup wizard · 7 Share all contacts · 8 Export contacts (SD) · 9 Import contacts (SD) · 10 Phone / PC setup page |
 | 8 | **LoRa** (Advanced) | 1 Radio · 2 Frequency · 3 Link preset (Long Fast, Long Slow, Medium, Fast Short) · 4 Last RSSI · 5 Last SNR · 6 Range test · 7 Relay for others |
 | 9 | **Alerts** | 1 Beep on message · 2 Vibrate on message · 3 Volume · 4 Test alert · 5 Arrival alerts · 6 Quiet hours · 7 SOS sends to · 8 SOS button (hold 3 s) |
 | 10 | **Diagnostics** (Advanced) | 1 Paths / links · 2 LXMF queue · 3 Peers heard · 4 Protocol · 5 Pauses over 0.2 s · 6 Uptime · 7 Stress test · 8 Check this unit (hardware self-test) · 9 Ready for a trip? · 10 GPS signals · 11 Field log |

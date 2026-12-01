@@ -26,7 +26,8 @@ Follow these in order; each has a video. The same steps are on the radio itself:
 4. Your first contact: [Add a contact](#add-a-contact), [add_contact.mp4](videos/add_contact.mp4).
 5. More contacts: repeat step 4, or [swap contact cards](#swap-contacts-send-a-contact-card)
    ([contact_exchange.mp4](videos/contact_exchange.mp4)), or move a whole list at once
-   (Settings, 7 Identity, row 7 Share all contacts; rows 8 and 9 export / import by SD card).
+   (Settings, 7 Identity, row 7 Share all contacts; rows 8 and 9 export / import by SD card), or
+   [type them on a phone or PC](#set-up-contacts-and-groups-from-a-phone-or-pc).
 6. A first message and the reply: [Send a message](#send-a-message), [Read a message](#read-a-message).
 
 ## First start: the setup wizard
@@ -217,6 +218,46 @@ My Kid the same way (**M**, **C**, My Kid, **Enter**, **3**, My Dad, **Enter**) 
 radio is on.
 
 To give the whole family at once, use a group: [below](#groups-one-message-to-several-contacts).
+
+## Set up contacts and groups from a phone or PC
+
+![The radio's screen with the QR code, and the page on a phone](images/setup_page.png)
+
+The radio shows a small web page over WiFi. Any browser works: iPhone, Android, Windows, Mac,
+Linux. No app, no internet, no account.
+
+**At home (radio and phone on the same WiFi):**
+
+1. On the radio: **M**, **S**, **7** (Identity), **V** down to row 10 (Phone / PC setup page),
+   **Enter**.
+2. Phone: point the camera at the code and open the link. PC: type the address the radio
+   shows, then its PIN.
+
+**Away from home (no WiFi):** the same keys. The radio makes its own WiFi.
+
+1. Phone: scan the first code and join the network. PC: join the WiFi name shown, with its
+   password.
+2. The radio shows the second code by itself (or **Space**). Scan it, or type the address and
+   the PIN. If the phone says "no internet", stay connected anyway. If the page does not open,
+   switch mobile data off for a moment.
+
+**H** on the radio changes from the home WiFi to its own WiFi. Use that where others share the WiFi
+(hotel, campsite): the page is not encrypted there, and someone on that WiFi could read along.
+
+On the page:
+
+- **Contacts:** add (name and 32-digit address), rename, delete. Radios heard but not saved are
+  listed too: **Save as contact**.
+- **Groups:** make (for example MyFam), pick members, rename, delete.
+- **This radio's name.**
+- **Copy to another radio:** **Save a file** keeps it all on the phone or PC. On the other radio's
+  page, **Load a file** adds what is missing. Names already there stay; a second MyFam is loaded as
+  YourFam. Messages and the identity are not in the file.
+
+Changes are saved at once. **Finish** on the page or **^** on the radio switches it off. So do the
+side button, the lock, a walkie-talkie call, five wrong PINs, and 10 minutes without use. Each
+opening has a new PIN, and only one browser at a time is logged in. Not in Minimal mode, and not
+while the ATAK link uses Bluetooth.
 
 ## Use with phones and other RatSpeak devices
 
