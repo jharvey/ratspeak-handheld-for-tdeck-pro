@@ -7,9 +7,9 @@
 // lets checkPassword() test a password without decrypting anything.
 //
 // Today the password is a built-in default that is always applied automatically
-// at boot (no prompt). Because the salt and chip MAC are mixed in, a flash dump
-// cannot be decrypted from the public source alone; but someone holding the
-// device itself can still run the firmware, so real protection starts once the
+// at boot (no prompt). The salt and chip MAC are mixed in, but whoever can dump
+// the flash can read both, so the default only keeps secrets out of plain
+// sight; real protection starts once the
 // user sets their own password (idle-lock password, planned).
 //
 // Planned user-password flow:

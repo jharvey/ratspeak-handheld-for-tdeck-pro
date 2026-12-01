@@ -17,3 +17,14 @@ __pycache__
 *.pyc
 .DS_Store
 src/boards/tdeck_Pro/BuildId.gen.cpp
+# kept on this PC only: flash dumps (keys in them), logs, working files
+/backups/
+/Video/
+/.trunk/
+/lilygo-tdeck-pro/
+/putty*.log
+/build_log.txt
+/aqtinstall.log
+*.stackdump
+/*.patch
+/sim/build-checked/

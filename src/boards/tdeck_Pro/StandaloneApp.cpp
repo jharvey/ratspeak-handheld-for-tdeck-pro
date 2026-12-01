@@ -336,7 +336,7 @@ void wizStart();
 void wizListen(bool on);
 void wizFinish(bool announce);
 void wizKey(const KeyEvent& ev);
-void wizCardIn(const char* text);
+void wizCardIn(const uint8_t from[16], const char* text);
 void renderWizard();
 void shareAllStart();
 int contactsExport();
@@ -2794,9 +2794,9 @@ bool grpCardParse(const char* s, size_t len, uint8_t id[4], char gname[17], int&
     size_t i = hashAt + 9;
     if (s[i++] != ' ') return false;
     part = parts = 0;
-    while (i < eol && s[i] >= '0' && s[i] <= '9') part = part * 10 + (s[i++] - '0');
+    while (i < eol && s[i] >= '0' && s[i] <= '9' && part < 1000) part = part * 10 + (s[i++] - '0');
     if (i >= eol || s[i++] != '/') return false;
-    while (i < eol && s[i] >= '0' && s[i] <= '9') parts = parts * 10 + (s[i++] - '0');
+    while (i < eol && s[i] >= '0' && s[i] <= '9' && parts < 1000) parts = parts * 10 + (s[i++] - '0');
     if (part < 1 || parts < 2 || part > parts || parts > kGrpMembers + 1 || !gn) return false;
     i = eol;
     while (i < len && (s[i] == '\n' || s[i] == '\r')) i++;
@@ -3715,6 +3715,16 @@ bool grpJoinFromThread(const uint8_t peer[16]) {
     }
     int gi = grpFind(g.id);
     const bool update = gi >= 0;
+    int plus = 0, minus = 0;
+    if (update) {                                                        // somebody outside it cannot change it
+        if (grpMember(g_grp[gi], peer) < 0) {
+            toast("They are not in your %.10s", g_grp[gi].name);
+            Serial.printf("[GRP] update of \"%s\" refused: the sender is not a member\n", g_grp[gi].name);
+            return false;
+        }
+        for (int i = 0; i < g.n; i++) plus += grpMember(g_grp[gi], g.m[i]) < 0;
+        for (int i = 0; i < g_grp[gi].n; i++) minus += grpMember(g, g_grp[gi].m[i]) < 0;
+    }
     if (!update) {
         if (g_grpCount >= kGrpMax) { toast("Group list full (%d)", kGrpMax); return false; }
         gi = g_grpCount++;
@@ -3735,7 +3745,8 @@ bool grpJoinFromThread(const uint8_t peer[16]) {
     g_threadGrp.valid = false;
     Serial.printf("[GRP] %s \"%s\" #%02x%02x%02x%02x: %d members, %d new contacts\n", update ? "updated" : "joined",
                   g.name, g.id[0], g.id[1], g.id[2], g.id[3], (int)g.n, saved);
-    toast(update ? "Group updated: %.12s" : "Joined group %.14s", g.name);
+    if (update) toast("%.12s: +%d -%d members", g.name, plus, minus);
+    else toast("Joined group %.14s", g.name);
     return true;
 }
 
@@ -8750,7 +8761,7 @@ bool locParse(const char* s, size_t len, double& lat, double& lon, bool* autoUpd
     else if (!strncmp(t, kLocLastPrefix, strlen(kLocLastPrefix))) p = t + strlen(kLocLastPrefix);
     else if (!strncmp(t, kLocAutoPrefix, strlen(kLocAutoPrefix))) { p = t + strlen(kLocAutoPrefix); au = true; }
     if (!p || sscanf(p, "%lf, %lf", &lat, &lon) != 2) return false;
-    if (lat < -90 || lat > 90 || lon < -180 || lon > 180) return false;
+    if (!(lat >= -90 && lat <= 90 && lon >= -180 && lon <= 180)) return false;
     if (autoUpdate) *autoUpdate = au;
     return true;
 }
@@ -8819,12 +8830,13 @@ SendResult statusSend(const uint8_t dest[16], const char* body) {
 void onTelemetry(const uint8_t src[16], const handheld::lxmf::Telemetry& t) {
     if (isSelf(src)) return;
     const time_t now = time(nullptr);
-    const uint32_t at = t.positionTime ? t.positionTime : t.time ? t.time : (now > 1600000000 ? (uint32_t)now : 0);
+    // never later than our own clock, or it could not be replaced by a real one any more
+    const uint32_t at = msgEpoch(t.positionTime ? t.positionTime : t.time ? t.time : (double)now);
     char nm[24];
     peerName(src, nm, sizeof(nm));
     Serial.printf("[LOC] telemetry from %s:%s%s\n", nm, t.hasPosition ? " position" : "", t.hasBattery ? " battery" : "");
     if (t.hasPosition) cposNote(src, t.latitude, t.longitude, at);
-    if (t.hasBattery) batNote(src, t.percent, t.time ? t.time : at);
+    if (t.hasBattery) batNote(src, t.percent, t.time ? msgEpoch(t.time) : at);
 }
 
 void shareMyStatus(const uint8_t dest[16], uint8_t what) {
@@ -9128,14 +9140,21 @@ uint8_t cposFreeNum() {
     return 99;
 }
 
-// Slot for a contact (new one: lowest free number; full: replaces the oldest position).
+// Slot for a contact (new one: lowest free number). Full: the oldest position of a radio that is
+// not a contact makes room, else (for a contact) the oldest one. -1: a radio that is not a
+// contact, and contacts hold every slot.
 int cposSlot(const uint8_t dest[16]) {
     int i = cposFind(dest);
     if (i >= 0) return i;
     if (g_cposCount < kCPosMax) i = g_cposCount++;
     else {
-        i = 0;
-        for (int k = 1; k < kCPosMax; k++) if (g_cpos[k].at < g_cpos[i].at) i = k;
+        for (int k = 0; k < kCPosMax; k++)
+            if (!cardIsSaved(g_cpos[k].dest) && (i < 0 || g_cpos[k].at < g_cpos[i].at)) i = k;
+        if (i < 0) {
+            if (!cardIsSaved(dest)) return -1;
+            i = 0;
+            for (int k = 1; k < kCPosMax; k++) if (g_cpos[k].at < g_cpos[i].at) i = k;
+        }
     }
     memset(&g_cpos[i], 0, sizeof(CPos));
     memcpy(g_cpos[i].dest, dest, 16);
@@ -9252,11 +9271,12 @@ void cposNote(const uint8_t dest[16], double lat, double lon, uint32_t at) {
     const int found = cposFind(dest);
     if (found >= 0 && g_cpos[found].hasPos && g_cpos[found].at > at) return;   // have a newer one
     const int i = cposSlot(dest);
+    if (i < 0) return;
     g_cpos[i].lat = (float)lat;
     g_cpos[i].lon = (float)lon;
     g_cpos[i].at = at;
     g_cpos[i].hasPos = 1;
-    cposSave();
+    if (cardIsSaved(dest)) cposSave();           // a stranger's position is not worth a flash write
     char nm[24];
     peerName(dest, nm, sizeof(nm));
     Serial.printf("[LOC] %s at %.5f,%.5f (#%u)\n", nm, lat, lon, (unsigned)g_cpos[i].num);
@@ -9272,9 +9292,10 @@ void batNote(const uint8_t dest[16], int pct, uint32_t at) {
     const int found = cposFind(dest);
     if (found >= 0 && g_cpos[found].bat && g_cpos[found].batAt >= at) return;   // have this one or a newer
     const int i = cposSlot(dest);
+    if (i < 0) return;
     g_cpos[i].bat = (uint8_t)(pct + 1);
     g_cpos[i].batAt = at;
-    cposSave();
+    if (cardIsSaved(dest)) cposSave();
     char nm[24];
     peerName(dest, nm, sizeof(nm));
     Serial.printf("[LOC] %s battery %d%%\n", nm, pct);
@@ -9294,6 +9315,7 @@ bool batText(const uint8_t dest[16], char* out, size_t n) {
 
 void cposAssign(const uint8_t dest[16], int n) {
     const int i = cposSlot(dest);
+    if (i < 0) return;
     const int other = cposByNum(n);
     if (other >= 0 && other != i) {
         g_cpos[other].num = g_cpos[i].num;
@@ -9419,8 +9441,12 @@ void wtCall(const uint8_t peer[16]) {
 // An incoming "[wt] call ..." message (inboundTick).
 void wtInvite(const uint8_t peer[16], const char* text) {
     uint32_t ip; uint16_t port; uint8_t key[32];
-    if (!walkie::parseInvite(text, ip, port, key, g_wtSsid, sizeof(g_wtSsid), g_wtPass, sizeof(g_wtPass))) return;
-    if (walkie::state() != walkie::State::Idle) return;     // busy: ignore
+    char ssid[sizeof(g_wtSsid)] = "", pass[sizeof(g_wtPass)] = "";
+    if (!walkie::parseInvite(text, ip, port, key, ssid, sizeof(ssid), pass, sizeof(pass))) return;
+    if (!cardIsSaved(peer)) { Serial.println("[WT] call from a radio that is not a contact: ignored"); return; }
+    if (walkie::state() != walkie::State::Idle || g_wtIncoming || g_wtJoining) return;     // busy: ignore
+    strlcpy(g_wtSsid, ssid, sizeof(g_wtSsid));
+    strlcpy(g_wtPass, pass, sizeof(g_wtPass));
     memcpy(g_wtPeer, peer, 16);
     g_wtIp = ip; g_wtPort = port; memcpy(g_wtKey, key, 32);
     g_wtInviteAt = millis();
@@ -9518,7 +9544,13 @@ void inboundTick() {
     } else {
         char from[33];
         hashToHex(key.peer, from);
-        Serial.printf("[MSG] in from %s: \"%.80s\"\n", from, text);   // stress tests match on this
+        // Stress tests match on this line. Control characters could forge other console lines
+        // (and clear a terminal); while the radio is locked the text stays off the console.
+        char shown[81];
+        size_t sn = 0;
+        for (; text[sn] && sn < 80; sn++) shown[sn] = (unsigned char)text[sn] < 32 || text[sn] == 127 ? ' ' : text[sn];
+        shown[sn] = 0;
+        Serial.printf("[MSG] in from %s: \"%s\"\n", from, g_locked ? "(locked)" : shown);
         soakIncoming(key.peer, text);
         double la, lo;
         int bp = 0;
@@ -9533,7 +9565,7 @@ void inboundTick() {
             else markReadStart(from);
             Serial.println("[LOC] status update: no alert, marked read");
         }
-        wizCardIn(text);
+        wizCardIn(key.peer, text);
         if (!strncmp(text, walkie::kInvitePrefix, strlen(walkie::kInvitePrefix))) wtInvite(key.peer, text);
     }
     for (int k = 1; k < g_inQn; k++) g_inQ[k - 1] = g_inQ[k];
@@ -10361,6 +10393,10 @@ void markLoad() {
         g_mark[i].note[sizeof(g_mark[i].note) - 1] = 0;
         if (g_mark[i].type >= kMarkTypes) g_mark[i].type = kMarkTypes - 1;
     }
+    for (int i = 0; i < g_markCount;) {                  // an impossible position (older firmware took "nan")
+        if (g_mark[i].lat >= -90 && g_mark[i].lat <= 90 && g_mark[i].lon >= -180 && g_mark[i].lon <= 180) i++;
+        else g_mark[i] = g_mark[--g_markCount];
+    }
 }
 
 bool markParse(const char* s, size_t len, int& type, double& lat, double& lon, char* note, size_t noteCap) {
@@ -10376,7 +10412,7 @@ bool markParse(const char* s, size_t len, int& type, double& lat, double& lon, c
     for (int i = 0; i < kMarkTypes; i++)
         if ((size_t)(at - p) == strlen(kMarkType[i]) && !strncasecmp(p, kMarkType[i], (size_t)(at - p))) type = i;
     if (sscanf(at + 4, "%lf, %lf", &lat, &lon) != 2) return false;
-    if (lat < -90 || lat > 90 || lon < -180 || lon > 180) return false;
+    if (!(lat >= -90 && lat <= 90 && lon >= -180 && lon <= 180)) return false;
     if (note && noteCap) {
         note[0] = 0;
         const char* o = strchr(at, '(');
@@ -10432,19 +10468,22 @@ int markAdd(int type, double lat, double lon, const char* note, const uint8_t* f
         if (metersBetween(m.lat, m.lon, lat, lon) < 15.0f) i = k;
     }
     const bool atak = from && markFromAtak(from);
-    if (i < 0 && atak) {                     // ATAK's share full: its oldest one makes room
-        int n = 0, old = -1;
-        for (int k = 0; k < g_markCount; k++)
-            if (!g_mark[k].mine && markFromAtak(g_mark[k].from)) { n++; if (old < 0 || g_mark[k].at < g_mark[old].at) old = k; }
-        if (n >= kMarkAtakMax) i = old;
-    }
+    const bool loose = atak || (from && !cardIsSaved(from));     // ATAK, or a radio that is not a contact
+    auto isLoose = [](const Mark& m) { return !m.mine && (markFromAtak(m.from) || !cardIsSaved(m.from)); };
     if (i < 0) {
-        if (g_markCount < kMarkMax) i = g_markCount++;
-        else {                               // full: the oldest received one makes room, else the oldest
-            for (int k = 0; k < kMarkMax; k++)
-                if (!g_mark[k].mine && (i < 0 || g_mark[k].at < g_mark[i].at)) i = k;
-            if (i < 0) { i = 0; for (int k = 1; k < kMarkMax; k++) if (g_mark[k].at < g_mark[i].at) i = k; }
+        int n = 0, oldLoose = -1, oldRecv = -1, oldAny = -1;
+        for (int k = 0; k < g_markCount; k++) {
+            if (isLoose(g_mark[k])) { n++; if (oldLoose < 0 || g_mark[k].at < g_mark[oldLoose].at) oldLoose = k; }
+            if (!g_mark[k].mine && (oldRecv < 0 || g_mark[k].at < g_mark[oldRecv].at)) oldRecv = k;
+            if (oldAny < 0 || g_mark[k].at < g_mark[oldAny].at) oldAny = k;
         }
+        if (loose && n >= kMarkAtakMax) i = oldLoose;            // their share is full: its oldest makes room
+        else if (g_markCount < kMarkMax) i = g_markCount++;
+        else if (oldLoose >= 0) i = oldLoose;                    // full: theirs go first,
+        else if (loose) return -1;                               // (they push nobody out)
+        else if (oldRecv >= 0) i = oldRecv;                      // then the oldest a contact sent,
+        else if (from) return -1;                                // (a contact's never pushes out my own)
+        else i = oldAny;                                         // then my own oldest
     }
     Mark& m = g_mark[i];
     memset(&m, 0, sizeof(m));
@@ -10452,7 +10491,7 @@ int markAdd(int type, double lat, double lon, const char* note, const uint8_t* f
     m.mine = from ? 0 : 1;
     if (from) memcpy(m.from, from, 16);
     strlcpy(m.note, note ? note : "", sizeof(m.note));
-    if (atak) { if (!g_markDirtyAt) g_markDirtyAt = millis() ? millis() : 1; }   // cotTick saves it
+    if (loose) { if (!g_markDirtyAt) g_markDirtyAt = millis() ? millis() : 1; }   // cotTick saves it
     else markSave();
     char who[24] = "this radio", where[40];
     if (from && markFromAtak(from)) strlcpy(who, "ATAK", sizeof(who));
@@ -11212,16 +11251,22 @@ void cotReceive(const char* xml) {
     const char* pt = strstr(xml, "<point ");
     if (!pt || !cotAttr(pt, "lat", la, sizeof(la)) || !cotAttr(pt, "lon", lo, sizeof(lo))) return;
     const double lat = atof(la), lon = atof(lo);
-    if (lat < -90 || lat > 90 || lon < -180 || lon > 180 || (lat == 0 && lon == 0)) return;
+    if (!(lat >= -90 && lat <= 90 && lon >= -180 && lon <= 180) || (lat == 0 && lon == 0)) return;
     const char* c = strstr(xml, "<contact ");
     if (c) cotAttr(c, "callsign", cs, sizeof(cs));
     cotUnescape(cs);
     if (!cs[0]) strlcpy(cs, uid, sizeof(cs));
+    for (char* q = cs; *q; q++) if ((unsigned char)*q < 32 || (unsigned char)*q > 126) *q = '?';
     cotAttr(xml, "time", ts, sizeof(ts));
     cotAttr(xml, "stale", st, sizeof(st));
     const time_t now = time(nullptr);
     uint32_t at = cotTime(ts);
     if (!at) at = now > 1600000000 ? (uint32_t)now : 0;
+    uint32_t staleAt = cotTime(st);
+    if (now > 1600000000) {                      // a time in the future would never be pruned
+        if (at > (uint32_t)now) at = (uint32_t)now;
+        if (staleAt > (uint32_t)now + 86400u) staleAt = (uint32_t)now + 86400u;
+    }
     g_takRx++;
     const bool hostile = !strncmp(ty, "a-h", 3);
     if (ty[0] == 'a' && ty[1] == '-' && !hostile) {           // a unit: its position
@@ -11235,7 +11280,7 @@ void cotReceive(const char* xml) {
         TakUnit& u = g_tak[i];
         strlcpy(u.uid, uid, sizeof(u.uid));
         strlcpy(u.cs, cs, sizeof(u.cs));
-        u.lat = (float)lat; u.lon = (float)lon; u.at = at; u.stale = cotTime(st);
+        u.lat = (float)lat; u.lon = (float)lon; u.at = at; u.stale = staleAt;
         if (mapview::isOpen()) mapContactsFeed();
         return;
     }
@@ -13397,12 +13442,17 @@ void wizListen(bool on) {
 }
 
 // A contact card that arrived while the wizard listens: saved at once.
-void wizCardIn(const char* text) {
+// One sender per listening session (the radio that sent the first card), and a contact this radio
+// has already keeps its name: anybody in range can send cards.
+uint8_t g_wizFrom[16];
+void wizCardIn(const uint8_t from[16], const char* text) {
     if (!g_wizOpen || !g_wizListen) return;
     uint8_t h[16];
     char nm[24];
     if (!cardParse(text, strlen(text), h, nm, sizeof(nm)) || isSelf(h)) return;
-    saveContactName(h, nm);
+    if (!g_wizGot) memcpy(g_wizFrom, from, 16);
+    else if (memcmp(g_wizFrom, from, 16)) { Serial.println("[WIZ] card from another radio: ignored"); return; }
+    if (!cardIsSaved(h)) saveContactName(h, nm);
     g_wizGot++;
     Serial.printf("[WIZ] contact saved \"%s\" (%d)\n", nm, g_wizGot);
     requestRedraw();
@@ -13730,7 +13780,7 @@ int gpxImport() {
             const char* lo = strstr(p, "lon=");
             if (!la || !lo || la > tagEnd || lo > tagEnd) continue;
             const double lat = atof(la + 5), lon = atof(lo + 5);
-            if (lat < -90 || lat > 90 || lon < -180 || lon > 180 || (lat == 0 && lon == 0)) continue;
+            if (!(lat >= -90 && lat <= 90 && lon >= -180 && lon <= 180) || (lat == 0 && lon == 0)) continue;
             seen++;
             char name[16];
             snprintf(name, sizeof(name), "R%d", seen);
@@ -15928,6 +15978,7 @@ uint32_t g_sosArmAt = 0, g_sosLastUpd = 0, g_sosLastFull = 0, g_sosResumeAt = 0;
 uint8_t  g_sosArmSec = 0;
 uint32_t g_sosRxUntil = 0, g_sosRxBeepAt = 0;
 char     g_sosRxFrom[24] = "";
+uint8_t  g_sosRxHash[16] = {};          // who: names can be copied, addresses cannot
 uint16_t g_sosSent = 0;
 
 void sosSave() {
@@ -16166,7 +16217,7 @@ void sosIncoming(const uint8_t from[16], const char* text) {
     char nm[24];
     peerName(from, nm, sizeof(nm));
     if (end) {
-        if (g_sosRxUntil && !strcmp(nm, g_sosRxFrom)) g_sosRxUntil = 0;
+        if (g_sosRxUntil && !memcmp(from, g_sosRxHash, 16)) g_sosRxUntil = 0;
         Serial.printf("[SOS] %s: cancelled\n", nm);
         toast("%.14s: SOS cancelled", nm);
         requestRedraw();
@@ -16177,8 +16228,16 @@ void sosIncoming(const uint8_t from[16], const char* text) {
     double la = 0, lo = 0;
     if (p && sscanf(p, "%lf, %lf", &la, &lo) == 2 && la >= -90 && la <= 90 && lo >= -180 && lo <= 180 && (la || lo))
         cposNote(from, la, lo, (uint32_t)time(nullptr));
-    Serial.printf("[SOS] %s from %s\n", full ? "ALARM" : "update", nm);
-    if (full) {
+    Serial.printf("[SOS] %s from %s%s\n", full ? "ALARM" : "update", nm, cardIsSaved(from) ? "" : " (not a contact)");
+    // Anybody can announce under any name and send the words: the loud alarm is for saved
+    // contacts (and members of a group, who are contacts). A stranger's shows, beeps like any
+    // message and says it is one.
+    if (!cardIsSaved(from)) {
+        if (g_idleActive) { g_idleActive = false; g_fullRefreshReq = true; }
+        toast("SOS, NOT a contact: %.8s", nm);
+        g_toastUntil = millis() + 15000;
+    } else if (full) {
+        memcpy(g_sosRxHash, from, 16);
         strlcpy(g_sosRxFrom, nm, sizeof(g_sosRxFrom));
         g_sosRxUntil = millis() + 60000;
         g_sosRxBeepAt = 0;
@@ -18164,13 +18223,14 @@ void sdbPut(const char* args) {
     Serial.printf("[SDB] ok %lu\n", off + (unsigned long)n);
 }
 
+bool g_fromNet = false;                      // this line came over the remote console (kept in its logs)
 void handleSerialLine(char* p) {
     while (*p == ' ') p++;
     if (!*p) return;
     if (p[0] == '@') { handleRemoteLine(p + 1); return; }   // keys still meet the lock prompt
     if (g_locked) {                       // locked: status only, nothing that reads or changes data
         static const char* kOk[] = {"pw", "clk", "id", "lock", "ev", "rl", "sdinfo", "energy", "btn", "standby",
-                                    "btn hold", "sos", "sos now", "sos off"};
+                                    "btn hold", "sos", "sos now"};   // an SOS can be sent, not cancelled
         bool ok = false;
         for (const char* k : kOk) ok |= !strcmp(p, k);
         if (!ok) { Serial.println("[CMD] locked: unlock on the device first"); return; }
@@ -18455,6 +18515,7 @@ void handleSerialLine(char* p) {
 #endif
         return;
     }
+    if (g_fromNet && !strncmp(p, "hakey", 5)) { Serial.println("[HAV] the key is shown on the USB console only"); return; }
     if (!strcmp(p, "hakey")) { Serial.printf("[HAV] key %s\n", g_cfg.haKey[0] ? g_cfg.haKey : "(none)"); return; }
     if (!strncmp(p, "hakey ", 6)) {                    // hakey new | none | <44-char base64>
         uint8_t k[32];
@@ -19756,7 +19817,9 @@ void pollNetConsole() {
             if (!len) continue;
             line[len] = 0;
             len = 0;
+            g_fromNet = true;
             handleSerialLine(line);
+            g_fromNet = false;
         } else if (c >= 32 && c < 127 && len + 1 < sizeof(line)) {
             line[len++] = c;
         }

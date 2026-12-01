@@ -106,7 +106,9 @@ full SOS every 10 minutes, also after a restart, until you hold the button 3 sec
 that sends "SOS cancelled".
 
 A radio that gets an SOS wakes up and sounds an alarm every 3 seconds for a minute, loud,
-even in quiet hours or with the beep off. Any key silences it; the sender shows on the map.
+even in quiet hours or with the beep off. Any key silences it; the sender shows on the map. Only an SOS
+from a **saved contact** sounds the alarm: save each other both ways. From anyone else it shows
+"SOS, NOT a contact" and beeps like a message.
 
 A short press of the top button still locks the radio (it now acts when you let go). To
 turn the SOS hold off: Alerts row 8 "SOS button (hold 3 s)"; a long hold is then just a press.
@@ -377,7 +379,7 @@ Until a member has the group, your group messages arrive in their chat with you,
    are listed after the members: they get the group without being in it.
 3. On their radio the chat with you shows **[group] MyFam 1/4 ...** lines. When all parts
    have arrived, **Enter** on the empty message line joins the group. Members they did not
-   know are saved as contacts. If they already have a group with that name, the radio asks
+   know are saved as contacts (those they have keep their names). If they already have a group with that name, the radio asks
    for another one.
 
 **Change a group**

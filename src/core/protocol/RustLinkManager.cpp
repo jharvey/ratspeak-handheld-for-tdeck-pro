@@ -79,14 +79,19 @@ RustLinkManager::Link* RustLinkManager::allocLink() {
     // Pool full: reclaim the oldest responder half-open. Every initiator retry
     // arrives under a fresh link_id, so lost handshakes would otherwise pin all
     // slots for the full RespPending timeout (~366s) and deny link-path LXMF.
-    // Active/InitRequested/Stale slots carry real sessions — never evicted.
+    // Active/InitRequested slots carry real sessions — never evicted.
     Link* oldest = nullptr;
     for (auto& l : _links) {
         if (l.state != State::RespPending || _generations[&l - _links] == UINT32_MAX) continue;
         if (!oldest || (long)(oldest->requestMs - l.requestMs) > 0) oldest = &l;
     }
+    if (!oldest)                                      // none: a responder link already gone quiet (stale)
+        for (auto& l : _links) {
+            if (l.state != State::Stale || l.initiator || _generations[&l - _links] == UINT32_MAX) continue;
+            if (!oldest || (long)(oldest->staleSinceMs - l.staleSinceMs) > 0) oldest = &l;
+        }
     if (oldest) {
-        Serial.println("[RUST-LINK] slot pressure: evicting oldest half-open responder");
+        Serial.println("[RUST-LINK] slot pressure: evicting the oldest half-open or stale responder");
         closeLink(*oldest);
         ++_generations[oldest - _links];
         return oldest;
@@ -404,7 +409,8 @@ void RustLinkManager::onLinkData(Link& l, const rs_handheld_local_frame_t& f) {
                                          &ptLen) == RS_HANDHELD_OK) {
             double received = 0;
             double measured = (millis() - l.requestMs) / 1000.0;
-            if (unpackF64(pt, ptLen, &received) && received > measured) measured = received;
+            // (the peer's claim is bounded: an absurd one would hold this slot for weeks)
+            if (unpackF64(pt, ptLen, &received) && received > measured && received <= 60.0) measured = received;
             l.rttSecs = measured;
             l.state = State::Active;
             updateKeepalive(l, l.rttSecs);

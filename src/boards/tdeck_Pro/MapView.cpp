@@ -174,7 +174,10 @@ bool ctxDecode(const uint8_t* src, size_t len, const uint8_t* prior, uint8_t* ou
     static uint16_t probs[kCtxCount];
     static uint8_t rows[3][260];
     if (len < 5) return false;
-    for (int i = 0; i < kCtxCount; i++) probs[i] = prior[2 * i] | prior[2 * i + 1] << 8;
+    for (int i = 0; i < kCtxCount; i++) {
+        probs[i] = prior[2 * i] | prior[2 * i + 1] << 8;
+        if (probs[i] > 4095) return false;            // a damaged pack: the range would reach 0
+    }
     memset(rows, 0, sizeof(rows));
     uint8_t *r2 = rows[0], *r1 = rows[1], *cur = rows[2];
     uint32_t code = (uint32_t)src[1] << 24 | src[2] << 16 | src[3] << 8 | src[4];
@@ -202,6 +205,7 @@ bool ctxDecode(const uint8_t* src, size_t len, const uint8_t* prior, uint8_t* ou
                 probs[ctx] = (uint16_t)(p - (p >> 5));
                 px = 1;
             }
+            if (!range) return false;                 // (would never end)
             while (range < (1u << 24)) {
                 range <<= 8;
                 code = (code << 8) | (pos < len ? src[pos] : 0);
@@ -433,6 +437,8 @@ bool readPacked(int z, int x, int y, uint8_t* out) {
 double worldSize(int z) { return (double)kTileSize * (double)(1u << z); }
 
 void project(double lat, double lon, int z, double& px, double& py) {
+    if (!(lat >= -90 && lat <= 90)) lat = 0;          // (NaN too: it would freeze the drawing)
+    if (!(lon >= -540 && lon <= 540)) lon = 0;
     if (lat > 85.0511) lat = 85.0511;
     if (lat < -85.0511) lat = -85.0511;
     const double s = worldSize(z);

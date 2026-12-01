@@ -1229,8 +1229,9 @@ Saved secrets (today: WiFi passwords) are never written to flash as plaintext.
 **password + chip MAC + a random per-device salt** (NVS `rs_vault`), then seals each
 secret with AES-256-GCM (random nonce, SSID as associated data).
 
-- **Default:** a built-in password, applied automatically at boot. This stops a flash
-  dump or copied NVS from being read on a PC, but not someone holding the device.
+- **Default:** a built-in password, applied automatically at boot. It keeps
+  WiFi passwords out of plain sight only: a dump taken from the radio comes with everything
+  needed to open them. Messages, contacts and the identity are not encrypted in the flash.
 - **Your password (S.4.2, §1.2c):** the lock password is the vault password. At boot the
   vault stays locked until it is typed, so WiFi auto-connect waits; changing or removing
   it re-seals the saved WiFi passwords with the new key.

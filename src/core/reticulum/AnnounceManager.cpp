@@ -178,20 +178,20 @@ private:
 } // namespace
 
 // Skip one MsgPack value at data[pos], return new pos (or len on error)
-static size_t mpSkipValue(const uint8_t* data, size_t len, size_t pos) {
-    if (pos >= len) return len;
+static size_t mpSkipValue(const uint8_t* data, size_t len, size_t pos, int depth = 0) {
+    if (pos >= len || depth > 8) return len;      // announces are unauthenticated: bound the nesting
     uint8_t b = data[pos];
     if (b <= 0x7F || b >= 0xE0) return pos + 1;
     if ((b & 0xF0) == 0x80) {
         size_t n = (b & 0x0F) * 2;
         pos++;
-        for (size_t j = 0; j < n && pos < len; j++) pos = mpSkipValue(data, len, pos);
+        for (size_t j = 0; j < n && pos < len; j++) pos = mpSkipValue(data, len, pos, depth + 1);
         return pos;
     }
     if ((b & 0xF0) == 0x90) {
         size_t n = b & 0x0F;
         pos++;
-        for (size_t j = 0; j < n && pos < len; j++) pos = mpSkipValue(data, len, pos);
+        for (size_t j = 0; j < n && pos < len; j++) pos = mpSkipValue(data, len, pos, depth + 1);
         return pos;
     }
     if ((b & 0xE0) == 0xA0) return pos + 1 + (b & 0x1F);
@@ -381,8 +381,7 @@ void AnnounceManager::receivedAnnounceEvent(const uint8_t destHash[16], const ui
             auto nc = _nameCache.find(destHex);
             if (nc == _nameCache.end() || nc->second != name) {
                 cacheName(destHex, name);
-                _nameCacheWrites.changed();
-                saveNameCache();
+                _nameCacheWrites.changed();   // loop() writes it: one radio changing its name must not wear the flash
             }
         }
         return;
@@ -393,37 +392,12 @@ void AnnounceManager::receivedAnnounceEvent(const uint8_t destHash[16], const ui
         if (nc == _nameCache.end() || nc->second != name) {
             cacheName(destHex, name);
             _nameCacheWrites.changed();
-            saveNameCache();
         }
     }
 
     if ((int)_nodes.size() >= MAX_NODES) {
         evictStale();
-        if ((int)_nodes.size() >= MAX_NODES) {
-            // received_announce parity: evict the worst non-saved node (max hops, then oldest)
-            uint8_t maxHops = 0;
-            unsigned long oldest = ULONG_MAX;
-            int evictIdx = -1;
-            for (int i = 0; i < (int)_nodes.size(); i++) {
-                if (_nodes[i].saved) continue;
-                if (_nodes[i].hops > maxHops ||
-                    (_nodes[i].hops == maxHops && _nodes[i].lastSeen < oldest)) {
-                    maxHops = _nodes[i].hops;
-                    oldest = _nodes[i].lastSeen;
-                    evictIdx = i;
-                }
-            }
-            if (evictIdx >= 0) {
-                int lastIdx = (int)_nodes.size() - 1;
-                if (evictIdx != lastIdx) {
-                    std::string swapKey = makeKey(_nodes[lastIdx].hash);
-                    _hashIndex[swapKey] = evictIdx;
-                    std::swap(_nodes[evictIdx], _nodes[lastIdx]);
-                }
-                _hashIndex.erase(makeKey(_nodes[lastIdx].hash));
-                _nodes.pop_back();
-            }
-        }
+        if ((int)_nodes.size() >= MAX_NODES) evictWorstUnsaved();
         if ((int)_nodes.size() >= MAX_NODES) return;
     }
     DiscoveredNode node;
@@ -442,6 +416,32 @@ void AnnounceManager::receivedAnnounceEvent(const uint8_t destHash[16], const ui
                   (unsigned)hops);
 }
 
+void AnnounceManager::evictWorstUnsaved() {
+    // received_announce parity: evict the worst non-saved node (max hops, then oldest)
+    uint8_t maxHops = 0;
+    unsigned long oldest = ULONG_MAX;
+    int evictIdx = -1;
+    for (int i = 0; i < (int)_nodes.size(); i++) {
+        if (_nodes[i].saved) continue;
+        if (_nodes[i].hops > maxHops ||
+            (_nodes[i].hops == maxHops && _nodes[i].lastSeen < oldest)) {
+            maxHops = _nodes[i].hops;
+            oldest = _nodes[i].lastSeen;
+            evictIdx = i;
+        }
+    }
+    if (evictIdx >= 0) {
+        int lastIdx = (int)_nodes.size() - 1;
+        if (evictIdx != lastIdx) {
+            std::string swapKey = makeKey(_nodes[lastIdx].hash);
+            _hashIndex[swapKey] = evictIdx;
+            std::swap(_nodes[evictIdx], _nodes[lastIdx]);
+        }
+        _hashIndex.erase(makeKey(_nodes[lastIdx].hash));
+        _nodes.pop_back();
+    }
+}
+
 void AnnounceManager::loop() {
     handheld::assertDeviceOwner();
     flushContactMirrors();
@@ -450,7 +450,6 @@ void AnnounceManager::loop() {
         _lastContactSave = now;
         saveContacts();
     }
-    // Deferral safety net only — saves normally happen inline on change.
     // Pre-advance the stamp so a low-heap deferral retries at cadence, not every pass.
     if (_nameCacheWrites.dirty() && now - _lastNameCacheSave >= CONTACT_SAVE_INTERVAL_MS) {
         _lastNameCacheSave = now;
@@ -522,6 +521,7 @@ bool AnnounceManager::addManualContact(const std::string& hexHash, const std::st
     }
     node.lastSeen = millis();
     node.saved = true;
+    if (_nodes.size() >= MAX_NODES) evictWorstUnsaved();      // strangers must not keep a contact out
     if (_nodes.size() >= MAX_NODES) return false;
     if (!saveContact(node)) return false;
     _hashIndex[key] = (int)_nodes.size();

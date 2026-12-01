@@ -64,6 +64,7 @@ public:
     bool saveNode(const std::string& hexHash);
     void unsaveNode(const std::string& hexHash);
     void evictStale(unsigned long maxAgeMs = 3600000);
+    void evictWorstUnsaved();
     void clearTransientNodes();
     void clearAll();
     void rebuildIndex();

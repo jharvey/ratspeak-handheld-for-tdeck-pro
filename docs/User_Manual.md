@@ -972,8 +972,12 @@ Slow (SF12, 125 kHz), Medium (SF10, 250 kHz), Fast Short (SF7, 500 kHz). Transmi
 - **Encryption:** messages are end-to-end encrypted (Reticulum / LXMF). The ATAK feed over
   WiFi is not encrypted (anyone on that network can read it). Over Bluetooth it is paired and
   encrypted, and on the phone the bridge app hands it to ATAK locally.
-- **Backups and lost radios:** an SD backup contains your identity. Set a password if the
-  radio may be lost, and keep backups safe.
+- **Backups and lost radios:** an SD backup contains your identity and settings, readable by
+  anyone with the card. The screen lock keeps people off the screen. It does **not** encrypt
+  the flash: someone with the radio, a USB cable and the know-how can read messages, contacts
+  and the identity. Treat a lost radio as read: tell your contacts, and use a new identity.
+- **Strangers:** anyone can announce under any name. The SOS alarm, calls and stored positions
+  are for saved contacts; from others you get a plain message marked "NOT a contact".
 
 ---
 

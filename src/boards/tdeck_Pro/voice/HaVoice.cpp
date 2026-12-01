@@ -285,7 +285,7 @@ struct PbIn {
         if (!varint(k)) return false;
         field = (int)(k >> 3); wt = (int)(k & 7);
         if (wt == 0) return varint(v);
-        if (wt == 2) { uint64_t l; if (!varint(l) || i + l > n) return false; d = p + i; len = (size_t)l; i += len; return true; }
+        if (wt == 2) { uint64_t l; if (!varint(l) || l > n - i) return false; d = p + i; len = (size_t)l; i += len; return true; }
         if (wt == 5) { if (i + 4 > n) return false; v = p[i] | (p[i + 1] << 8) | (p[i + 2] << 16) | ((uint32_t)p[i + 3] << 24); i += 4; return true; }
         if (wt == 1) { if (i + 8 > n) return false; i += 8; return true; }
         return false;
@@ -633,14 +633,15 @@ void sendState(uint32_t key, float v, bool missing) {
 // States: when HA subscribes, then on a change (1 point battery, ~20 m) or every 5 minutes.
 void sendStates() {
     if (!g_sensors || !g_statesSubscribed) return;
+    const bool pos = g_sensors >= 2 && (g_encrypted || g_tunnel);   // never a position without a key
     const bool due = !g_statesAt || millis() - g_statesAt > 300000;
     const bool batCh = g_batPct >= 0 && (g_sentBat < -1 || fabsf(g_batPct - g_sentBat) >= 1.0f);
-    const bool posCh = g_sensors >= 2 && g_havePos && (fabs(g_lat - g_sentLat) > 0.0002 || fabs(g_lon - g_sentLon) > 0.0002);
+    const bool posCh = pos && g_havePos && (fabs(g_lat - g_sentLat) > 0.0002 || fabs(g_lon - g_sentLon) > 0.0002);
     if (!due && !batCh && !posCh) return;
     if (!due && g_statesAt && millis() - g_statesAt < 10000) return;   // at most every 10 s
     sendState(kKeyBattery, g_batPct < 0 ? 0 : g_batPct, g_batPct < 0);
     g_sentBat = g_batPct;
-    if (g_sensors >= 2) {
+    if (pos) {
         sendState(kKeyLat, (float)g_lat, !g_havePos);
         sendState(kKeyLon, (float)g_lon, !g_havePos);
         g_sentLat = g_lat; g_sentLon = g_lon;
@@ -754,7 +755,7 @@ void runTick() {
         g_runActive = false;
         beginTalk();
     }
-    if (g_wakeWanted && connected() && !g_runActive && !g_talking && !g_playing && !g_pendingTalk &&
+    if (g_wakeWanted && (g_encrypted || g_tunnel) && connected() && !g_runActive && !g_talking && !g_playing && !g_pendingTalk &&
         (int32_t)(millis() - g_wakeRetryAt) >= 0)
         startWakeListen();
 }

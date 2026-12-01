@@ -246,6 +246,8 @@ inline size_t makeTelemetryEntry(const Telemetry& t, uint8_t* out, size_t capaci
 // A small msgpack reader: enough for the fields map and Sideband's Telemeter.packed layout
 // (see makeTelemetryEntry). Unknown sensors are skipped. Returns false when there is no
 // telemetry field or it does not parse.
+// A received number as an unsigned integer: 0 when it is not one (NaN, negative, too large).
+inline uint32_t mpU32(double v) { return v >= 0 && v < 4294967296.0 ? (uint32_t)v : 0; }
 struct Mp {
     const uint8_t* p; size_t n; size_t i = 0;
     bool ok() const { return i <= n; }
@@ -307,7 +309,7 @@ inline bool parseTelemetry(const uint8_t* fields, size_t length, Telemetry& t) {
         double key = -1;
         if (!f.num(key)) return false;
         const uint8_t* tb = nullptr; size_t tl = 0;
-        if ((int)key != FieldTelemetry) { if (!f.skip()) return false; continue; }
+        if (key != FieldTelemetry) { if (!f.skip()) return false; continue; }
         if (!f.bin(tb, tl)) return false;
         Mp m{tb, tl};
         const long sensors = m.mapLen();
@@ -315,9 +317,9 @@ inline bool parseTelemetry(const uint8_t* fields, size_t length, Telemetry& t) {
         for (long k = 0; k < sensors && m.ok(); k++) {
             double sid = -1;
             if (!m.num(sid)) return false;
-            if ((int)sid == 0x01) {                                   // time
-                double v; if (!m.num(v)) return false; t.time = (uint32_t)v;
-            } else if ((int)sid == 0x02) {                            // location
+            if (sid == 0x01) {                                   // time
+                double v; if (!m.num(v)) return false; t.time = mpU32(v);
+            } else if (sid == 0x02) {                            // location
                 const long items = m.arrLen();
                 if (items < 2) { if (!m.skip()) return false; continue; }
                 int32_t raw[2] = {0, 0};
@@ -325,18 +327,18 @@ inline bool parseTelemetry(const uint8_t* fields, size_t length, Telemetry& t) {
                     const uint8_t* vb; size_t vl; double v;
                     if (it < 2 && m.bin(vb, vl) && vl == 4) raw[it] = (int32_t)((uint32_t)vb[0] << 24 | (uint32_t)vb[1] << 16 | (uint32_t)vb[2] << 8 | vb[3]);
                     else if (it == 5 && m.bin(vb, vl) && vl == 2) t.accuracyM = (float)((vb[0] << 8 | vb[1]) / 100.0);
-                    else if (it == 6 && m.num(v)) t.positionTime = (uint32_t)v;
+                    else if (it == 6 && m.num(v)) t.positionTime = mpU32(v);
                     else if (!m.skip()) return false;
                 }
                 t.latitude = raw[0] / 1e6; t.longitude = raw[1] / 1e6;
                 t.hasPosition = t.latitude >= -90 && t.latitude <= 90 && t.longitude >= -180 && t.longitude <= 180 &&
                                 !(raw[0] == 0 && raw[1] == 0);
-            } else if ((int)sid == 0x04) {                            // battery
+            } else if (sid == 0x04) {                            // battery
                 const long items = m.arrLen();
                 if (items < 1) { if (!m.skip()) return false; continue; }
                 for (long it = 0; it < items; it++) {
                     double v;
-                    if (it == 0 && m.num(v)) { t.percent = (uint8_t)(v < 0 ? 0 : v > 100 ? 100 : v + 0.5); t.hasBattery = true; }
+                    if (it == 0 && m.num(v)) { t.percent = (uint8_t)(v > 100 ? 100 : v > 0 ? v + 0.5 : 0); t.hasBattery = true; }
                     else if (it == 1 && m.need(1) && (m.p[m.i] == 0xC3 || m.p[m.i] == 0xC2)) { t.charging = m.p[m.i] == 0xC3; m.i++; }
                     else if (!m.skip()) return false;
                 }

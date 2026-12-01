@@ -11,7 +11,7 @@ YourFam reaches both of them, and a later share keeps the name YourFam. Exit 0 =
 import os, sys, tempfile, time
 
 os.environ.setdefault("RS_SIM_DATA", os.path.join(tempfile.gettempdir(), "rs_yourfam_net"))
-os.environ.setdefault("RS_SIM_AIR_PORT", "48471")
+os.environ.setdefault("RS_SIM_AIR_PORT", "48497")
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import groups_net as G
 
@@ -21,7 +21,7 @@ def main():
     sims, h = {}, {}
     try:
         for i, (n, name) in enumerate((("me", "ME"), ("mydad", "SAM"), ("you", "YOU"), ("yourdad", "JO"))):
-            s = sims[n] = G.Sim("yf_" + n, 5861 + i)
+            s = sims[n] = G.Sim("yf_" + n, 5961 + i)
             h[n] = s.ident()
             s.send("wiz skip")
             time.sleep(1)

@@ -107,6 +107,10 @@ NimBLEServer* g_srv = nullptr;
 NimBLECharacteristic* g_txc = nullptr;
 portMUX_TYPE g_mux = portMUX_INITIALIZER_UNLOCKED;
 
+// A try that fails (or is broken off) tells the other side a little about the code, so the next
+// try gets a new one.
+void newCode() { g_code = 100000 + esp_random() % 900000; }
+
 class ServerCb : public NimBLEServerCallbacks {
     void onConnect(NimBLEServer* s, ble_gap_conn_desc* d) override {
         g_handle = d->conn_handle;
@@ -118,6 +122,7 @@ class ServerCb : public NimBLEServerCallbacks {
     }
     void onDisconnect(NimBLEServer*, ble_gap_conn_desc*) override {
         const bool was = g_secure;
+        if (g_pairing && !was) newCode();
         g_conn = false; g_secure = false; g_pairing = false; g_handle = 0xFFFF;
         portENTER_CRITICAL(&g_mux); g_rxLen = 0; portEXIT_CRITICAL(&g_mux);
         if (was) pushEv(EV_DISCONNECTED);
@@ -130,6 +135,7 @@ class ServerCb : public NimBLEServerCallbacks {
     void onAuthenticationComplete(ble_gap_conn_desc* d) override {
         g_pairing = false;
         if (!d->sec_state.encrypted || !d->sec_state.authenticated) {
+            newCode();
             pushEv(EV_PAIR_FAILED);
             if (g_srv) g_srv->disconnect(d->conn_handle);
             return;
@@ -163,7 +169,7 @@ bool begin(const char* name) {
     if (g_on) return true;
     if (!reserved()) return false;
     if (!g_rx) g_rx = psram<char, kRxCap>();
-    if (!g_code) g_code = 100000 + esp_random() % 900000;
+    if (!g_code) newCode();
     const size_t m0 = heap_caps_get_free_size(MALLOC_CAP_INTERNAL);
     NimBLEDevice::init(name);
     const size_t m1 = heap_caps_get_free_size(MALLOC_CAP_INTERNAL);
