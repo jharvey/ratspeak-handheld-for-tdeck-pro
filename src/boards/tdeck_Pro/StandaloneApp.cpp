@@ -96,6 +96,7 @@ __attribute__((weak)) const char* rsBuildId() { return "local build"; }
 #include "security/SecretVault.h"
 #include "remote/ScreenMirror.h"
 #include "remote/NetConsole.h"
+#include "remote/WebSetup.h"
 #include "power/PowerModes.h"
 #include "power/LightSleep.h"
 #include "power/RtcLog.h"
@@ -4400,12 +4401,16 @@ void wifiFinishScan() {
 
 bool g_wifiLostLink = false;  // rejoining after the link dropped (not a join the user started)
 bool g_wtWifiOwned = false;   // a walkie-talkie call runs its own hotspot / join (watchWifi stands aside)
+extern bool g_webAp;          // the setup page runs its own hotspot (the same)
+extern bool g_webOpen;
+void webClose(const char* why);
+void webOpen(bool hotspot);
 
 void watchWifi() {
     static uint32_t last = 0;
     if (millis() - last < 250) return;
     last = millis();
-    if (g_wtWifiOwned) return;
+    if (g_wtWifiOwned || g_webAp) return;
 
     if (g_wifiScanning && WiFiInterface::isScanComplete()) wifiFinishScan();
 
@@ -5011,6 +5016,7 @@ void wifiLoad();
 
 void lockNow() {
     if (!lockHasPassword()) return;
+    webClose("locked");
     g_locked = true;
     lockWipe();
     Serial.println("[LOCK] locked");
@@ -5731,6 +5737,8 @@ void buildSettingsRows(Page p) {
         srow(RK_ACTION, "Share all contacts", "every contact, as cards");
         srow(RK_ACTION, "Export contacts (SD)", "ratdeckpro/contacts.txt");
         srow(RK_ACTION, "Import contacts (SD)", "ratdeckpro/contacts.txt");
+        if (feature(F_WIFI)) srow(RK_ACTION, "Phone / PC setup page", "contacts, groups over WiFi");
+        else srowSkip();
         break;
 
     case PG_IDS: {
@@ -6488,6 +6496,7 @@ void activateSetting(int idx) {
         else if (idx == 6) shareAllStart();
         else if (idx == 7) { const int n = contactsExport(); if (n >= 0) toast("%d contacts -> contacts.txt", n); }
         else if (idx == 8) { const int n = contactsImport(); if (n >= 0) toast("%d contacts imported", n); }
+        else if (idx == 9) webOpen(false);
         break;
 
     case PG_IDS:
@@ -9445,6 +9454,7 @@ void wtInvite(const uint8_t peer[16], const char* text) {
     if (!walkie::parseInvite(text, ip, port, key, ssid, sizeof(ssid), pass, sizeof(pass))) return;
     if (!cardIsSaved(peer)) { Serial.println("[WT] call from a radio that is not a contact: ignored"); return; }
     if (walkie::state() != walkie::State::Idle || g_wtIncoming || g_wtJoining) return;     // busy: ignore
+    webClose("a call");
     strlcpy(g_wtSsid, ssid, sizeof(g_wtSsid));
     strlcpy(g_wtPass, pass, sizeof(g_wtPass));
     memcpy(g_wtPeer, peer, 16);
@@ -9517,6 +9527,377 @@ void renderWalkie() {
     box(0, FOOT_Y, W, FOOT_H, 1);
     label(0, FOOT_Y - 1, W, FOOT_H, g_toast[0] ? g_toast : g_wtSsid[0] ? "Codec2 3200, encrypted, hotspot"
                                                                        : "Codec2 3200, encrypted, WiFi");
+}
+
+// ---- Setup page for a phone or a PC (remote/WebSetup; Settings > Identity; console "web") ----
+// While this screen is up the radio serves a small page over WiFi: contacts, groups, its own
+// name, and a file to copy them to another radio. On the WiFi the radio is on, or (H, or when
+// there is none) on a hotspot it makes, whose QR code the phone's camera joins. Off with ^, the
+// side button, the lock, a call, 5 wrong PINs, 10 minutes without use or 1 hour in all.
+// Not in Minimal mode.
+bool     g_webOpen = false;
+bool     g_webAp = false;             // on an own hotspot (declared with the WiFi code: watchWifi)
+bool     g_webPage2 = false;          // hotspot: the QR code of the page, not of the WiFi
+bool     g_webCloseReq = false;       // "Finish" on the page: close a moment later
+uint32_t g_webCloseAt = 0, g_webSince = 0, g_webNoWifiAt = 0;
+char     g_webIp[20] = "";
+char     g_webSsid[20] = "", g_webPass[12] = "";
+constexpr uint32_t kWebIdleMs = 10UL * 60000UL, kWebMaxMs = 60UL * 60000UL;
+constexpr int kWebContacts = MAX_ROWS - 1;      // the contact list shows 48 rows, this radio is one
+
+void grpDelete(int gi);
+
+// A name from the page: the characters the contact store keeps (AnnounceManager sanitizeName),
+// no spaces around it.
+bool webName(const websetup::Form& f, const char* key, char* out, size_t cap) {
+    char in[64];
+    f.get(key, in, sizeof(in));
+    size_t o = 0;
+    for (size_t i = 0; in[i] && o + 1 < cap; i++) {
+        const unsigned char c = (unsigned char)in[i];
+        if (c > 126 || !(isalnum(c) || strchr(" -_.'/", c)) || (!o && c == ' ')) continue;
+        out[o++] = in[i];
+    }
+    while (o && out[o - 1] == ' ') o--;
+    out[o] = 0;
+    return o > 0;
+}
+
+bool webHash(const websetup::Form& f, uint8_t h[16]) {
+    char hex[40];
+    return f.get("h", hex, sizeof(hex)) && strlen(hex) == 32 && hexToHash(hex, h) && !isGrpHash(h);
+}
+
+// Added to the JSON being built; false once it does not fit.
+struct WebOut {
+    char* p; size_t cap, n = 0; bool ok = true;
+    void add(const char* fmt, ...) {
+        va_list ap;
+        va_start(ap, fmt);
+        const int r = vsnprintf(p + n, cap - n, fmt, ap);
+        va_end(ap);
+        if (r < 0 || (size_t)r >= cap - n) ok = false; else n += (size_t)r;
+    }
+    void str(const char* s) {                    // "text" with escapes; plain characters only
+        char b[80];
+        size_t o = 0;
+        for (; *s && o + 3 < sizeof(b); s++) {
+            if ((unsigned char)*s < 32 || (unsigned char)*s > 126) continue;
+            if (*s == '"' || *s == '\\') b[o++] = '\\';
+            b[o++] = *s;
+        }
+        b[o] = 0;
+        add("\"%s\"", b);
+    }
+    void person(const uint8_t h[16], const char* name) {
+        char hex[33];
+        hashToHex(h, hex);
+        add("{\"h\":\"%s\",\"n\":", hex);
+        str(name);
+        add("}");
+    }
+};
+
+int webContactCount() {
+    int n = 0;
+    for (const auto& node : g_announceMgr.nodes())
+        if (node.saved && node.hash.size() == 16 && !isSelf(node.hash.data())) n++;
+    return n;
+}
+
+size_t webState(char* out, size_t cap) {
+    WebOut o{out, cap};
+    char nm[24];
+    o.add("{\"self\":");
+    o.person(g_selfHash, g_selfName);
+    o.add(",\"maxc\":%d,\"maxg\":%d,\"maxm\":%d,\"contacts\":[", kWebContacts, kGrpMax, kGrpMembers);
+    bool first = true;
+    for (const auto& node : g_announceMgr.nodes()) {
+        if (!node.saved || node.hash.size() != 16 || isSelf(node.hash.data())) continue;
+        if (!first) o.add(",");
+        first = false;
+        peerName(node.hash.data(), nm, sizeof(nm));
+        o.person(node.hash.data(), nm);
+    }
+    o.add("],\"heard\":[");
+    int heard = 0;
+    for (const auto& node : g_announceMgr.nodes()) {
+        if (node.saved || node.hash.size() != 16 || isSelf(node.hash.data()) || heard >= 30) continue;
+        if (heard++) o.add(",");
+        peerName(node.hash.data(), nm, sizeof(nm));
+        o.person(node.hash.data(), nm);
+    }
+    o.add("],\"groups\":[");
+    for (int i = 0; i < g_grpCount; i++) {
+        const Group& g = g_grp[i];
+        o.add("%s{\"id\":\"%02x%02x%02x%02x\",\"n\":", i ? "," : "", g.id[0], g.id[1], g.id[2], g.id[3]);
+        o.str(g.name);
+        o.add(",\"m\":[");
+        for (int k = 0; k < g.n; k++) {
+            char hex[33];
+            hashToHex(g.m[k], hex);
+            o.add("%s\"%s\"", k ? "," : "", hex);
+        }
+        o.add("]}");
+    }
+    o.add("]}");
+    return o.ok ? o.n : 0;
+}
+
+bool webGroupId(const websetup::Form& f, uint8_t id[4]) {
+    char hex[12];
+    if (!f.get("id", hex, sizeof(hex)) || strlen(hex) != 8) return false;
+    for (int k = 0; k < 4; k++) {
+        const int a = hexNib(hex[2 * k]), b = hexNib(hex[2 * k + 1]);
+        if (a < 0 || b < 0) return false;
+        id[k] = (uint8_t)(a << 4 | b);
+    }
+    return memcmp(id, "\0\0\0", 4) != 0;
+}
+
+const char* webContactDel(const uint8_t h[16]) {
+    char hex[33];
+    hashToHex(h, hex);
+    if (!cardIsSaved(h) || isSelf(h)) return "Not a contact";
+    if (!g_announceMgr.deleteContactByHex(std::string(hex))) return "Could not be deleted";
+    g_announceMgr.saveNameCache();
+    for (auto& ln : g_localNames) if (ln.used && !memcmp(ln.peer, h, 16)) ln = LocalName{};
+    bool touched = false;
+    for (int i = 0; i < g_grpCount; i++) {
+        Group& g = g_grp[i];
+        const int at = grpMember(g, h);
+        if (at < 0) continue;
+        for (int k = at; k < g.n - 1; k++) memcpy(g.m[k], g.m[k + 1], 16);
+        g.n--;
+        touched = true;
+    }
+    if (touched) grpSave();
+    return nullptr;
+}
+
+// Make (no id, or an id this radio does not have), rename, or set the members of a group.
+const char* webGroup(const websetup::Form& f) {
+    Group g = {};
+    const bool hasId = webGroupId(f, g.id);
+    char idText[12];
+    if (!hasId && f.get("id", idText, sizeof(idText)) && idText[0]) return "Bad group number";
+    const int gi = hasId ? grpFind(g.id) : -1;
+    if (gi < 0 && g_grpCount >= kGrpMax) return "The group list is full";
+    if (gi >= 0) g = g_grp[gi];
+    if (!webName(f, "n", g.name, sizeof(g.name))) return "Type a name first";
+    char m[kGrpMembers * 33 + 40];
+    if (f.get("m", m, sizeof(m))) {
+        g.n = 0;
+        for (const char* p = m; *p;) {
+            uint8_t h[16];
+            if (strnlen(p, 32) < 32 || !hexToHash(p, h) || isGrpHash(h) || isSelf(h)) return "Bad address in the group";
+            if (p[32] && p[32] != ',') return "Bad address in the group";
+            if (grpMember(g, h) < 0) {
+                if (g.n >= kGrpMembers) return "The group is full (8)";
+                memcpy(g.m[g.n++], h, 16);
+            }
+            p += p[32] ? 33 : 32;
+        }
+        for (int i = g.n; i < kGrpMembers; i++) memset(g.m[i], 0, 16);
+    }
+    if (gi >= 0) {
+        g_grp[gi] = g;
+    } else {
+        while (!hasId && (grpFind(g.id) >= 0 || !memcmp(g.id, "\0\0\0", 4))) {
+            const uint32_t r = esp_random();
+            memcpy(g.id, &r, 4);
+        }
+        g_grp[g_grpCount++] = g;
+    }
+    grpSave();
+    return nullptr;
+}
+
+const char* webAct(const char* what, const websetup::Form& f) {
+    uint8_t h[16];
+    char nm[24];
+    const char* err = nullptr;
+    g_lastInputMs = millis();                        // being used: no idle screen, no lock meanwhile
+    if (!strcmp(what, "contact")) {
+        if (!webHash(f, h)) err = "An address is 32 digits, 0-9 and a-f";
+        else if (isSelf(h)) err = "That is this radio";
+        else if (!webName(f, "n", nm, sizeof(nm))) err = "Type a name first";
+        else if (!usableName(nm)) err = "A name needs more than 1 or 2 digits";
+        else if (!cardIsSaved(h) && webContactCount() >= kWebContacts) err = "The contact list is full";
+        else {
+            saveContactName(h, nm);
+            if (!cardIsSaved(h)) err = "Could not be saved";
+        }
+    } else if (!strcmp(what, "contactdel")) {
+        err = webHash(f, h) ? webContactDel(h) : "Bad address";
+    } else if (!strcmp(what, "group")) {
+        err = webGroup(f);
+    } else if (!strcmp(what, "groupdel")) {
+        const int gi = webGroupId(f, h) ? grpFind(h) : -1;
+        if (gi < 0) err = "No such group"; else grpDelete(gi);
+    } else if (!strcmp(what, "name")) {
+        if (!webName(f, "n", nm, sizeof(nm))) err = "Type a name first"; else saveSelfName(nm);
+    } else if (!strcmp(what, "close")) {
+        g_webCloseReq = true;
+        g_webCloseAt = millis();
+    } else {
+        err = "Unknown";
+    }
+    Serial.printf("[WEB] %.12s: %s\n", what, err ? err : "ok");
+    return err;
+}
+
+void webReleaseWifi() {
+    if (!g_webAp) return;
+    WiFi.softAPdisconnect(true);
+    WiFi.mode(WIFI_OFF);
+    g_webAp = false;
+    memset(g_webPass, 0, sizeof(g_webPass));
+    g_wifiSt = WifiSt::Off;
+    strlcpy(g_wifiMsg, "off", sizeof(g_wifiMsg));
+    g_wifiNextAuto = millis() + 2000;                // back on the usual network soon
+    Serial.println("[WEB] hotspot off");
+}
+
+void webClose(const char* why) {
+    if (!g_webOpen) return;
+    websetup::stop();
+    webReleaseWifi();
+    g_webOpen = false;
+    g_webCloseReq = false;
+    Serial.printf("[WEB] closed (%s)\n", why);
+    if (strcmp(why, "key")) toast("Setup page off: %s", why);
+    g_fullRefreshReq = true;
+    requestRedraw();
+}
+
+bool webStart(bool hotspot) {
+    websetup::stop();
+    if (hotspot) {
+        static const char kAlnum[] = "abcdefghjkmnpqrstuvwxyz23456789";
+        snprintf(g_webSsid, sizeof(g_webSsid), "RatSpeak-%04X", (unsigned)(esp_random() & 0xFFFF));
+        for (int i = 0; i < 10; i++) g_webPass[i] = kAlnum[esp_random() % (sizeof(kAlnum) - 1)];
+        g_webPass[10] = 0;
+        if (g_wifiScanning) { WiFi.scanDelete(); g_wifiScanning = false; g_wifiScanForAuto = false; }
+        g_wifiJoinAfterScan = false;
+        g_webAp = true;                              // watchWifi stands aside
+        WiFi.persistent(false);
+        WiFi.disconnect(true);
+        WiFi.mode(WIFI_AP);
+        if (!WiFi.softAP(g_webSsid, g_webPass, 6, 0, 2)) { webReleaseWifi(); return false; }
+        delay(100);
+        g_wifiSt = WifiSt::Off;
+        strlcpy(g_wifiMsg, "hotspot: setup page", sizeof(g_wifiMsg));
+        strlcpy(g_webIp, WiFi.softAPIP().toString().c_str(), sizeof(g_webIp));
+    } else {
+        webReleaseWifi();
+        strlcpy(g_webIp, WiFi.localIP().toString().c_str(), sizeof(g_webIp));
+    }
+    g_webPage2 = !hotspot;
+    const websetup::Handler h{webState, webAct};
+    if (!websetup::start(h, g_webIp)) { webReleaseWifi(); return false; }
+    Serial.printf("[WEB] page on %s at %s (heap %u, int %u)\n", hotspot ? "own hotspot" : "this WiFi", g_webIp,
+                  (unsigned)ESP.getFreeHeap(), (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL));
+#if defined(SIMULATOR)
+    Serial.printf("[WEB] pin %s\n", websetup::pin());      // tests; the radio shows it on its screen only
+#endif
+    return true;
+}
+
+void webOpen(bool hotspot) {
+    if (minimalMode() || !feature(F_WIFI)) { toast("Not in this mode (S.1)"); return; }
+    if (g_webOpen) webClose("key");
+    if (wifiHeldForBle()) { toast("WiFi off: ATAK on Bluetooth"); return; }
+    if (walkie::state() != walkie::State::Idle || g_wtOpen) { toast("A call is open"); return; }
+    if (!g_haveSelf) { toast("Identity not loaded"); return; }
+    if (!webStart(hotspot || !wifiConnected())) { toast("Setup page failed to start"); return; }
+    g_webOpen = true;
+    g_webCloseReq = false;
+    g_webSince = millis();
+    g_webNoWifiAt = 0;
+    g_lastInputMs = millis();
+    g_fullRefreshReq = true;
+    requestRedraw();
+}
+
+void webTick() {
+    if (!g_webOpen) return;
+    websetup::tick();
+    const uint32_t now = millis();
+    if (websetup::blown()) { webClose("5 wrong PINs"); return; }
+    if (g_webCloseReq && now - g_webCloseAt > 800) { webClose("finished"); return; }
+    if (now - websetup::lastUseMs() > kWebIdleMs) { webClose("10 min unused"); return; }
+    if (now - g_webSince > kWebMaxMs) { webClose("open for 1 hour"); return; }
+    if (g_webAp) {
+        if (!g_webPage2 && WiFi.softAPgetStationNum() > 0) { g_webPage2 = true; requestRedraw(); }   // joined
+    } else if (wifiConnected()) {
+        g_webNoWifiAt = 0;
+    } else {
+        if (!g_webNoWifiAt) g_webNoWifiAt = now | 1;
+        if (now - g_webNoWifiAt > 30000) { webClose("WiFi lost"); return; }
+    }
+    static uint32_t shown = 0;
+    if (websetup::changes() != shown) { shown = websetup::changes(); requestRedraw(); }
+}
+
+void webKey(const KeyEvent& ev) {
+    if (ev.up) { webClose("key"); return; }
+    if (ev.fn) { g_fullRefreshReq = true; requestRedraw(); return; }
+    const char c = (char)toupper((unsigned char)ev.character);
+    if (g_webAp && (ev.space || c == ' ' || c == 'N' || ev.enter)) { g_webPage2 = !g_webPage2; requestRedraw(); }
+    else if (c == 'H' && (!g_webAp || (g_pwEff.wifi && !g_wifiUserOff && wifiHasAutoCreds()))) {
+        if (g_webAp) { webClose("key"); toast("Hotspot off; open again on WiFi"); return; }
+        g_webSince = millis();
+        if (!webStart(true)) { webClose("hotspot failed"); return; }
+        g_fullRefreshReq = true;
+        requestRedraw();
+    }
+}
+
+void renderWebSetup() {
+    char line[64], qr[96];
+    const bool join = g_webAp && !g_webPage2;
+    drawHeader(g_webAp ? (join ? "Setup page: 1 join WiFi" : "Setup page: 2 open it") : "Setup page", false);
+    if (join) snprintf(qr, sizeof(qr), "WIFI:T:WPA;S:%s;P:%s;;", g_webSsid, g_webPass);
+    else      snprintf(qr, sizeof(qr), "http://%s/#%s", g_webIp, websetup::pin());
+    constexpr int kQr = 132;
+    lv_obj_t* paper = lv_obj_create(g_root);             // white around it, also with black paper
+    lv_obj_set_size(paper, kQr + 16, kQr + 12);
+    lv_obj_set_pos(paper, (W - kQr - 16) / 2, LIST_TOP);
+    lv_obj_set_style_radius(paper, 0, 0);
+    lv_obj_set_style_border_width(paper, 0, 0);
+    lv_obj_set_style_pad_all(paper, 0, 0);
+    lv_obj_set_style_bg_color(paper, lv_color_white(), 0);
+    lv_obj_set_style_bg_opa(paper, LV_OPA_COVER, 0);
+    lv_obj_clear_flag(paper, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_t* q = lv_qrcode_create(paper, kQr, lv_color_black(), lv_color_white());
+    lv_obj_center(q);
+    lv_qrcode_update(q, qr, strlen(qr));
+    int y = LIST_TOP + kQr + 12;
+    if (join) {
+        snprintf(line, sizeof(line), "WiFi: %s", g_webSsid);
+        label(0, y, W, 18, line); y += 18;
+        snprintf(line, sizeof(line), "Password: %s", g_webPass);
+        label(0, y, W, 18, line, true);
+    } else {
+        snprintf(line, sizeof(line), "http://%s", g_webIp);
+        label(0, y, W, 18, line); y += 18;
+        if (websetup::loggedIn()) snprintf(line, sizeof(line), "PIN %s   (in use)", websetup::pin());
+        else snprintf(line, sizeof(line), "PIN %s", websetup::pin());
+        label(0, y, W, 18, line, true);
+    }
+    box(0, FOOT_Y, W, FOOT_H, 1);
+    label(0, FOOT_Y - 1, W, FOOT_H, g_toast[0] ? g_toast : g_webAp ? (join ? "Space = next   ^ = off" : "Space = WiFi   ^ = off")
+                                                                   : "H = own hotspot   ^ = off");
+}
+
+// Console "web": state; "web on" / "web hotspot" / "web off". The PIN is on the screen only.
+void webConsole(const char* p) {
+    if (!strcmp(p, "web on")) webOpen(false);
+    else if (!strcmp(p, "web hotspot")) webOpen(true);
+    else if (!strcmp(p, "web off")) webClose("key");
+    Serial.printf("[WEB] %s%s%s\n", g_webOpen ? "open at " : "off", g_webOpen ? g_webIp : "",
+                  g_webOpen && websetup::loggedIn() ? ", logged in" : "");
 }
 
 // The new-message alert (beep / vibration) is raised here, per message, once its text is
@@ -14230,6 +14611,7 @@ void render() {
     if (g_usbDrive)                    renderUsbDrive();
     else if (g_wtOpen)                 renderWalkie();
     else if (g_vmOpen)                 renderVoiceMsg();
+    else if (g_webOpen)                renderWebSetup();
     else if (g_threadOpen)             renderThread();
     else if (g_entry == Entry::Name)   renderRename();
     else if (g_wizOpen)                renderWizard();
@@ -16266,6 +16648,7 @@ void handleKey(const KeyEvent& ev) {
     if (g_usbDrive) { usbDriveKey(ev); return; }
     if (g_wtOpen) { wtKey(ev); return; }
     if (g_vmOpen) { vmKey(ev); return; }
+    if (g_webOpen) { webKey(ev); return; }
     if (g_threadOpen && g_tmenuOpen) { tmenuKey(ev); return; }
     if (g_wizOpen && !entryActive()) { wizKey(ev); return; }   // setup wizard (^ = step back)
     if (ev.up) { goBack(); return; }                          // lone Shift = ^
@@ -16394,6 +16777,7 @@ void sideButtonAction(const char* src) {
         return;
     }
     if (g_vmOpen) vmClose();                  // a voice recording stops, nothing is sent
+    webClose("key");                          // the setup page goes off
     if (g_wtOpen) wtClose();                  // a walkie-talkie call is hung up
     if (lockHasPassword()) {
         // Locked = not "use": a unit in standby stays in standby.
@@ -16788,7 +17172,7 @@ void standbyTick() {
     if (!g_pw.standby || g_standby) return;
     if (millis() - g_lastUseMs < standbyTimeoutMs()) return;
     // Not in the middle of something that holds the audio path or the USB drive.
-    if (g_usbDrive || g_wtOpen || g_vmOpen || walkie::state() != walkie::State::Idle || havoice::busy()) return;
+    if (g_usbDrive || g_wtOpen || g_vmOpen || g_webOpen || walkie::state() != walkie::State::Idle || havoice::busy()) return;
     standbyEnter("idle");
 }
 
@@ -16931,6 +17315,7 @@ const char* powerSleepBlocker() {
     if (havoice::busy()) return "HA voice";
     if (walkie::state() != walkie::State::Idle || g_wtOpen) return "walkie-talkie";
     if (g_vmOpen) return "voice message";
+    if (g_webOpen) return "setup page";
     if (g_cfg.haVoice && havoice::connected()) return "HA connected";   // must answer HA
     if (g_cThinking) return "chess engine";
     // While the idle splash shows, loop() does not render, so a pending redraw waits for the wake
@@ -17737,7 +18122,7 @@ void soakSend(int i, bool reply) {
     char to[9];
     snprintf(to, sizeof(to), "%02x%02x%02x%02x", g_soak.peer[i][0], g_soak.peer[i][1], g_soak.peer[i][2], g_soak.peer[i][3]);
     // Typed: only from a plain screen (no menu, entry, game, map ...), like a person would.
-    const bool canType = !g_locked && !g_menuOpen && !entryActive() && !g_wtOpen && !g_vmOpen && !g_libOpen &&
+    const bool canType = !g_locked && !g_menuOpen && !entryActive() && !g_wtOpen && !g_vmOpen && !g_webOpen && !g_libOpen &&
                          !g_gameOpen && !g_chessOpen && !mapview::isOpen() && !g_usbDrive;
     if (canType && (esp_random() & 1)) {
         g_idleActive = false;
@@ -17867,7 +18252,7 @@ void soakTick() {
     }
     if ((int32_t)(now - g_soak.nextTour) >= 0) {   // about every 10 min: browse a Settings page
         g_soak.nextTour = now + soakRandMs(10UL * 60000UL);
-        const bool plain = !g_locked && !g_menuOpen && !entryActive() && !g_threadOpen && !g_wtOpen && !g_vmOpen &&
+        const bool plain = !g_locked && !g_menuOpen && !entryActive() && !g_threadOpen && !g_wtOpen && !g_vmOpen && !g_webOpen &&
                            !g_libOpen && !g_gameOpen && !g_chessOpen && !mapview::isOpen() && !g_usbDrive;
         if (plain) {
             static const char kPages[] = "123456789";
@@ -18483,6 +18868,7 @@ void handleSerialLine(char* p) {
         Serial.printf("[VM] open %d rec %d len %u: %s\n", g_vmOpen, g_vmRec, (unsigned)g_vmLen, g_vmStatus);
         return;
     }
+    if (!strncmp(p, "web", 3) && (!p[3] || p[3] == ' ')) { webConsole(p); return; }   // setup page
     if (!strncmp(p, "wt ", 3)) {                       // wt call <32 hex> | wt answer | wt talk | wt hang
         if (!strncmp(p + 3, "hotspot", 7)) {     // wt hotspot: leave the WiFi so the next call makes a hotspot
             g_wifiUserOff = true;
@@ -20232,6 +20618,8 @@ void watchIdle() {
     }
     if (g_cfg.idleMode == 0) return;
     if (gpsSkyPageOpen()) return;                      // S.10.10 GPS signals is watched, not typed on
+    // The setup page: typed on elsewhere, and it goes off by itself. A lock waits 3 minutes.
+    if (g_webOpen && (!lockOnIdle() || millis() - g_lastInputMs < 180000UL)) return;
     // Keys still waiting (the loop was busy drawing): the user is typing. Going idle here made
     // the first of them the wake key, which is swallowed - a lost letter (stress test 2026-11-16).
     if (g_keyqTail != g_keyqHead) return;
@@ -20565,6 +20953,7 @@ void loop() {
     SLOW_STEP("relay", relayTick());
     SLOW_STEP("havoice", haVoiceTick());
     SLOW_STEP("walkie", walkieTick());
+    SLOW_STEP("web", webTick());
     SLOW_STEP("cot", cotTick());
     SLOW_STEP("vm", vmTick());
     SLOW_STEP("gpsPoll", gpsPoll());

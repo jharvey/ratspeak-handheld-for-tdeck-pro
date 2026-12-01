@@ -76,6 +76,7 @@ set(FW_SRCS
     ${BOARD}/Eink/LvglStubs.cpp
     ${BOARD}/security/SecretVault.cpp
     ${BOARD}/remote/ScreenMirror.cpp
+    ${BOARD}/remote/WebSetup.cpp
     ${BOARD}/power/PowerModes.cpp
     ${BOARD}/power/LightSleep.cpp
     ${BOARD}/power/RtcLog.cpp
