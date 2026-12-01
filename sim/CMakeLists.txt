@@ -75,6 +75,7 @@ set(FW_SRCS
     ${BOARD}/Eink/LvglPort.cpp
     ${BOARD}/Eink/LvglStubs.cpp
     ${BOARD}/security/SecretVault.cpp
+    ${BOARD}/security/BackupCrypt.cpp
     ${BOARD}/remote/ScreenMirror.cpp
     ${BOARD}/remote/WebSetup.cpp
     ${BOARD}/power/PowerModes.cpp

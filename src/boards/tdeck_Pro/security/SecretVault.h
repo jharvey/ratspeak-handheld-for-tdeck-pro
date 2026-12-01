@@ -22,6 +22,7 @@
 
 namespace vault {
 
+void load();                        // the record only, quick (encState() is known after it)
 bool begin();                       // load/create salt; auto-unlock with the default password
 bool unlocked();
 bool usingDefaultPassword();
@@ -32,6 +33,15 @@ void lock();                        // forget the key in RAM
 // Replace the password (custom when pw != nullptr, built-in default otherwise).
 // New salt + verifier; the caller must re-encrypt every secret afterwards.
 bool setPassword(const char* pw);
+
+// Encrypted data partition (security/DataCrypt): its random 64-byte key is kept in the vault's
+// record, sealed with the password. Needs the owner's own password of kEncPassMin characters.
+enum Enc : uint8_t { ENC_OFF = 0, ENCRYPTING = 1, ENC_ON = 2, DECRYPTING = 3 };
+constexpr size_t kEncPassMin = 8;
+uint8_t encState();
+const uint8_t* dataKey();           // nullptr until the password was typed
+bool encBegin(const char* pw);      // makes the key, state ENCRYPTING (the next boot converts)
+bool encSet(uint8_t state);
 
 bool isSealed(const char* stored);  // "v1:..." ?
 // aad binds the ciphertext to what it belongs to (e.g. the SSID).

@@ -52,6 +52,10 @@ wait 3500
 caption 8: Back up now. It takes a few seconds; the row then shows the date and time of the backup.
 wait 1500
 key 8
+wait 2500
+key ENTER
+wait 1500
+key ENTER
 expect 30000 [BACKUP] ok
 wait 4000
 caption 9: Restore backup lists the backups on the card, newest first.

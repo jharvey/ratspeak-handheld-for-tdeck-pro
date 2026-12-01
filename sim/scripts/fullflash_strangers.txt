@@ -1,0 +1,26 @@
+# A flood from made-up senders (each with fewer messages than are normally kept per chat) pushes
+# out only strangers' messages; a contact's and an answered chat's stay, and saving never stops.
+# Run: ratspeak-sim.exe --name fst --flashkb 1024 --fast --script scripts\fullflash_strangers.txt --quit (fresh data)
+expect 60000 [BOOT] ready
+serial wiz skip
+wait 1000
+serial contact f0f0f0f0f0f0f0f0f0f0f0f0f0f0f000 MY DAD
+wait 7000
+# 20 from the contact (#1-#20), 5 outgoing to sender 1 (#21-#25) and 5 from it (#26-#30)
+serial msgfill 20 1 200 0 0 0 0
+expect 60000 [FILL] saved 20, failed 0
+serial msgfill 5 1 200 0 4 0 1
+expect 60000 [FILL] saved 5, failed 0
+serial msgfill 5 1 200 0 0 0 1
+expect 60000 [FILL] saved 5, failed 0
+serial msgfill 300 300 200 1 0 0 10
+expect 600000 [FILL] saved 300, failed 0
+serial flash
+expect 5000 messages: ok
+serial msgfill 300 300 200 1 0 0 400
+expect 600000 [FILL] saved 300, failed 0
+serial msgfill 3 1 200 0 0 0 0
+expect 60000 [FILL] saved 3, failed 0
+serial flash
+expect 5000 messages: ok
+quit

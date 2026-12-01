@@ -23,6 +23,10 @@ key 5
 wait 800
 shot sd-01-page.png
 key 8
+wait 400
+key ENTER
+wait 300
+key ENTER
 expect 30000 [BACKUP] ok
 wait 1500
 shot sd-02-backed-up.png

@@ -75,6 +75,12 @@ public:
                         uint16_t holdOff = 0;      // creates to skip before the next removal pass
                         int64_t budget = 0;        // worst-case bytes creates may still use before the next reading
                         uint64_t effectiveTotal(uint64_t real) const { return capBytes && capBytes < real ? capBytes : real; } };
+    // Who the owner knows (saved contacts, group members): hashes, 16 bytes each, sorted. From the
+    // main loop, whenever the list changed; read by the storage task. To make room, messages of
+    // everybody else go first, all of them, oldest first: a flood from made-up senders can push
+    // out only strangers' messages, and never fills the flash for good. (A conversation the
+    // owner wrote in counts as known too.)
+    static void setKnownPeers(const uint8_t* hashes, size_t count);
     static SpaceStats& spaceStats() { static SpaceStats s; return s; }
 
     // Record index: every flash record's header (counter, direction, status, read flag,

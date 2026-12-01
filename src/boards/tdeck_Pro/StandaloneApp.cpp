@@ -94,6 +94,8 @@ __attribute__((weak)) const char* rsBuildId() { return "local build"; }
 #endif
 #include "hal/SharedSPIBus.h"
 #include "security/SecretVault.h"
+#include "security/DataCrypt.h"
+#include "security/BackupCrypt.h"
 #include "remote/ScreenMirror.h"
 #include "remote/NetConsole.h"
 #include "remote/WebSetup.h"
@@ -980,7 +982,7 @@ char g_fwName[40] = "";
 uint32_t g_fwSize = 0;
 bool g_fwInstalled = false;
 void sdToolsScan(bool force);
-void backupNow();
+void backupNow(const char* pw = nullptr);
 void backupsOpen();
 void backupPick(int i);
 void fwUpdateKey();
@@ -3993,7 +3995,7 @@ void haNewKey() {
 }
 
 enum class Entry : uint8_t { None, Message, Name, RtcField, IdleSecs, Latitude, Longitude, WifiPass,
-                             PassOld, PassNew, PassConfirm,     // Pass*: lock password (arg = purpose)
+                             PassOld, PassNew, PassConfirm, PassEnc, BackupPw, RestorePw,   // Pass*: lock password (arg = purpose)
                              Search,                            // list filter (Inbox / Contacts / Peers)
                              TcpHost, TcpPort,
                              MapNum,                            // contact page: map number
@@ -4015,7 +4017,8 @@ char    g_buf[BUF_CAP + 1] = "";
 size_t  g_bufLen = 0;
 
 bool entryActive() { return g_entry != Entry::None; }
-bool passEntry(Entry e) { return e == Entry::PassOld || e == Entry::PassNew || e == Entry::PassConfirm; }
+bool passEntry(Entry e) { return e == Entry::PassOld || e == Entry::PassNew || e == Entry::PassConfirm || e == Entry::PassEnc ||
+                            e == Entry::BackupPw || e == Entry::RestorePw; }
 bool browseMode()  { return !entryActive(); }
 bool entryNumeric() {
     return g_entry == Entry::RtcField || g_entry == Entry::IdleSecs || g_entry == Entry::TcpPort || g_entry == Entry::NetPort ||
@@ -5009,6 +5012,19 @@ void lockNoteRight() {
     g_lockUntil = 0;
 }
 
+// Switch "Encrypt stored data" (the password was checked): the next start converts (cryptGate).
+void cryptSwitch(bool on, const char* pw) {
+    if (on && strlen(pw) < vault::kEncPassMin) { toast("Longer password first (8+)"); return; }
+    const bool ok = on ? vault::encBegin(pw) : vault::encState() == vault::ENC_ON && vault::encSet(vault::DECRYPTING);
+    if (!ok) { toast("Not possible now"); return; }
+    Serial.printf("[CRYPT] %s at the next start: restarting\n", on ? "encrypt" : "decrypt");
+    saveConfig();
+    if (g_storeReady) pumpFor(40, 25);               // what is still being written
+    Serial.flush();
+    delay(200);
+    ESP.restart();
+}
+
 void lockWipe() { memset(g_lockBuf, 0, sizeof(g_lockBuf)); g_lockLen = 0; g_showPass = false; }
 
 void enterIdle();
@@ -5620,7 +5636,7 @@ void buildSettingsRows(Page p) {
         else   srow(RK_ENTRY, "Timeout (10-99999 s)", "%u s", (unsigned)g_cfg.idleSecs);
         if (passEntry(g_entry)) {
             const char* t = g_entry == Entry::PassOld ? "Current password"
-                          : g_entry == Entry::PassNew ? "New pw (4-32)" : "Repeat new pw";
+                          : g_entry == Entry::PassNew ? "New pw (4-32)" : g_entry == Entry::PassEnc ? "Lock password" : "Repeat new pw";
             srow(RK_ENTRY, t, "%s", editingSub(g_entry));
         } else {
             srow(RK_ENTRY, pw ? "Change password" : "Set password", "%s",
@@ -5866,6 +5882,9 @@ void buildSettingsRows(Page p) {
              g_storeReady ? g_msgStore.totalUnreadCount() : 0);
         srow(RK_MENU, "SD card", "%s", g_sdStatus);
         srow(RK_INFO, "Secrets key", "%s (AES-256)", vault::status());
+        e = editingSub(Entry::PassEnc);
+        if (e) srow(RK_ENTRY, "Lock password", "%s", e);
+        else srow(RK_TOGGLE, "Encrypt stored data", "%s", vault::encState() == vault::ENC_ON ? "ON: password at each start" : "OFF");
         break;
 
     case PG_SD:
@@ -5879,7 +5898,9 @@ void buildSettingsRows(Page p) {
              (sdArchiveEnabled() != g_sdArchiveActive) ? " (after reboot)" : "");
         srow(RK_ACTION, "USB drive", "%s", g_usbDrive ? "on the PC" : "card on PC");
         sdToolsScan(false);
-        if (!g_sdMounted) srow(RK_ACTION, "Back up now", "copy all to card");
+        e = editingSub(Entry::BackupPw);
+        if (e) srow(RK_ENTRY, g_entryArg == 1 ? "Password again" : "Password (8+), empty = none", "%s", e);
+        else if (!g_sdMounted) srow(RK_ACTION, "Back up now", "copy all to card");
         else if (g_bkCount) srow(RK_ACTION, "Back up now", "last %s", g_bkNames[0]);
         else srow(RK_ACTION, "Back up now", "none on card yet");
         if (!g_sdMounted) srow(RK_MENU, "Restore backup", "from the card");
@@ -5897,7 +5918,8 @@ void buildSettingsRows(Page p) {
         for (int i = 0; i < g_bkCount; i++) {
             char nm[24];
             backupPretty(g_bkNames[i], nm, sizeof(nm));
-            srow(RK_ACTION, nm, "%s", i ? "Enter twice = restore" : "newest; Enter twice");
+            if (g_entry == Entry::RestorePw && g_entryArg == i) srow(RK_ENTRY, "Password of it", "%s", editingSub(Entry::RestorePw, i));
+            else srow(RK_ACTION, nm, "%s", i ? "Enter twice = restore" : "newest; Enter twice");
         }
         break;
     }
@@ -6596,6 +6618,15 @@ void activateSetting(int idx) {
 
     case PG_STORAGE:
         if (idx == 4) pushPage(PG_SD);
+        else if (idx == 6) {
+            const bool on = vault::encState() != vault::ENC_OFF;
+            if (!datacrypt::supported()) toast("Not on this device");
+            else if (!lockHasPassword()) toast("First a password (S.4.2)");
+            else if (g_sdArchiveActive && !on) toast("First: message archive off");
+            else if (g_bat.valid && !g_bat.usb && g_bat.pct < 40) toast("Charge or plug in first");
+            else if (confirmTwice(1107, on ? "decrypt all, restart" : "encrypt all, restart"))
+                startEntry(Entry::PassEnc, nullptr, on ? 1 : 0);
+        }
         break;
 
     case PG_SD:
@@ -6610,7 +6641,9 @@ void activateSetting(int idx) {
         } else if (idx == 6) {
             usbDriveStart();
         } else if (idx == 7) {
-            backupNow();
+            if (!sdMount()) { toast("No SD card"); break; }
+            startEntry(Entry::BackupPw, nullptr, 0);
+            toast("Password, or just Enter: none");
         } else if (idx == 8) {
             backupsOpen();
         } else if (idx == 9) {
@@ -7354,6 +7387,9 @@ bool backupNs(const char* ns) {
     return !strncmp(ns, "rs_", 3) || !strcmp(ns, "gps") || !strcmp(ns, NVS_NS_IDENTITY) || !strcmp(ns, NVS_NS_MSG);
 }
 
+// The vault's record holds the sealed key of encrypted storage: it belongs to this flash only.
+bool vaultNsStays() { return vault::encState() != vault::ENC_OFF; }
+
 bool unitOnlyNs(const char* ns) {
     return !strcmp(ns, "rs_vault") || !strcmp(ns, "rs_wifi") || !strcmp(ns, "rs_bat") || !strcmp(ns, "rs_lock");
 }
@@ -7570,7 +7606,7 @@ struct NvsOut { File* f; int n; };
 
 bool nvsLine(const char* ns, const char* key, uint8_t type, const uint8_t* d, size_t len, void* ctx) {
     auto* o = (NvsOut*)ctx;
-    if (!backupNs(ns)) return true;
+    if (!backupNs(ns) || (vaultNsStays() && !strcmp(ns, "rs_vault"))) return true;
     static const char* hx = "0123456789abcdef";
     SharedSPILock l;
     o->f->printf("%s\t%s\t%u\t", ns, key, (unsigned)type);
@@ -7588,7 +7624,70 @@ bool nvsLine(const char* ns, const char* key, uint8_t type, const uint8_t* d, si
     return true;
 }
 
-void backupNow() {
+// ---- the same as one encrypted file (security/BackupCrypt.h) ----
+// Where the lines of nvs.txt go.
+struct NvsSink { backupcrypt::Writer* w; int n; bool ok; };
+
+bool nvsLineSealed(const char* ns, const char* key, uint8_t type, const uint8_t* d, size_t len, void* ctx) {
+    auto* o = (NvsSink*)ctx;
+    if (!backupNs(ns) || (vaultNsStays() && !strcmp(ns, "rs_vault"))) return true;
+    char head[64];
+    const int hn = snprintf(head, sizeof(head), "%s\t%s\t%u\t", ns, key, (unsigned)type);
+    const size_t total = (size_t)hn + 2 * len;
+    if (hn <= 0 || hn >= (int)sizeof(head) || total > 60000) { o->ok = false; return false; }
+    const uint8_t pre[3] = {'S', (uint8_t)(total >> 8), (uint8_t)total};
+    bool ok = o->w->put(pre, 3) && o->w->put(head, (size_t)hn);
+    static const char* hx = "0123456789abcdef";
+    char chunk[128];
+    size_t k = 0;
+    for (size_t i = 0; ok && i < len; i++) {
+        chunk[k++] = hx[d[i] >> 4];
+        chunk[k++] = hx[d[i] & 15];
+        if (k == sizeof(chunk)) { ok = o->w->put(chunk, k); k = 0; }
+    }
+    if (ok && k) ok = o->w->put(chunk, k);
+    memset(chunk, 0, sizeof(chunk));
+    o->ok = ok;
+    if (ok) o->n++;
+    return ok;
+}
+
+bool copyFlashSealed(const char* fdir, backupcrypt::Writer& w, CopyStats& st) {
+    File d = g_flash.openDir(fdir);
+    if (!d || !d.isDirectory()) return false;
+    bool ok = true;
+    for (File e = d.openNextFile(); e && ok; e = d.openNextFile()) {
+        char fp[160];
+        joinPath(fp, sizeof(fp), fdir, e.name());
+        if (e.isDirectory()) { e.close(); ok = copyFlashSealed(fp, w, st); continue; }
+        const uint32_t size = (uint32_t)e.size();
+        const size_t pl = strlen(fp);
+        const uint8_t pre[3] = {'F', (uint8_t)(pl >> 8), (uint8_t)pl};
+        ok = w.put(pre, 3) && w.put(fp, pl) && w.put(&size, 4);
+        uint8_t* b = sysBuf();
+        ok = ok && b;
+        for (uint32_t left = size; ok && left;) {
+            size_t n;
+            { SharedSPILock l; n = e.read(b, left < kSysBuf ? left : kSysBuf); }
+            if (!n) { ok = false; break; }
+            ok = w.put(b, n);
+            left -= n;
+            st.bytes += n;
+            copyProgress(st);
+            yield();
+        }
+        e.close();
+        st.files++;
+        if (!ok) Serial.printf("[BACKUP] copy failed: %s\n", fp);
+    }
+    d.close();
+    return ok;
+}
+
+// pw: a password (8+) makes one encrypted file, nullptr the open form (files and nvs.txt).
+void backupNow(const char* pw) {
+    if (!pw && vault::encState() != vault::ENC_OFF) { toast("Needs a backup password"); Serial.println("[BACKUP] storage is encrypted: backup <password, 8+>"); return; }
+    if (pw && strlen(pw) < backupcrypt::kMinPass) { toast("Password: 8+ chars"); Serial.println("[BACKUP] password: 8 or more characters"); return; }
     if (g_usbDrive) { toast("USB drive mode is on"); return; }
     if (!sdMount()) { toast("No SD card"); return; }
     char stamp[24], dir[48], sub[64];
@@ -7601,7 +7700,7 @@ void backupNow() {
     for (int k = 2; g_sdStore.exists(dir) && k < 100; k++) snprintf(dir, sizeof(dir), "%s/%s-%d", kBackupRoot, stamp, k);
     const uint64_t used = g_flash.usedBytes();
     if (g_sdStore.totalBytes() - g_sdStore.usedBytes() < used + (1u << 20)) { toast("SD card full"); return; }
-    snprintf(sub, sizeof(sub), "%s/flash", dir);
+    snprintf(sub, sizeof(sub), pw ? "%s" : "%s/flash", dir);
     if (!g_sdStore.ensureDir(sub)) { toast("Cannot write the card"); return; }
 
     const uint32_t t0 = millis();
@@ -7609,9 +7708,23 @@ void backupNow() {
     st.total = used;
     st.title = "Back up";
     sysScreen("Back up", "Backing up...", "0%", "Keep the card in");
-    bool ok = copyFlashToSd("/", sub, st);
     NvsOut no{nullptr, 0};
-    if (ok) {
+    bool ok = true;
+    if (pw) {
+        char path[64];
+        snprintf(path, sizeof(path), "%s/data.rsb", dir);
+        File f = g_sdStore.openFile(path, FILE_WRITE);
+        backupcrypt::Writer w;
+        ok = f && w.begin(&f, pw) && copyFlashSealed("/", w, st);
+        NvsSink ns{&w, 0, true};
+        ok = ok && sysimg::nvsForEach(nvsLineSealed, &ns) >= 0 && ns.ok;
+        ok = ok && w.put("E", 1) && w.end();
+        no.n = ns.n;
+        if (f) { SharedSPILock l; f.close(); }
+    } else {
+        ok = copyFlashToSd("/", sub, st);
+    }
+    if (ok && !pw) {
         char path[64];
         snprintf(path, sizeof(path), "%s/nvs.txt", dir);
         File f = g_sdStore.openFile(path, FILE_WRITE);
@@ -7626,12 +7739,13 @@ void backupNow() {
         File f = g_sdStore.openFile(path, FILE_WRITE);
         if (f) {
             SharedSPILock l;
-            f.printf("ratspeak-backup 1\nname %s\nmac %s\nbuilt %s %s\nfiles %lu\nbytes %llu\nsettings %d\ncomplete 1\n",
+            if (pw) f.printf("ratspeak-backup 2\nencrypted 1\nmac %s\ncomplete 1\n", mac);   // nothing about what is in it
+            else f.printf("ratspeak-backup 1\nname %s\nmac %s\nbuilt %s %s\nfiles %lu\nbytes %llu\nsettings %d\ncomplete 1\n",
                      g_selfName, mac, __DATE__, __TIME__, (unsigned long)st.files, (unsigned long long)st.bytes, no.n);
             f.close();
         } else ok = false;
     }
-    Serial.printf("[BACKUP] %s %s: %lu files, %lu KB, %d settings, %lu ms\n", ok ? "ok" : "FAILED", dir,
+    Serial.printf("[BACKUP] %s%s %s: %lu files, %lu KB, %d settings, %lu ms\n", ok ? "ok" : "FAILED", pw ? " (encrypted)" : "", dir,
                   (unsigned long)st.files, (unsigned long)(st.bytes >> 10), no.n, (unsigned long)(millis() - t0));
     g_sdToolsScanAt = 0;
     g_fullRefreshReq = true;
@@ -7645,6 +7759,56 @@ void backupsOpen() {
     sdToolsScan(true);
     if (!g_bkCount) { toast("No backups in /backups"); return; }
     pushPage(PG_BACKUPS);
+}
+
+// The key of an encrypted backup on its way over the restart: in RTC memory, never in the flash.
+#if defined(SIMULATOR)
+struct RestoreKey { uint32_t magic; uint8_t key[32]; uint32_t sum; };
+void restoreKeyPut(const RestoreKey& k) { Preferences p; if (p.begin("sim_rtc", false)) { p.putBytes("k", &k, sizeof(k)); p.end(); } }
+bool restoreKeyGet(RestoreKey& k) {
+    Preferences p;
+    if (!p.begin("sim_rtc", false)) return false;
+    const bool ok = p.getBytes("k", &k, sizeof(k)) == sizeof(k);
+    p.clear();
+    p.end();
+    return ok;
+}
+#else
+struct RestoreKey { uint32_t magic; uint8_t key[32]; uint32_t sum; };
+RTC_NOINIT_ATTR RestoreKey g_restoreKey;
+void restoreKeyPut(const RestoreKey& k) { g_restoreKey = k; }
+bool restoreKeyGet(RestoreKey& k) { k = g_restoreKey; memset(&g_restoreKey, 0, sizeof(g_restoreKey)); return true; }
+#endif
+constexpr uint32_t kRestoreKeyMagic = 0x4B425352;
+uint32_t restoreKeySum(const RestoreKey& k) {
+    uint32_t s = 0x811C9DC5;
+    for (uint8_t b : k.key) s = (s ^ b) * 16777619u;
+    return s;
+}
+
+// An encrypted backup: the password is checked here, its key goes over the restart.
+bool backupEncrypted(int i) {
+    char path[64];
+    snprintf(path, sizeof(path), "%s/%s/info.txt", kBackupRoot, g_bkNames[i]);
+    return g_sdStore.readString(path).indexOf("encrypted 1") >= 0;
+}
+
+bool backupUnlock(int i, const char* pw) {
+    char path[64];
+    snprintf(path, sizeof(path), "%s/%s/data.rsb", kBackupRoot, g_bkNames[i]);
+    File f = g_sdStore.openFile(path, FILE_READ);
+    if (!f) return false;
+    RestoreKey k = {kRestoreKeyMagic, {}, 0};
+    bool ok;
+    {
+        backupcrypt::Reader r;
+        ok = r.begin(&f) && r.keyFromPassword(pw, k.key);
+    }
+    { SharedSPILock l; f.close(); }
+    k.sum = restoreKeySum(k);
+    if (ok) restoreKeyPut(k);
+    memset(&k, 0, sizeof(k));
+    return ok;
 }
 
 [[noreturn]] void restoreRequest(int i) {
@@ -7668,7 +7832,86 @@ void backupPick(int i) {
     snprintf(path, sizeof(path), "%s/%s/info.txt", kBackupRoot, g_bkNames[i]);
     if (g_sdStore.readString(path).indexOf("complete 1") < 0) { toast("Backup incomplete: skip"); return; }
     if (!askTwice(100 + i, "replaces all")) return;
+    if (backupEncrypted(i)) { startEntry(Entry::RestorePw, nullptr, i); return; }
     restoreRequest(i);
+}
+
+// One line of nvs.txt ("namespace \t key \t type \t hex") back into the settings. 1 = written.
+int restoreNvsLine(const String& line, bool same) {
+    int done = 0;
+    const int t1 = line.indexOf('\t'), t2 = line.indexOf('\t', t1 + 1), t3 = line.indexOf('\t', t2 + 1);
+    if (t1 <= 0 || t2 <= t1 || t3 <= t2) return 0;
+    const String ns = line.substring(0, t1), key = line.substring(t1 + 1, t2);
+    if (!backupNs(ns.c_str()) || (!same && unitOnlyNs(ns.c_str()))) return 0;
+    if (vaultNsStays() && ns == "rs_vault") return 0;
+    const uint8_t type = (uint8_t)line.substring(t2 + 1, t3).toInt();
+    const char* hex = line.c_str() + t3 + 1;
+    size_t hl = strlen(hex);
+    while (hl && (hex[hl - 1] == '\r' || hex[hl - 1] == ' ')) hl--;
+    const size_t len = hl / 2;
+    uint8_t* buf = (uint8_t*)malloc(len ? len : 1);
+    if (!buf) return 0;
+    bool good = true;
+    for (size_t i = 0; i < len && good; i++) {
+        int v = 0;
+        for (int k = 0; k < 2; k++) {
+            const char ch = hex[2 * i + k];
+            const int d = isdigit((unsigned char)ch) ? ch - '0' : (ch >= 'a' && ch <= 'f') ? ch - 'a' + 10 : -1;
+            if (d < 0) good = false;
+            v = v * 16 + d;
+        }
+        buf[i] = (uint8_t)v;
+    }
+    if (good && sysimg::nvsPut(ns.c_str(), key.c_str(), type, buf, len)) done = 1;
+    else Serial.printf("[RESTORE] setting not restored: %s/%s\n", ns.c_str(), key.c_str());
+    free(buf);
+    return done;
+}
+
+// The entries of an encrypted backup (verified before): files, then settings.
+bool restoreSealed(backupcrypt::Reader& r, bool same, CopyStats& st, int& put) {
+    uint8_t* b = sysBuf();
+    if (!b) return false;
+    for (;;) {
+        uint8_t what = 0, l2[2];
+        if (!r.get(&what, 1)) return false;
+        if (what == 'E') return r.atEnd();
+        if (!r.get(l2, 2)) return false;
+        const size_t len = (size_t)l2[0] << 8 | l2[1];
+        if (what == 'S') {
+            char* t = (char*)heap_caps_malloc(len + 1, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+            if (!t) return false;
+            const bool ok = r.get(t, len);
+            t[len] = 0;
+            if (ok) put += restoreNvsLine(String(t), same);
+            memset(t, 0, len);
+            free(t);
+            if (!ok) return false;
+            continue;
+        }
+        char fp[160];
+        uint32_t size = 0;
+        if (what != 'F' || len < 2 || len >= sizeof(fp) || !r.get(fp, len) || !r.get(&size, 4)) return false;
+        fp[len] = 0;
+        if (fp[0] != '/' || strstr(fp, "..")) return false;
+        char dir[160];
+        strlcpy(dir, fp, sizeof(dir));
+        char* slash = strrchr(dir, '/');
+        if (slash && slash != dir) { *slash = 0; if (!g_flash.ensureDir(dir)) return false; }
+        File out = g_flash.openFile(fp, FILE_WRITE);
+        if (!out) return false;
+        bool ok = true;
+        for (uint32_t left = size; ok && left;) {
+            const size_t n = left < kSysBuf ? left : kSysBuf;
+            ok = r.get(b, n) && out.write(b, n) == n;
+            left -= n;
+            st.bytes += n;
+            yield();
+        }
+        out.close();
+        if (!ok) return false;
+        st.files++;
+    }
 }
 
 // Restore asked for before the restart: runs before the flash or NVS is used, then restarts.
@@ -7698,12 +7941,26 @@ void restoreAtBoot() {
         macHex(mine);
         const int mi = info.indexOf("mac ");
         same = mi >= 0 && info.substring(mi + 4, mi + 16).equalsIgnoreCase(mine);
+        // An encrypted one: the whole file must be good before anything is wiped.
+        const bool sealed = info.indexOf("encrypted 1") >= 0;
+        File sf;
+        backupcrypt::Reader rd;
+        if (sealed) {
+            RestoreKey k = {};
+            const bool have = restoreKeyGet(k) && k.magic == kRestoreKeyMagic && k.sum == restoreKeySum(k);
+            snprintf(path, sizeof(path), "%s/data.rsb", dir);
+            sf = g_sdStore.openFile(path, FILE_READ);
+            bool good = have && sf && rd.begin(&sf) && rd.checkKey(k.key);
+            if (good) { rd.useKey(k.key); good = rd.verify(); }
+            memset(&k, 0, sizeof(k));
+            if (!good) { snprintf(msg, sizeof(msg), have ? "Restore: backup damaged" : "Restore: password again"); break; }
+        }
         if (!g_flash.begin() && !recoverCorruptLittleFS()) { snprintf(msg, sizeof(msg), "Restore: flash failed"); break; }
 
         // 1. Files: wipe, copy back.
         if (!wipeFlashDir("/")) { snprintf(msg, sizeof(msg), "Restore: flash wipe failed"); break; }
         snprintf(path, sizeof(path), "%s/flash", dir);
-        if (!copySdToFlash(path, "/", st)) { snprintf(msg, sizeof(msg), "Restore: copy failed"); break; }
+        if (!sealed && !copySdToFlash(path, "/", st)) { snprintf(msg, sizeof(msg), "Restore: copy failed"); break; }
 
         // 2. NVS: wipe our namespaces (not the unit-only ones on another unit), then put back.
         char names[32][16];
@@ -7716,38 +7973,21 @@ void restoreAtBoot() {
             return true;
         }, &c);
         for (int i = 0; i < nn; i++)
-            if (backupNs(names[i]) && (same || !unitOnlyNs(names[i]))) sysimg::nvsEraseNamespace(names[i]);
+            if (backupNs(names[i]) && (same || !unitOnlyNs(names[i])) && !(vaultNsStays() && !strcmp(names[i], "rs_vault")))
+                sysimg::nvsEraseNamespace(names[i]);
+        if (sealed) {
+            const bool good = restoreSealed(rd, same, st, put);
+            { SharedSPILock l; sf.close(); }
+            snprintf(msg, sizeof(msg), !good ? "Restore: copy failed" : same ? "Backup restored" : "Restored (Wi-Fi pw not moved)");
+            break;
+        }
         snprintf(path, sizeof(path), "%s/nvs.txt", dir);
         File f = g_sdStore.openFile(path, FILE_READ);
         if (!f) { snprintf(msg, sizeof(msg), "Restore: no settings file"); break; }
         for (;;) {
             String line;
             { SharedSPILock l; if (!f.available()) break; line = f.readStringUntil('\n'); }
-            const int t1 = line.indexOf('\t'), t2 = line.indexOf('\t', t1 + 1), t3 = line.indexOf('\t', t2 + 1);
-            if (t1 <= 0 || t2 <= t1 || t3 <= t2) continue;
-            const String ns = line.substring(0, t1), key = line.substring(t1 + 1, t2);
-            if (!backupNs(ns.c_str()) || (!same && unitOnlyNs(ns.c_str()))) continue;
-            const uint8_t type = (uint8_t)line.substring(t2 + 1, t3).toInt();
-            const char* hex = line.c_str() + t3 + 1;
-            size_t hl = strlen(hex);
-            while (hl && (hex[hl - 1] == '\r' || hex[hl - 1] == ' ')) hl--;
-            const size_t len = hl / 2;
-            uint8_t* buf = (uint8_t*)malloc(len ? len : 1);
-            if (!buf) continue;
-            bool good = true;
-            for (size_t i = 0; i < len && good; i++) {
-                int v = 0;
-                for (int k = 0; k < 2; k++) {
-                    const char ch = hex[2 * i + k];
-                    const int d = isdigit((unsigned char)ch) ? ch - '0' : (ch >= 'a' && ch <= 'f') ? ch - 'a' + 10 : -1;
-                    if (d < 0) good = false;
-                    v = v * 16 + d;
-                }
-                buf[i] = (uint8_t)v;
-            }
-            if (good && sysimg::nvsPut(ns.c_str(), key.c_str(), type, buf, len)) put++;
-            else Serial.printf("[RESTORE] setting not restored: %s/%s\n", ns.c_str(), key.c_str());
-            free(buf);
+            put += restoreNvsLine(line, same);
         }
         { SharedSPILock l; f.close(); }
         snprintf(msg, sizeof(msg), same ? "Backup restored" : "Restored (Wi-Fi pw not moved)");
@@ -9835,6 +10075,24 @@ void webOpen(bool hotspot) {
     g_lastInputMs = millis();
     g_fullRefreshReq = true;
     requestRedraw();
+}
+
+// The storage makes room with strangers' messages first: tell it who is known.
+void knownPeersTick() {
+    static uint32_t last = 0;
+    if (!g_storeReady || (last && millis() - last < 5000)) return;
+    last = millis() | 1;
+    std::vector<uint8_t> all;
+    for (const auto& node : g_announceMgr.nodes())
+        if (node.saved && node.hash.size() == 16) all.insert(all.end(), node.hash.data(), node.hash.data() + 16);
+    for (int i = 0; i < g_grpCount; i++)
+        for (int k = 0; k < g_grp[i].n; k++) all.insert(all.end(), g_grp[i].m[k], g_grp[i].m[k] + 16);
+    uint32_t sum = (uint32_t)all.size();
+    for (size_t i = 0; i < all.size(); i++) sum = sum * 31 + all[i];
+    static uint32_t was = 0xFFFFFFFF;
+    if (sum == was) return;
+    was = sum;
+    handheld::storage::MessageTransactions::setKnownPeers(all.data(), all.size() / 16);
 }
 
 void webTick() {
@@ -16114,6 +16372,7 @@ void commitEntry() {
         lockNoteRight();
         if (g_entryArg == 1) {
             endEntry();
+            if (vault::encState() != vault::ENC_OFF) { toast("First: encryption off (S.11.7)"); return; }
             if (!vault::setPassword(nullptr)) { toast("Vault error"); return; }
             wifiSaveAll();                       // re-seal saved WiFi passwords with the new key
             if (g_cfg.idleMode == 2) { g_cfg.idleMode = 1; saveConfig(); }
@@ -16127,6 +16386,7 @@ void commitEntry() {
     }
     case Entry::PassNew: {                       // arg 0 = set/change, 2 = then lock on idle
         if (g_bufLen < kLockPassMin) { toast("Password: 4+ chars"); return; }
+        if (vault::encState() != vault::ENC_OFF && g_bufLen < vault::kEncPassMin) { toast("Encrypted data: 8+ chars"); return; }
         char keep[33];
         strlcpy(keep, g_buf, sizeof(keep));
         const int arg = g_entryArg;
@@ -16156,6 +16416,58 @@ void commitEntry() {
         Serial.println("[LOCK] password set");
         toast(arg == 2 ? "Password set; lock on" : "Password set");
         return;
+    }
+    case Entry::PassEnc: {                       // S.11.7: arg 0 = encryption on, 1 = off
+        if (lockWaitS()) { toast("Wrong too often: wait %u s", (unsigned)lockWaitS()); return; }
+        if (!vault::checkPassword(g_buf)) { lockNoteWrong(); endEntry(); toast("Wrong password"); return; }
+        lockNoteRight();
+        char pw[33];
+        strlcpy(pw, g_buf, sizeof(pw));
+        const bool off = g_entryArg == 1;
+        endEntry();
+        cryptSwitch(!off, pw);
+        memset(pw, 0, sizeof(pw));
+        return;
+    }
+    case Entry::BackupPw: {                      // S.11.5 Back up now: arg 0 = password, 1 = again
+        if (g_entryArg == 0 && !g_bufLen) {
+            if (vault::encState() != vault::ENC_OFF) { toast("Needs a password (8+)"); return; }
+            if (!confirmTwice(1158, "NOT encrypted")) return;
+            endEntry();
+            backupNow();
+            return;
+        }
+        if (g_entryArg == 0) {
+            if (g_bufLen < backupcrypt::kMinPass) { toast("Password: 8+ chars"); return; }
+            char keep[33];
+            strlcpy(keep, g_buf, sizeof(keep));
+            startEntry(Entry::BackupPw, nullptr, 1);
+            memcpy(g_passNew, keep, sizeof(g_passNew));
+            memset(keep, 0, sizeof(keep));
+            return;
+        }
+        if (strcmp(g_buf, g_passNew) != 0) {
+            endEntry();
+            startEntry(Entry::BackupPw, nullptr, 0);
+            toast("No match: type it again");
+            return;
+        }
+        char pw[33];
+        strlcpy(pw, g_passNew, sizeof(pw));
+        endEntry();
+        backupNow(pw);
+        memset(pw, 0, sizeof(pw));
+        return;
+    }
+    case Entry::RestorePw: {                     // S.11.5 Restore backup: arg = which
+        const int i = g_entryArg;
+        char pw[33];
+        strlcpy(pw, g_buf, sizeof(pw));
+        endEntry();
+        const bool ok = i < g_bkCount && backupUnlock(i, pw);
+        memset(pw, 0, sizeof(pw));
+        if (!ok) { toast("Wrong password"); return; }
+        restoreRequest(i);
     }
     case Entry::WifiPass: {
         if (g_bufLen > 0 && g_bufLen < 8) { toast("Password: 8+ chars"); return; }
@@ -18885,6 +19197,15 @@ void handleSerialLine(char* p) {
         Serial.printf("[VM] open %d rec %d len %u: %s\n", g_vmOpen, g_vmRec, (unsigned)g_vmLen, g_vmStatus);
         return;
     }
+    if (!strncmp(p, "crypt ", 6)) {                    // crypt on|off <lock password> (USB only; bench)
+        if (g_fromNet) { Serial.println("[CRYPT] on the USB console or S.11.7 only"); return; }
+        const bool on = !strncmp(p + 6, "on ", 3);
+        const char* pw = p + (on ? 9 : 10);
+        if ((!on && strncmp(p + 6, "off ", 4)) || !lockHasPassword() || lockWaitS()) { Serial.println("[CRYPT] crypt on|off <lock password>"); return; }
+        if (!vault::checkPassword(pw)) { lockNoteWrong(); Serial.println("[CRYPT] wrong password"); return; }
+        cryptSwitch(on, pw);
+        return;
+    }
     if (!strncmp(p, "web", 3) && (!p[3] || p[3] == ' ')) { webConsole(p); return; }   // setup page
     if (!strncmp(p, "wt ", 3)) {                       // wt call <32 hex> | wt answer | wt talk | wt hang
         if (!strncmp(p + 3, "hotspot", 7)) {     // wt hotspot: leave the WiFi so the next call makes a hotspot
@@ -19856,15 +20177,20 @@ void handleSerialLine(char* p) {
             Serial.printf("[BOOTTIME] %6lu ms %s\n", (unsigned long)g_bootMarks[i].ms, g_bootMarks[i].phase);
     } else if (!strcmp(p, "backup")) {
         backupNow();
+    } else if (!strncmp(p, "backup ", 7)) {            // backup <password>: one encrypted file
+        backupNow(p + 7);
     } else if (!strncmp(p, "restore ", 8)) {
         // "restore <folder name in /backups> | newest": as S.11.5 > Restore backup, without
         // asking twice.
         sdMount();
         sdToolsScan(true);
         int i = 0;
-        if (strcmp(p + 8, "newest")) while (i < g_bkCount && strcmp(g_bkNames[i], p + 8)) i++;
-        if (i == g_bkCount) Serial.printf("[RESTORE] no backup %s\n", p + 8);
-        else restoreRequest(i);
+        char which[40] = "", pw[40] = "";
+        sscanf(p + 8, "%39s %39s", which, pw);
+        if (strcmp(which, "newest")) while (i < g_bkCount && strcmp(g_bkNames[i], which)) i++;
+        if (i >= g_bkCount) Serial.printf("[RESTORE] no backup %s\n", which);
+        else if (backupEncrypted(i) && !backupUnlock(i, pw)) Serial.println("[RESTORE] restore <name> <password>: wrong password");
+        else { memset(pw, 0, sizeof(pw)); restoreRequest(i); }
     } else if (!strcmp(p, "sdtools")) {
         sdMount();
         sdToolsScan(true);
@@ -20018,10 +20344,11 @@ void handleSerialLine(char* p) {
         // outgoing messages with that status instead (3 sent, 6 unconfirmed), ageS seconds old.
         // Stops at the first failed save and prints flash use.
         using namespace handheld::storage;
-        int count = 0, peers = 4, bytes = 200, unread = 0, outStatus = 0, ageS = 0;
-        sscanf(p + 8, "%d %d %d %d %d %d", &count, &peers, &bytes, &unread, &outStatus, &ageS);
+        // "first" (7th): number of the first fake sender (their address: f0 x 14, then 2 bytes).
+        int count = 0, peers = 4, bytes = 200, unread = 0, outStatus = 0, ageS = 0, first = 0;
+        sscanf(p + 8, "%d %d %d %d %d %d %d", &count, &peers, &bytes, &unread, &outStatus, &ageS, &first);
         const bool outgoing = outStatus >= 1 && outStatus <= 6;
-        peers = peers < 1 ? 1 : (peers > 200 ? 200 : peers);
+        peers = peers < 1 ? 1 : (peers > 5000 ? 5000 : peers);
         bytes = bytes < 1 ? 1 : (bytes > 3000 ? 3000 : bytes);
         std::string body(bytes, 'x');
         int saved = 0, failed = 0;
@@ -20029,7 +20356,8 @@ void handleSerialLine(char* p) {
         for (int i = 0; i < count; i++) {
             Request rq; rq.operation = outgoing ? Operation::CreateOutgoing : Operation::CreateIncoming;
             rq.key.incoming = !outgoing;
-            memset(rq.key.peer, 0xF0, 16); rq.key.peer[15] = (uint8_t)(i % peers);
+            memset(rq.key.peer, 0xF0, 16); rq.key.peer[15] = (uint8_t)(first + i % peers);
+            if (first + i % peers > 255) rq.key.peer[14] = (uint8_t)((first + i % peers) >> 8);
             uint8_t self[16];
             for (int b = 0; b < 16; b++) { unsigned v = 0; sscanf(g_destHex + 2 * b, "%2x", &v); self[b] = (uint8_t)v; }
             memcpy(rq.source, outgoing ? self : rq.key.peer, 16);
@@ -20692,6 +21020,164 @@ void vaultWait() {
     Serial.printf("[VAULT] ready (waited %lu ms)\n", (unsigned long)(millis() - t0));
 }
 
+// ---- Encrypted storage: the password at the start (security/DataCrypt) -------------------------
+// With "Encrypt stored data" on (S.11.7) nothing can be opened before the password is typed: the
+// radio waits here, before the storage and the radio chip are started. On the keys, or on the USB
+// console "unlock <password>". Wrong tries count as at the lock. Then, if it was just switched on
+// or off, everything is converted.
+void cryptScreen(const char* note) {
+    clearRoot();
+    label(0, 40, W, 22, "RatSpeak", true);
+    label(0, 66, W, 18, "Storage is encrypted");
+    int y = 94;
+    for (int i = 0; i < 10 && y < 170; i++) {                // who to give it back to
+        if (!g_cfg.found[i][0] || g_cfg.idleScreen != IDLE_FOUND) continue;
+        label(0, y, W, 18, g_cfg.found[i]);
+        y += 18;
+    }
+    label(0, 184, W, 18, "Type password, Enter");
+    box(20, 206, W - 40, 30, 2);
+    char line[48];
+    const size_t n = g_lockLen < 24 ? g_lockLen : 24;
+    for (size_t i = 0; i < n; i++) line[i] = g_showPass ? g_lockBuf[g_lockLen - n + i] : '*';
+    line[n] = '_';
+    line[n + 1] = 0;
+    label(20, 206, W - 40, 30, line, true);
+    label(0, 244, W, 18, note ? note : "", true);
+    label(0, 274, W, 18, g_showPass ? "MIC = hide password" : "MIC = show password");
+    label(0, 292, W, 18, "No messages until then");
+    lv_refr_now(nullptr);
+    g_display.refreshIfDirty();
+}
+
+void cryptProgress(int pct) {
+    static int shown = -10;
+    Serial.printf("[CRYPT] %d%%\n", pct);
+    if (pct < 100 && pct - shown < 10) return;
+    shown = pct;
+    char l[16];
+    snprintf(l, sizeof(l), "%d%%", pct);
+    sysScreen("Stored data", vault::encState() == vault::DECRYPTING ? "Decrypting..." : "Encrypting...", l, "Keep it on (about 3 minutes)");
+}
+
+void vaultWait();
+
+void cryptGate() {
+    if (vault::encState() == vault::ENC_OFF) return;
+    vaultWait();
+    lockLoadFails();
+    g_kbOk = g_kb.begin();
+    lockWipe();
+    Serial.println("[CRYPT] storage is encrypted: waiting for the password (console: unlock <password>)");
+    g_fullRefreshReq = false;
+    char note[40] = "";
+    char cmd[64];
+    size_t cmdLen = 0;
+    bool draw = true;
+    uint32_t lastWait = 0;
+    uint32_t lastKey = millis();
+    while (!vault::dataKey()) {
+        bool go = false;
+        readKeyboardIntoQueue();
+        while (g_keyqTail != g_keyqHead) {
+            const KeyEvent ev = g_keyq[g_keyqTail];
+            g_keyqTail = (uint8_t)((g_keyqTail + 1) % KEYQ_CAP);
+            lastKey = millis();
+            draw = true;
+            if (ev.up) { lockWipe(); continue; }
+            if (ev.enter) { go = g_lockLen > 0; continue; }
+            if (ev.del) { if (g_lockLen) g_lockBuf[--g_lockLen] = 0; continue; }
+            if (ev.fn) { g_showPass = !g_showPass; continue; }
+            char c = ev.space ? ' ' : ev.character;
+            if (c < 32 || c > 126 || g_lockLen >= kLockPassMax) continue;
+            if (ev.alt && isalpha((unsigned char)c)) c = isupper((unsigned char)c) ? (char)tolower(c) : (char)toupper(c);
+            g_lockBuf[g_lockLen++] = c;
+            g_lockBuf[g_lockLen] = 0;
+        }
+        while (Serial.available()) {
+            const char c = (char)Serial.read();
+            if (c != '\n' && c != '\r') { if (cmdLen + 1 < sizeof(cmd)) cmd[cmdLen++] = c; continue; }
+            cmd[cmdLen] = 0;
+            if (!strncmp(cmd, "unlock ", 7)) {
+                strlcpy(g_lockBuf, cmd + 7, sizeof(g_lockBuf));
+                g_lockLen = strlen(g_lockBuf);
+                go = g_lockLen > 0;
+            } else if (cmdLen) {
+                Serial.println("[CRYPT] waiting for the password (unlock <password>)");
+            }
+            memset(cmd, 0, sizeof(cmd));
+            cmdLen = 0;
+        }
+        const uint32_t wait = lockWaitS();
+        if (go && wait) { go = false; lockWipe(); draw = true; }
+        if (go) {
+            cryptScreen("Checking...");
+            const bool ok = vault::unlock(g_lockBuf);
+            lockWipe();
+            if (ok && vault::dataKey()) { lockNoteRight(); break; }
+            if (!ok) { lockNoteWrong(); snprintf(note, sizeof(note), "Wrong password (%u)", (unsigned)g_lockFails); }
+            else snprintf(note, sizeof(note), "The key is damaged");
+            draw = true;
+        }
+        if (wait && (draw || (lastWait - wait >= 5 && lastWait > wait))) {
+            snprintf(note, sizeof(note), "Wrong %u times: wait %u s", (unsigned)g_lockFails, (unsigned)wait);
+            draw = true;
+        }
+        if (!wait && lastWait) { note[0] = 0; draw = true; }
+        if (draw || !wait) lastWait = wait;
+        if (draw) { cryptScreen(note); draw = false; }
+#if !defined(SIMULATOR)
+        if (millis() - lastKey > 30000 && !HWCDC::isPlugged()) {      // save the battery; a key wakes it
+            gpio_wakeup_enable((gpio_num_t)KB_INT, GPIO_INTR_LOW_LEVEL);
+            esp_sleep_enable_gpio_wakeup();
+            esp_sleep_enable_timer_wakeup(1000000);
+            esp_light_sleep_start();
+            gpio_wakeup_disable((gpio_num_t)KB_INT);
+        }
+#endif
+        delay(30);
+    }
+    Serial.println("[CRYPT] password ok");
+    datacrypt::setKey(vault::dataKey());
+    const uint8_t st = vault::encState();
+    if (st == vault::ENCRYPTING || st == vault::DECRYPTING) {
+        const bool enc = st == vault::ENCRYPTING;
+        cryptProgress(0);
+        const uint32_t t0 = millis();
+        if (!datacrypt::convert(enc, cryptProgress)) {
+            sysScreen("Stored data", "Stopped: flash error", "Restart to try again", nullptr);
+            for (;;) delay(1000);
+        }
+        datacrypt::convertSettings(enc);
+        vault::encSet(enc ? vault::ENC_ON : vault::ENC_OFF);
+        datacrypt::convertDone();
+        Serial.printf("[CRYPT] %s in %lu s\n", enc ? "encrypted" : "decrypted", (unsigned long)((millis() - t0) / 1000));
+        if (!enc) datacrypt::setKey(nullptr);
+        // The spare copies of old data: the core dump (the vault's copy sits in its last 4 KB).
+        Preferences p;
+        if (p.begin("rs_restore", false)) { p.putString("msg", enc ? "Stored data is encrypted" : "Encryption is off"); p.end(); }
+    }
+#if !defined(SIMULATOR)
+    if (vault::encState() == vault::ENC_ON) {              // a crash may have left RAM contents there
+        const esp_partition_t* cd = esp_partition_find_first(ESP_PARTITION_TYPE_DATA, ESP_PARTITION_SUBTYPE_DATA_COREDUMP, nullptr);
+        uint32_t first = 0xFFFFFFFF;
+        if (cd && esp_partition_read(cd, 0, &first, 4) == ESP_OK && first != 0xFFFFFFFF)
+            esp_partition_erase_range(cd, 0, cd->size - 0x1000);
+    }
+#endif
+    // The private settings were unreadable until now: once more, without turning the clock back.
+    const time_t now = time(nullptr);
+    g_cfgFresh = false;
+    loadConfig();
+    if (time(nullptr) < now) { struct timeval tv = {now, 0}; settimeofday(&tv, nullptr); }
+    outboxLoad();
+    grpLoad();
+    g_selfName[0] = 0;
+    loadSelfName();
+    applyTz();
+    drawBootSplash();
+}
+
 bool begin() {
     Serial.println();
     Serial.println("========================================");
@@ -20700,6 +21186,8 @@ bool begin() {
     Serial.println("========================================");
     bootMark("start");
     sysimg::bootCheck();
+    vault::load();
+    datacrypt::boot(vault::encState());        // before any private setting is read
     loadConfig();
     outboxLoad();
     grpLoad();
@@ -20778,6 +21266,7 @@ bool begin() {
     if (stayOff) { offDrawScreen(); offSleep(); }
     drawBootSplash();
     bootMark("display, splash");
+    cryptGate();                        // encrypted storage: waits for the password
 
 #if defined(RS_NO_RADIO) && RS_NO_RADIO
     Serial.println("[BOOT] radio DISABLED (RS_NO_RADIO build) - LoRa powered off, no transmit");
@@ -20803,7 +21292,7 @@ bool begin() {
     spiBusIdle();
     g_display.setBusyCallback(onPanelBusy);
 
-    g_kbOk = g_kb.begin();
+    if (!g_kbOk) g_kbOk = g_kb.begin();
     applyKeyLight();
     keyboardSetNumLayer(false);
 
@@ -20832,7 +21321,7 @@ bool begin() {
     gpsApplyPower();
     vaultWait();                          // custom password -> stays locked until typed
     lockLoadFails();
-    if (lockHasPassword()) { g_locked = true; Serial.println("[LOCK] boot locked (password set)"); }
+    if (lockHasPassword() && !vault::unlocked()) { g_locked = true; Serial.println("[LOCK] boot locked (password set)"); }
     bootNvsSetU8("lock", lockHasPassword() ? 1 : 0);   // the next boot screen shows LOCKED too
     if (vault::unlocked()) wifiLoad();    // else after unlock (lockTry)
     tcpLoad();
@@ -20971,6 +21460,7 @@ void loop() {
     SLOW_STEP("havoice", haVoiceTick());
     SLOW_STEP("walkie", walkieTick());
     SLOW_STEP("web", webTick());
+    knownPeersTick();
     SLOW_STEP("cot", cotTick());
     SLOW_STEP("vm", vmTick());
     SLOW_STEP("gpsPoll", gpsPoll());

@@ -5,6 +5,7 @@
 #include <string>
 #include <vector>
 #include <array>
+#include <mutex>
 #include <algorithm>
 #include <cerrno>
 #include <time.h>
@@ -1413,10 +1414,29 @@ static bool outgoingRemovable(const StoredRecordHeader& header) {
     return now > 1600000000 && header.timestamp > 0 && double(now) - header.timestamp > 3600.0;
 }
 
+namespace {
+std::mutex& knownMutex() { static std::mutex m; return m; }
+std::vector<std::array<uint8_t, 16>>& knownList() { static std::vector<std::array<uint8_t, 16>> v; return v; }
+}
+
+void MessageTransactions::setKnownPeers(const uint8_t* hashes, size_t count) {
+    std::vector<std::array<uint8_t, 16>> next;
+    try { next.resize(count); } catch (const std::bad_alloc&) { return; }    // the old list stays
+    for (size_t i = 0; i < count; ++i) memcpy(next[i].data(), hashes + 16 * i, 16);
+    std::sort(next.begin(), next.end());
+    std::lock_guard<std::mutex> lock(knownMutex());
+    knownList().swap(next);
+}
+
 uint64_t MessageTransactions::evictOldest(uint64_t bytes, int32_t& unreadDelta) {
     if (!bytes) return 0;
-    struct Victim { uint32_t counter; uint16_t peer; bool incoming; };
+    struct Victim { uint32_t counter; uint16_t peer; bool incoming; bool known; };
     std::vector<std::array<uint8_t, 16>> peers;
+    std::vector<uint8_t> known;                 // per peer
+    const auto isKnown = [](const std::array<uint8_t, 16>& peer) {
+        std::lock_guard<std::mutex> lock(knownMutex());
+        return std::binary_search(knownList().begin(), knownList().end(), peer);
+    };
     std::vector<Victim> victims;
     // The record index already holds every record's name: no listing of the folders (that
     // listing took ~15 s of a pass with ~2,300 records). Without a usable index: list them.
@@ -1426,15 +1446,22 @@ uint64_t MessageTransactions::evictOldest(uint64_t bytes, int32_t& unreadDelta) 
             const auto& ix = recordIndex();
             peers = ix.peers;
             victims.reserve(ix.entries.size());
+            known.resize(peers.size());
+            for (size_t i = 0; i < peers.size(); ++i) known[i] = isKnown(peers[i]);
             for (const auto& e : ix.entries)
-                if (e.peer < peers.size()) victims.push_back({e.counter, e.peer, bool(e.flags & RecordIndex::Incoming)});
+                if (e.peer < peers.size()) {
+                    const bool in = bool(e.flags & RecordIndex::Incoming);
+                    victims.push_back({e.counter, e.peer, in, false});
+                    if (!in) known[e.peer] = 1;                       // the owner wrote to them
+                }
+            for (auto& v : victims) v.known = known[v.peer];
             // Per conversation the newest KeepPerConversation stay: sort by conversation, newest first.
             std::sort(victims.begin(), victims.end(), [](const Victim& x, const Victim& y) {
                 return x.peer != y.peer ? x.peer < y.peer : x.counter > y.counter; });
             size_t out = 0, run = 0;
             for (size_t i = 0; i < victims.size(); ++i) {
                 run = i && victims[i].peer == victims[i - 1].peer ? run + 1 : 0;
-                if (run >= KeepPerConversation) victims[out++] = victims[i];
+                if (run >= KeepPerConversation || !victims[i].known) victims[out++] = victims[i];
             }
             victims.resize(out);
             listed = true;
@@ -1462,9 +1489,13 @@ uint64_t MessageTransactions::evictOldest(uint64_t bytes, int32_t& unreadDelta) 
                 while (_flash->nextName(files, file, sizeof(file), fileIsDir, fileFailure)) {
                     uint32_t counter = 0; bool incoming = false;
                     if (fileIsDir || strnlen(file, 25) != 20 || !filename(file, counter, incoming)) continue;
-                    mine.push_back({counter, uint16_t(index), incoming});
+                    mine.push_back({counter, uint16_t(index), incoming, false});
                 }
             }
+            bool friendly = isKnown(peers[index]);
+            for (const auto& v : mine) friendly = friendly || !v.incoming;
+            for (auto& v : mine) v.known = friendly;
+            if (!friendly) { victims.insert(victims.end(), mine.begin(), mine.end()); continue; }
             if (mine.size() <= KeepPerConversation) continue;
             std::sort(mine.begin(), mine.end(), [](const Victim& a, const Victim& b) { return a.counter < b.counter; });
             victims.insert(victims.end(), mine.begin(), mine.end() - KeepPerConversation);
@@ -1473,7 +1504,8 @@ uint64_t MessageTransactions::evictOldest(uint64_t bytes, int32_t& unreadDelta) 
         Serial.printf("[MSGSTORE] flash space: no memory to list messages%c", 10);
         return 0;
     }
-    std::sort(victims.begin(), victims.end(), [](const Victim& a, const Victim& b) { return a.counter < b.counter; });
+    std::sort(victims.begin(), victims.end(), [](const Victim& a, const Victim& b) {
+        return a.known != b.known ? !a.known : a.counter < b.counter; });
     const bool mirrored = _external && _sd && _sd->isReady();
     auto store = medium(0);
     MessageDocument document;
@@ -1496,11 +1528,13 @@ uint64_t MessageTransactions::evictOldest(uint64_t bytes, int32_t& unreadDelta) 
         }
         indexRemove(key);
         char shard[128]; recordDirectory(key, 0, shard); _flash->removeDir(shard);   // only if empty
+        // A stranger's folder goes with the last message (each empty one would hold 8 KB).
+        if (!victim.known) { char peerDir[96]; directory(key.peer, 0, peerDir); _flash->removeDir(peerDir); }
         freed += 4096u * (hadBackup ? 2u : 1u);
         ++spaceStats().removed;
 #if defined(SIMULATOR)
-        Serial.printf("[EVICT] #%lu %s status %u%c", (unsigned long)key.counter, header.incoming ? "in" : "out",
-                      (unsigned)header.status, 10);
+        Serial.printf("[EVICT] #%lu %s status %u%s%c", (unsigned long)key.counter, header.incoming ? "in" : "out",
+                      (unsigned)header.status, victim.known ? "" : " stranger", 10);
 #endif
         if (!mirrored && header.incoming && !header.read && unreadDelta > INT32_MIN) --unreadDelta;
         invalidateSummary(key.peer);
