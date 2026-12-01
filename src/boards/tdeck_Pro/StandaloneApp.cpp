@@ -3563,13 +3563,14 @@ int groupSend(int gi, const char* text, int* queuedOut = nullptr) {
     return now + queued;
 }
 
-// A group to one of its members as group cards: this radio first, then every member.
+// A group as group cards: this radio first, then every member. To a member, or to any other
+// contact (who then has the group too, without being in this radio's member list).
 bool grpShareTo(int gi, const uint8_t to[16]) {
     if (gi < 0 || gi >= g_grpCount) return false;
     const Group g = g_grp[gi];
     char toName[24];
     peerName(to, toName, sizeof(toName));
-    if (isSelf(to) || grpMember(g, to) < 0) { toast("Pick a member"); return false; }
+    if (isSelf(to)) { toast("That is this radio"); return false; }
     const int parts = g.n + 1;
     if (!outboxRoomFor(parts)) { toast("Radio busy: try again soon"); return false; }
     const bool hold = sendHeld();
@@ -3644,6 +3645,26 @@ void requestRedraw();
 bool cardIsSaved(const uint8_t hash[16]);
 void saveContactName(const uint8_t peer[16], const char* name);
 
+// Two families that both use "My ..." names: the other family's "MyFam" / "My Dad" is "YourFam" /
+// "Your Dad" here. Only used when the name is taken on this radio; false = not a "My" name.
+bool myToYour(const char* name, char* out, size_t cap) {
+    if (strncasecmp(name, "my", 2) || !name[2]) return false;
+    const bool upper = name[1] == 'Y';
+    if (!(name[2] == ' ' || upper || (name[2] >= 'A' && name[2] <= 'Z'))) return false;   // not "Mylo"
+    return snprintf(out, cap, "%s%s", upper ? "YOUR" : name[0] == 'M' ? "Your" : "your", name + 2) < (int)cap;
+}
+
+// A saved contact other than `hash` that already has this name.
+bool contactNameTaken(const char* name, const uint8_t hash[16]) {
+    char nm[24];
+    for (const auto& node : g_announceMgr.nodes()) {
+        if (!node.saved || node.hash.size() != 16 || !memcmp(node.hash.data(), hash, 16)) continue;
+        peerName(node.hash.data(), nm, sizeof(nm));
+        if (!strcasecmp(nm, name)) return true;
+    }
+    return false;
+}
+
 // Enter on a group card in a chat: collect every part of the newest share of that group from
 // the chat (the newest 24 messages), save members that are not contacts yet, then add the
 // group, or replace this radio's member list when it has the group already.
@@ -3703,7 +3724,12 @@ bool grpJoinFromThread(const uint8_t peer[16]) {
     int saved = 0;
     for (int i = 0; i < g.n; i++)
         for (int k = 0; k < parts; k++)
-            if (!memcmp(hashes[k], g.m[i], 16) && !cardIsSaved(g.m[i])) { saveContactName(g.m[i], names[k]); saved++; }
+            if (!memcmp(hashes[k], g.m[i], 16) && !cardIsSaved(g.m[i])) {
+                char other[24];
+                const bool swap = contactNameTaken(names[k], g.m[i]) && myToYour(names[k], other, sizeof(other));
+                saveContactName(g.m[i], swap ? other : names[k]);
+                saved++;
+            }
     g_grp[gi] = g;
     grpSave();
     g_threadGrp.valid = false;
@@ -12945,19 +12971,18 @@ int contactsImport() {
 
 // ---- Groups: screens (Contacts > G) -----------------------------------------------------
 // Groups list -> a group's page (Message / Members / Rename / Share / Delete) -> members
-// (every saved contact, Enter puts it in or takes it out) or the share picker (a member).
+// (every saved contact, Enter puts it in or takes it out) or the share picker (members first).
 // Keys as on the other lists: T / V move, digits pick a row, Enter opens, ^ goes back.
 const char* const kGrpActs[5] = {"Message", "Members", "Rename", "Share", "Delete"};
-const char* const kGrpSubs[5] = {"open the group chat", "", "name it on this radio", "send it to a member",
+const char* const kGrpSubs[5] = {"open the group chat", "", "name it on this radio", "send it to a contact",
                                  "remove from this radio"};
 uint8_t g_gvCand[MAX_ROWS + kGrpMembers][16];     // members view: the group's members, then other contacts
 int g_gvCandN = 0;
 
-void grpCandLoad(bool membersOnly) {
+void grpCandLoad() {
     g_gvCandN = 0;
     const Group& g = g_grp[g_gvGroup];
     for (int i = 0; i < g.n; i++) memcpy(g_gvCand[g_gvCandN++], g.m[i], 16);
-    if (membersOnly) return;
     for (const auto& node : g_announceMgr.nodes()) {
         if (node.hash.size() != 16 || !node.saved || isSelf(node.hash.data())) continue;
         if (grpMember(g, node.hash.data()) >= 0 || g_gvCandN >= MAX_ROWS + kGrpMembers) continue;
@@ -13081,7 +13106,7 @@ void grpActivate(int i) {
                 grpClose();
                 openThread(h);
             } else if (i == 1) {
-                grpCandLoad(false);
+                grpCandLoad();
                 g_gv = GV_MEMBERS;
                 g_gvSel = g_gvScroll = 0;
                 if (!g_gvCandN) toast("No contacts yet - see Peers");
@@ -13089,7 +13114,7 @@ void grpActivate(int i) {
                 startEntry(Entry::GroupName, g_grp[gi].name, gi);
             } else if (i == 3) {
                 if (!g_grp[gi].n) { toast("Add members first (2)"); break; }
-                grpCandLoad(true);
+                grpCandLoad();
                 g_gv = GV_SHARE;
                 g_gvSel = g_gvScroll = 0;
                 Serial.println("[GRP] pick who gets the group");
@@ -13187,11 +13212,13 @@ void renderGroups() {
             char nm[24], hex[33];
             peerName(g_gvCand[i], nm, sizeof(nm));
             hashToHex(g_gvCand[i], hex);
+            const bool in = grpMember(*g, g_gvCand[i]) >= 0;
             if (g_gv == GV_MEMBERS)
-                snprintf(title, sizeof(title), "%d : [%c] %s", i % 9 + 1, grpMember(*g, g_gvCand[i]) >= 0 ? 'x' : ' ', nm);
+                snprintf(title, sizeof(title), "%d : [%c] %s", i % 9 + 1, in ? 'x' : ' ', nm);
             else
                 snprintf(title, sizeof(title), "%d : %s", i % 9 + 1, nm);
-            snprintf(sub, sizeof(sub), "%.24s", hex);
+            if (g_gv == GV_SHARE) snprintf(sub, sizeof(sub), "%s  %.8s..", in ? "in the group" : "not in the group", hex);
+            else snprintf(sub, sizeof(sub), "%.24s", hex);
         }
         listRow(y, title, sub, i == g_gvSel);
         addHit(2, y, W - 4, ROW_H, H_GRP, i);
@@ -13217,7 +13244,7 @@ void grpNameCommit() {
         const int made = grpCreate(name);
         if (made < 0) return;
         grpOpenPage(made);
-        grpCandLoad(false);                          // straight to picking members
+        grpCandLoad();                          // straight to picking members
         g_gv = GV_MEMBERS;
         toast("Enter = in or out");
     } else if (gi < g_grpCount) {
@@ -13254,8 +13281,24 @@ void renderGrpWho(int y) {
 // group's chat.
 void grpThreadEnter() {
     if (g_threadGrp.join) {
-        grpJoinFromThread(g_threadPeer);
+        uint8_t id[4];
+        memcpy(id, g_threadGrp.id, 4);
+        const bool isNew = grpFind(id) < 0;
+        const bool joined = grpJoinFromThread(g_threadPeer);
         loadHistory(g_threadPeer, false);
+        const int gi = joined && isNew ? grpFind(id) : -1;
+        bool taken = false;
+        for (int i = 0; gi >= 0 && i < g_grpCount; i++)
+            if (i != gi && !strcasecmp(g_grp[i].name, g_grp[gi].name)) taken = true;
+        if (taken) {                                 // two groups with one name: ask for another
+            char nm[sizeof(g_grp[gi].name)];
+            if (!myToYour(g_grp[gi].name, nm, sizeof(nm))) strlcpy(nm, g_grp[gi].name, sizeof(nm));
+            goScreen(SCR_CONTACTS);
+            grpOpenPage(gi);
+            startEntry(Entry::GroupName, nm, gi);
+            Serial.printf("[GRP] \"%s\" is taken: asking for another name (\"%s\")\n", g_grp[gi].name, nm);
+            toast("You already have a %.12s", g_grp[gi].name);
+        }
         requestRedraw();
         return;
     }
