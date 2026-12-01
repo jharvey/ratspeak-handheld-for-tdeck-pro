@@ -6712,6 +6712,9 @@ void loadRows(ScreenId s) {
     clampScroll(g_listSel, g_listScroll, g_rowCount);
 }
 
+int      g_digitPend = -1;           // Settings: first digit waiting for a second one (-1: none)
+uint32_t g_digitPendAt = 0;          // since when (0 = not on the screen yet)
+
 void drawFooter() {
     const char* third = "";
     if (g_toast[0]) third = g_toast;
@@ -6723,6 +6726,13 @@ void drawFooter() {
         else if (passEntry(g_entry)) hint = g_showPass ? "MIC=hide  Alt=case" : "MIC=show  Alt=case";
         box(0, FOOT_Y, W, FOOT_H, 1);
         label(0, FOOT_Y - 1, W, FOOT_H, third[0] ? third : hint);
+        return;
+    }
+    if (g_screen == SCR_SETTINGS && g_digitPend >= 0) {
+        char l[40];
+        snprintf(l, sizeof(l), "%d_  next digit, or Enter", g_digitPend);
+        box(0, FOOT_Y, W, FOOT_H, 1);
+        label(0, FOOT_Y - 1, W, FOOT_H, l, true);
         return;
     }
     int count = g_screen == SCR_SETTINGS ? g_srowCount : g_rowCount;
@@ -14926,6 +14936,7 @@ void render() {
     if (g_fullRefreshReq) { g_fullRefreshReq = false; g_display.fullRefresh(); }
     else g_display.refreshIfDirty();
     syncNumLayer();
+    if (g_digitPend >= 0 && !g_digitPendAt) g_digitPendAt = millis() | 1;   // the waiting digit is shown
     const uint32_t sinceKey = g_lastInputMs ? millis() - g_lastInputMs : 0;
     Serial.printf("[UI] frame %ums (build %u, panel %u), %u ms after the last key / touch\n",
                   (unsigned)(millis() - t0), (unsigned)(t1 - t0), (unsigned)g_display.lastRefreshMs(),
@@ -16021,10 +16032,19 @@ void activateCurrent() {
 
 // Settings rows 10 and up: a first digit that could start a two-digit row number (1 on a
 // page with rows 10-19, 2 with 20-29) waits kDigitWaitMs for the second digit, so "10" opens
-// row 10 and not row 1. Alone, it opens its own row when the time is up. 0 alone = row 10.
-constexpr uint32_t kDigitWaitMs = 1200;
-int      g_digitPend = -1;           // first digit waiting for a second one (-1: none)
-uint32_t g_digitPendAt = 0;
+// row 10 and not row 1. Alone, it opens its own row when the time is up, or at once with Enter.
+// 0 alone = row 10. The time starts once the waiting digit is on the screen: the redraw takes
+// ~0.9 s of e-ink, which used to eat most of it. While it waits the second digit needs no SYM
+// (W E R S D F Z X C = 1-9, MIC = 0), and the bottom line says so.
+constexpr uint32_t kDigitWaitMs = 2000;
+
+// The digit on a key cap, -1 = none.
+int capDigit(const KeyEvent& ev) {
+    if (ev.fn) return 0;                           // MIC
+    const char* at = ev.character ? strchr("werszxcdf", tolower((unsigned char)ev.character)) : nullptr;
+    static const uint8_t kDigit[] = {1, 2, 3, 4, 7, 8, 9, 5, 6};
+    return at ? kDigit[at - "werszxcdf"] : -1;
+}
 
 int settingsShownRow(int num) {      // index of the shown row with that number, -1 = none / hidden
     const int n = settingsRowCount();
@@ -16045,10 +16065,10 @@ bool settingsOpenRow(int num) {      // num 0 = row 1
 void digitPendTick() {
     if (g_digitPend < 0) return;
     if (g_screen != SCR_SETTINGS) { g_digitPend = -1; return; }
-    if (millis() - g_digitPendAt < kDigitWaitMs) return;
+    if (!g_digitPendAt || millis() - g_digitPendAt < kDigitWaitMs) return;
     const int d = g_digitPend;
     g_digitPend = -1;
-    settingsOpenRow(d - 1);
+    if (!settingsOpenRow(d - 1)) requestRedraw();
 }
 
 // Digits: lists select (Enter activates); Settings select + activate.
@@ -16065,9 +16085,10 @@ void digitPressed(int d) {
         if (d >= 1) for (int k = d * 10 - 1; k <= d * 10 + 8 && !twoDigit; k++) twoDigit = settingsShownRow(k) >= 0;
         if (twoDigit) {
             g_digitPend = d;
-            g_digitPendAt = millis();
+            g_digitPendAt = 0;                         // render() starts the time
             const int row = settingsShownRow(d - 1);   // show where it will go if nothing follows
-            if (row >= 0) { g_sel = row; clampScroll(g_sel, g_scroll, settingsRowCount()); requestRedraw(); }
+            if (row >= 0) { g_sel = row; clampScroll(g_sel, g_scroll, settingsRowCount()); }
+            requestRedraw();
             return;
         }
         settingsOpenRow(d == 0 ? 9 : d - 1);       // 1..9 = rows 1..9, 0 = row 10
@@ -16091,6 +16112,7 @@ void cancelEntry() {
 }
 
 void goBack() {
+    if (g_digitPend >= 0)        { g_digitPend = -1; requestRedraw(); return; }   // a waiting digit only
     if (g_menuOpen)              { closeMenu(); return; }
     if (g_navOpen && !entryActive()) { navClose(); return; }
     if (g_navKeysOpen && (mapview::isOpen() || g_libOpen || g_gameOpen || g_chessOpen) && !entryActive()) { navKeysToggle(); return; }
@@ -16607,7 +16629,7 @@ void browseKey(const KeyEvent& ev) {
     if (g_cardOpen) { cardKey(ev); return; }
     if (g_gv != GV_NONE) { grpKey(ev); return; }
     const char raw = ev.character;
-    if (!(raw >= '0' && raw <= '9')) g_digitPend = -1;   // any other key: the waiting digit is dropped
+    if (!(raw >= '0' && raw <= '9') && g_digitPend >= 0) { g_digitPend = -1; requestRedraw(); }   // any other key drops it
     if (ev.enter) { activateCurrent(); return; }
     if (ev.space && isListScreen(g_screen)) { pageJump(+1); return; }   // next page, as in the Library reader
     if (ev.del || ev.space) return;
@@ -16987,6 +17009,7 @@ void handleKey(const KeyEvent& ev) {
     if (g_libOpen) { libKey(ev); return; }
     if (g_gameOpen) { gameKey(ev); return; }
     if (g_chessOpen) { chessKey(ev); return; }
+    if (g_screen == SCR_SETTINGS && g_digitPend >= 0 && capDigit(ev) >= 0) { digitPressed(capDigit(ev)); return; }
     if (ev.fn && g_cfg.haVoice && feature(F_HAVOICE) && havoice::connected()) {   // MIC = talk to Home Assistant
         // Tap to talk (as ESPHome voice devices): MIC starts listening, Home Assistant stops it
         // when you pause, MIC again stops it at once. (Holding MIC was cut short on COM9.)

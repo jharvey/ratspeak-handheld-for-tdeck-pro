@@ -779,6 +779,9 @@ Video: [Settings_tour.mp4](videos/Settings_tour.mp4)
 One pass through every Settings row: 1 Mode, 2 Time & Location, 3 WiFi, 4 Screen & I/O,
 5 Power, 6 Battery, 7 Identity, 8 LoRa, 9 Alerts, 10 Diagnostics, 11 Storage. Rows 10 and
 up take both digits: **1** **0** opens row 10, **1** **1** row 11 (**0** alone is row 10 too).
+After a **1** the bottom line reads "1_ next digit, or Enter" and waits 2 seconds. Only the first
+digit needs **SYM** (SYM + **W** = 1); the second is the plain key: **MIC** = 0, **W E R** = 1 2 3,
+**S D F** = 4 5 6, **Z X C** = 7 8 9. **Enter** opens row 1 at once, **^** drops the digit.
 
 ---
 

@@ -718,8 +718,8 @@ The radio uses a position as soon as it is roughly right, and says how good it i
 ## 5. Settings reference
 
 **M**, then **S**. A row's number opens it. Rows 10 and up: type both digits (**1** **0** =
-row 10, **1** **2** = row 12); a **1** alone opens row 1 after a moment, and **0** alone is
-row 10. Or **T** / **V**, then **Enter**. Kinds: Menu (opens a page), Toggle, Pick (**Enter**
+row 10, **1** **2** = row 12). After the **1** it waits 2 seconds for the second digit, which needs no
+**SYM** (**MIC** = 0); **Enter** opens row 1 at once, **^** drops the digit. **0** alone is row 10. Or **T** / **V**, then **Enter**. Kinds: Menu (opens a page), Toggle, Pick (**Enter**
 steps to the next value), Entry (type a value), Action, Info. Rows a mode hides keep their
 numbers. In Typical, LoRa (8) and Diagnostics (10) are shown only with "Advanced" on (Mode,
 row 5); in Minimal only row 1 (Mode) is there.
