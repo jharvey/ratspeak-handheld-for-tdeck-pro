@@ -734,7 +734,13 @@ bool fwStart(const char* marker) {
     strlcpy(g_fwWhy, "starting", sizeof(g_fwWhy));
     g_fwState = FW_RUNNING;
     // 12 KB like the console task (TLS); priority 1, below the console task.
-    if (xTaskCreatePinnedToCore(fwTask, "netfw", 12 * 1024, nullptr, 1, &g_fwTask, 0) != pdPASS) {
+    // (Right after a failed try the old task is not cleaned up yet: wait a little.)
+    BaseType_t made = pdFAIL;
+    for (int i = 0; i < 10 && made != pdPASS; i++) {
+        if (i) vTaskDelay(pdMS_TO_TICKS(50));
+        made = xTaskCreatePinnedToCore(fwTask, "netfw", 12 * 1024, nullptr, 1, &g_fwTask, 0);
+    }
+    if (made != pdPASS) {
         g_fwState = FW_FAILED;
         strlcpy(g_fwWhy, "no memory for the task", sizeof(g_fwWhy));
         return false;

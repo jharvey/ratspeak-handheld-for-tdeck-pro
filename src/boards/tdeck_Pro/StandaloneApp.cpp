@@ -7828,7 +7828,10 @@ bool hasSeq(const uint8_t* h, size_t n, const char* s, size_t m) {
     return false;
 }
 
-void fwUpdate() {
+// On the SD card an unsigned image (an own build) is possible, with a warning and a second Enter.
+uint32_t g_fwUnsignedUntil = 0;
+
+void fwUpdate(bool allowUnsigned = false) {
     if (g_usbDrive) { toast("USB drive mode is on"); return; }
     if (!g_fwName[0]) { toast("No .bin in /firmware"); Serial.println("[OTA] no .bin in /firmware"); return; }
     if (g_bat.valid && !g_bat.usb && g_bat.pct < 30) { toast("Charge or plug in first"); return; }
@@ -7879,13 +7882,20 @@ void fwUpdate() {
     }
     { SharedSPILock l; f.close(); }
     if (ok && !marker) { snprintf(why, sizeof(why), "not T-Deck Pro firmware"); ok = false; }
-    if (ok) ok = sysimg::otaEnd(why, sizeof(why));
+    bool noSig = false;
+    if (ok) ok = sysimg::otaEnd(why, sizeof(why), allowUnsigned, &noSig);
     else sysimg::otaAbort();
     Serial.printf("[OTA] %s: %s, %lu ms\n", ok ? "installed" : "FAILED", ok ? g_fwName : why, (unsigned long)(millis() - t0));
     if (!ok) {
         g_fullRefreshReq = true;
         requestRedraw();
-        toast("Update failed: %s", why);
+        if (noSig) {
+            g_fwUnsignedUntil = millis() + 30000;
+            toast("%s! 9 again = install anyway", why);
+            g_toastUntil = millis() + 15000;
+        } else {
+            toast("Update failed: %s", why);
+        }
         return;
     }
     Preferences p;
@@ -7903,6 +7913,11 @@ void fwUpdateKey() {
     if (!g_fwName[0]) { toast("Put a .bin in /firmware"); return; }
     char why[40];
     if (!sysimg::otaCheck(g_fwSize, why, sizeof(why))) { toast("Update: %s", why); return; }
+    if (g_fwUnsignedUntil && (int32_t)(g_fwUnsignedUntil - millis()) > 0) {
+        g_fwUnsignedUntil = 0;
+        if (askTwice(9, "install UNSIGNED")) fwUpdate(true); else g_fwUnsignedUntil = millis() + 30000;
+        return;
+    }
     if (!askTwice(9, g_fwInstalled ? "install again" : "install it")) return;
     fwUpdate();
 }

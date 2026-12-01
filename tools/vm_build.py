@@ -106,6 +106,13 @@ def main():
                         "%s:%s/.pio/build/%s/firmware.bin" % (HOST, REMOTE, a.env), dst + "/firmware.bin"])
     if r.returncode:
         sys.exit("[vm] copy back failed")
+    # Signed here, not on the VM: the key never leaves this PC (tools/sign_fw.py).
+    sys.path.insert(0, os.path.join(ROOT, "tools"))
+    import sign_fw
+    if a.env == "tdeck_pro_standalone" and os.path.exists(sign_fw.KEY):
+        sign_fw.sign(dst + "/firmware.bin")
+    else:
+        print("[vm] NOT SIGNED (no key on this PC): radios take it over USB only")
     print("[vm] firmware: %s/firmware.bin (%d bytes)" % (dst, os.path.getsize(dst + "/firmware.bin")))
     store(a.env, dst + "/firmware.bin", a.commit, build_id)
 

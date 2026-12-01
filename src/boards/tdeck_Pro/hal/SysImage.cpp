@@ -2,11 +2,15 @@
 
 #include <Arduino.h>
 #include <Preferences.h>
+#include <esp_heap_caps.h>
 #include <esp_ota_ops.h>
 #include <esp_partition.h>
 #include <nvs.h>
 #include <nvs_flash.h>
 #include <string.h>
+#include <mbedtls/ecdsa.h>
+#include <mbedtls/sha256.h>
+#include "security/FwKey.h"
 
 // Arduino's start-up confirms a new image at once unless this says "later". The app calls
 // sysimg::markValid() itself once the new firmware has booted and run for a while, so a
@@ -19,6 +23,48 @@ namespace {
 constexpr const char* kOtaNs = "rs_ota";
 esp_ota_handle_t g_ota = 0;
 const esp_partition_t* g_target = nullptr;
+
+// The last 76 bytes of a signed file: magic, security level, r, s (tools/sign_fw.py). They are
+// held back while the image streams through, so they never reach the flash.
+constexpr size_t kTrailer = 76;
+constexpr char kSigMagic[8] = {'R', 'S', 'S', 'I', 'G', 'v', '1', 0};
+uint8_t g_hold[kTrailer];
+size_t g_held = 0;
+mbedtls_sha256_context g_sha;
+
+bool writeThrough(const uint8_t* d, size_t n) {
+    if (!n) return true;
+    mbedtls_sha256_update(&g_sha, d, n);
+    return esp_ota_write(g_ota, d, n) == ESP_OK;
+}
+
+// The signature over what was written. nullptr = good.
+const char* checkSignature() {
+    if (g_held != kTrailer || memcmp(g_hold, kSigMagic, sizeof(kSigMagic))) return "not signed";
+    uint8_t hash[32];
+    mbedtls_sha256_update(&g_sha, g_hold, 12);          // the magic and the level are signed too
+    mbedtls_sha256_finish(&g_sha, hash);
+    const uint32_t level = g_hold[8] | (uint32_t)g_hold[9] << 8 | (uint32_t)g_hold[10] << 16 | (uint32_t)g_hold[11] << 24;
+    mbedtls_ecp_group grp;
+    mbedtls_ecp_point q;
+    mbedtls_mpi r, s;
+    mbedtls_ecp_group_init(&grp);
+    mbedtls_ecp_point_init(&q);
+    mbedtls_mpi_init(&r);
+    mbedtls_mpi_init(&s);
+    const bool ok = mbedtls_ecp_group_load(&grp, MBEDTLS_ECP_DP_SECP256R1) == 0 &&
+                    mbedtls_ecp_point_read_binary(&grp, &q, kFwPublicKey, sizeof(kFwPublicKey)) == 0 &&
+                    mbedtls_ecp_check_pubkey(&grp, &q) == 0 &&
+                    mbedtls_mpi_read_binary(&r, g_hold + 12, 32) == 0 &&
+                    mbedtls_mpi_read_binary(&s, g_hold + 44, 32) == 0 &&
+                    mbedtls_ecdsa_verify(&grp, hash, sizeof(hash), &q, &r, &s) == 0;
+    mbedtls_mpi_free(&s);
+    mbedtls_mpi_free(&r);
+    mbedtls_ecp_point_free(&q);
+    mbedtls_ecp_group_free(&grp);
+    if (!ok) return "bad signature";
+    return level < kFwSecurityLevel ? "older than allowed" : nullptr;
+}
 
 void say(char* why, size_t cap, const char* s) { if (why && cap) snprintf(why, cap, "%s", s); }
 
@@ -155,19 +201,52 @@ bool otaBegin(uint32_t size, char* why, size_t cap) {
     g_target = esp_ota_get_next_update_partition(nullptr);
     const esp_err_t err = esp_ota_begin(g_target, size, &g_ota);
     if (err != ESP_OK) { say(why, cap, esp_err_to_name(err)); g_ota = 0; return false; }
+    g_held = 0;
+    mbedtls_sha256_init(&g_sha);
+    mbedtls_sha256_starts(&g_sha, 0);
     Serial.printf("[OTA] writing %lu bytes to %s\n", (unsigned long)size, g_target->label);
     return true;
 }
 
-bool otaWrite(const uint8_t* d, size_t n) { return g_ota && esp_ota_write(g_ota, d, n) == ESP_OK; }
+bool otaWrite(const uint8_t* d, size_t n) {
+    if (!g_ota) return false;
+    if (g_held + n <= kTrailer) { memcpy(g_hold + g_held, d, n); g_held += n; return true; }
+    size_t out = g_held + n - kTrailer;                 // this many bytes are surely not the trailer
+    const size_t fromHold = out < g_held ? out : g_held;
+    if (!writeThrough(g_hold, fromHold)) return false;
+    memmove(g_hold, g_hold + fromHold, g_held - fromHold);
+    g_held -= fromHold;
+    out -= fromHold;
+    if (!writeThrough(d, out)) return false;
+    memcpy(g_hold + g_held, d + out, n - out);
+    g_held += n - out;
+    return true;
+}
 
 void otaAbort() {
-    if (g_ota) esp_ota_abort(g_ota);
+    if (g_ota) { esp_ota_abort(g_ota); mbedtls_sha256_free(&g_sha); }
     g_ota = 0;
 }
 
-bool otaEnd(char* why, size_t cap) {
+bool otaEnd(char* why, size_t cap, bool allowUnsigned, bool* unsignedImage) {
     if (!g_ota) { say(why, cap, "not started"); return false; }
+    const char* bad = checkSignature();
+    mbedtls_sha256_free(&g_sha);
+    if (unsignedImage) *unsignedImage = bad != nullptr;
+    Serial.printf("[OTA] signature: %s\n", bad ? bad : "good");
+    if (bad && !allowUnsigned) {
+        esp_ota_abort(g_ota);
+        g_ota = 0;
+        say(why, cap, bad);
+        return false;
+    }
+    // An unsigned image ends with what was held back.
+    if (memcmp(g_hold, kSigMagic, sizeof(kSigMagic)) && g_held && esp_ota_write(g_ota, g_hold, g_held) != ESP_OK) {
+        esp_ota_abort(g_ota);
+        g_ota = 0;
+        say(why, cap, "flash write failed");
+        return false;
+    }
     esp_err_t err = esp_ota_end(g_ota);          // checks the image (header, chip, SHA-256)
     g_ota = 0;
     if (err != ESP_OK) { say(why, cap, err == ESP_ERR_OTA_VALIDATE_FAILED ? "not a valid image" : esp_err_to_name(err)); return false; }

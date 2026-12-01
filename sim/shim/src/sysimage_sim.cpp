@@ -17,6 +17,8 @@ namespace {
 bool g_open = false;
 uint32_t g_size = 0, g_got = 0;
 bool g_magicOk = false;
+uint8_t g_tail[76];             // the last bytes written
+size_t g_tailN = 0;
 void say(char* why, size_t cap, const char* s) { if (why && cap) snprintf(why, cap, "%s", s); }
 }
 
@@ -34,7 +36,7 @@ bool otaCheck(uint32_t size, char* why, size_t cap) {
 }
 bool otaBegin(uint32_t size, char* why, size_t cap) {
     if (!otaCheck(size, why, cap)) return false;
-    g_open = true; g_size = size; g_got = 0; g_magicOk = false;
+    g_open = true; g_size = size; g_got = 0; g_magicOk = false; g_tailN = 0;
     Serial.printf("[OTA] writing %lu bytes to app1 (sim)\n", (unsigned long)size);
     return true;
 }
@@ -42,10 +44,19 @@ bool otaWrite(const uint8_t* d, size_t n) {
     if (!g_open) return false;
     if (g_got == 0 && n) g_magicOk = d[0] == 0xE9;
     g_got += n;
+    for (size_t i = n > sizeof(g_tail) ? n - sizeof(g_tail) : 0; i < n; i++) {
+        if (g_tailN == sizeof(g_tail)) { memmove(g_tail, g_tail + 1, --g_tailN); }
+        g_tail[g_tailN++] = d[i];
+    }
     return true;
 }
 void otaAbort() { g_open = false; }
-bool otaEnd(char* why, size_t cap) {
+bool otaEnd(char* why, size_t cap, bool allowUnsigned, bool* unsignedImage) {
+    // (Only whether there is a signature: the simulator has no ECDSA.)
+    const bool sig = g_tailN == sizeof(g_tail) && !memcmp(g_tail, "RSSIGv1", 8);
+    if (unsignedImage) *unsignedImage = g_open && !sig;
+    Serial.printf("[OTA] signature: %s\n", sig ? "good" : "not signed");
+    if (g_open && !sig && !allowUnsigned) { g_open = false; say(why, cap, "not signed"); return false; }
     if (!g_open) { say(why, cap, "not started"); return false; }
     g_open = false;
     if (g_got != g_size || !g_magicOk) { say(why, cap, "not a valid image"); return false; }
