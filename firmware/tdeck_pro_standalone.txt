@@ -1,8 +1,8 @@
-build 2026-12-01T11:59_c65bcaf
+build 2026-12-01T14:13_022d3f2
 env tdeck_pro_standalone
-source c65bcaf1476cd48501b92edea0815d4a4828207b
-built 2026-12-01 12:00 on debian-build (tools/vm_build.py)
-size 3035360
-sha256 5fbb60041a5963c2250fdd2e2988c03471421afb1eef95b1fd8b0b4a927c8bf8
+source 022d3f26d8b8e3a74daff21aa8205935b9cc86e0
+built 2026-12-01 14:15 on debian-build (tools/vm_build.py)
+size 3067756
+sha256 a7ffb618e015e4fe25bfb8cc3912a8cdc528e268dbddeddb03cc6499319e6558
 uncommitted changes in the build:
   none
