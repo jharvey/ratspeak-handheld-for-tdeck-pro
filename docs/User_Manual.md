@@ -994,6 +994,7 @@ is pressed.
 | Find someone (Peers) | [peer_search.mp4](videos/peer_search.mp4) |
 | Announce your radio | [Announce_your_unit.mp4](videos/Announce_your_unit.mp4) |
 | Groups | [Group_messages.mp4](videos/Group_messages.mp4) |
+| My family and your family: swap groups | [MyFam_YourFam.mp4](videos/MyFam_YourFam.mp4) |
 | SOS and quick replies | [SOS_and_quick_replies.mp4](videos/SOS_and_quick_replies.mp4) |
 | Share your location | [Share_your_location.mp4](videos/Share_your_location.mp4) |
 | Low-battery notice | [Low_battery_notice.mp4](videos/Low_battery_notice.mp4) |
