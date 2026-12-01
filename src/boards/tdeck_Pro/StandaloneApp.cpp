@@ -8499,23 +8499,72 @@ struct CardWait {
     }
 };
 
-// The whole world at zoom 1 to 3, built into the firmware (tools/maptiles/make_builtin_world.py,
-// Natural Earth, public domain; 193 KB), so a radio with no card still shows where on the globe
-// it is. Served as layered packs. Zoom 1 and 2 always come from here; a card with a zoom 3 pack
-// (it has more on it) is used instead of the built-in one.
+// The whole world at zoom 1 to kWorldZooms, built into the firmware (tools/maptiles/
+// make_builtin_world.py, Natural Earth, public domain), so a radio with no card still shows where
+// on the globe it is. Read straight from flash and put together as layered packs (RMP3) on the
+// fly: header, the zoom level's shared probabilities, this pack's index (its offsets moved to
+// this pack's layout), the tiles. Zoom 1 and 2 always come from here; from zoom 3 on a card with
+// a pack for that place (it has more on it) is used instead.
 #include "BuiltinWorld.inc"
+constexpr size_t kWorldHead = 24, kWorldPriorLen = 2048, kWorldIdx = 16 * 16 * 8;
+constexpr size_t kWorldTilesAt = kWorldHead + kWorldPriorLen + kWorldIdx;
+
+// Is this pack on the card? Asked for every piece read, and exists() costs ~45 ms: remembered.
+bool cardHasPack(const char* rel) {
+    static struct { char rel[32]; bool has; uint32_t at; } seen[8];
+    static int nextSlot = 0;
+    static bool wasMounted = false;
+    if (wasMounted != g_sdMounted) { memset(seen, 0, sizeof(seen)); wasMounted = g_sdMounted; }
+    if (!g_sdMounted || !g_haveMaps) return false;
+    for (auto& e : seen)
+        if (e.rel[0] && !strcmp(e.rel, rel) && millis() - e.at < 60000) return e.has;
+    char path[64];
+    snprintf(path, sizeof(path), "%s%s", SD_PATH_ROOT, rel);
+    auto& e = seen[nextSlot++ & 7];
+    strlcpy(e.rel, rel, sizeof(e.rel));
+    e.has = g_sdStore.exists(path);
+    e.at = millis();
+    return e.has;
+}
+
 size_t builtinMapRead(const char* rel, uint32_t offset, uint8_t* buf, size_t len, bool& mine) {
-    const uint8_t* d = nullptr;
-    size_t n = 0;
-    if (!strcmp(rel, "/packs/1/0/0.rmp")) { d = kWorldZ1; n = sizeof(kWorldZ1); }
-    else if (!strcmp(rel, "/packs/2/0/0.rmp")) { d = kWorldZ2; n = sizeof(kWorldZ2); }
-    else if (!strcmp(rel, "/packs/3/0/0.rmp") && !(g_sdMounted && g_haveMaps && g_sdStore.exists(SD_PATH_ROOT "/packs/3/0/0.rmp"))) {
-        d = kWorldZ3; n = sizeof(kWorldZ3);
+    int z = 0, bx = 0, by = 0, used = 0;
+    mine = sscanf(rel, "/packs/%d/%d/%d.rmp%n", &z, &bx, &by, &used) == 3 && used && !rel[used] && z >= 1 && z <= kWorldZooms;
+    if (!mine) return 0;
+    const WorldLevel& w = kWorld[z - 1];
+    mine = bx >= 0 && by >= 0 && bx < w.side && by < w.side && (z < 3 || !cardHasPack(rel));
+    if (!mine) return 0;
+    uint8_t head[kWorldHead] = {'R', 'M', 'P', '3', (uint8_t)z, 16, 1, 1};
+    const uint32_t x0 = (uint32_t)bx * 16, y0 = (uint32_t)by * 16;
+    memcpy(head + 8, &x0, 4);
+    memcpy(head + 12, &y0, 4);
+    memcpy(head + 16, "base\0\0\0", 8);
+    const uint8_t* idx = w.index + (size_t)(by * w.side + bx) * kWorldIdx;
+    const size_t end = kWorldTilesAt + w.tilesLen;
+    if (offset >= end) return 0;
+    if (len > end - offset) len = end - offset;
+    for (size_t done = 0; done < len;) {
+        const size_t at = offset + done, left = len - done;
+        const uint8_t* from;
+        size_t k;
+        uint8_t e[8];
+        if (at < kWorldHead) { from = head + at; k = kWorldHead - at; }
+        else if (at < kWorldHead + kWorldPriorLen) { from = w.prior + (at - kWorldHead); k = kWorldHead + kWorldPriorLen - at; }
+        else if (at < kWorldTilesAt) {                       // an index entry: offset + where the tiles start
+            const size_t i = (at - kWorldHead - kWorldPriorLen) & ~(size_t)7, skip = (at - kWorldHead - kWorldPriorLen) & 7;
+            memcpy(e, idx + i, 8);
+            uint32_t off, n;
+            memcpy(&off, e, 4);
+            memcpy(&n, e + 4, 4);
+            off = n ? off + (uint32_t)kWorldTilesAt : 0;
+            memcpy(e, &off, 4);
+            from = e + skip;
+            k = 8 - skip;
+        } else { from = w.tiles + (at - kWorldTilesAt); k = end - at; }
+        if (k > left) k = left;
+        memcpy(buf + done, from, k);
+        done += k;
     }
-    mine = d != nullptr;
-    if (!mine || offset >= n) return 0;
-    if (len > n - offset) len = n - offset;
-    memcpy(buf, d + offset, len);
     return len;
 }
 
@@ -9806,7 +9855,7 @@ void renderWalkie() {
 // While this screen is up the radio serves a small page over WiFi: contacts, groups, its own
 // name, and a file to copy them to another radio. On the WiFi the radio is on, or (H, or when
 // there is none) on a hotspot it makes, whose QR code the phone's camera joins. Off with ^, the
-// side button, the lock, a call, 5 wrong PINs, 10 minutes without use or 1 hour in all.
+// side button, the lock, a call, 5 wrong codes, 10 minutes without use or 1 hour in all.
 // Not in Minimal mode.
 bool     g_webOpen = false;
 bool     g_webAp = false;             // on an own hotspot (declared with the WiFi code: watchWifi)
@@ -10073,7 +10122,7 @@ bool webStart(bool hotspot) {
     Serial.printf("[WEB] page on %s at %s (heap %u, int %u)\n", hotspot ? "own hotspot" : "this WiFi", g_webIp,
                   (unsigned)ESP.getFreeHeap(), (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL));
 #if defined(SIMULATOR)
-    Serial.printf("[WEB] pin %s\n", websetup::pin());      // tests; the radio shows it on its screen only
+    Serial.printf("[WEB] code %s\n", websetup::code());      // tests; the radio shows it on its screen only
 #endif
     return true;
 }
@@ -10117,7 +10166,7 @@ void webTick() {
     if (!g_webOpen) return;
     websetup::tick();
     const uint32_t now = millis();
-    if (websetup::blown()) { webClose("5 wrong PINs"); return; }
+    if (websetup::blown()) { webClose("5 wrong codes"); return; }
     if (g_webCloseReq && now - g_webCloseAt > 800) { webClose("finished"); return; }
     if (now - websetup::lastUseMs() > kWebIdleMs) { webClose("10 min unused"); return; }
     if (now - g_webSince > kWebMaxMs) { webClose("open for 1 hour"); return; }
@@ -10150,9 +10199,10 @@ void webKey(const KeyEvent& ev) {
 void renderWebSetup() {
     char line[64], qr[96];
     const bool join = g_webAp && !g_webPage2;
-    drawHeader(g_webAp ? (join ? "Setup page: 1 join WiFi" : "Setup page: 2 open it") : "Setup page", false);
+    drawHeader(g_webAp ? (join ? "Setup page: 1 join WiFi" : "Setup page: 2 open it")
+                         : websetup::loggedIn() ? "Setup page: in use" : "Setup page", false);
     if (join) snprintf(qr, sizeof(qr), "WIFI:T:WPA;S:%s;P:%s;;", g_webSsid, g_webPass);
-    else      snprintf(qr, sizeof(qr), "http://%s/#%s", g_webIp, websetup::pin());
+    else      snprintf(qr, sizeof(qr), "http://%s/#%s", g_webIp, websetup::code());
     constexpr int kQr = 132;
     lv_obj_t* paper = lv_obj_create(g_root);             // white around it, also with black paper
     lv_obj_set_size(paper, kQr + 16, kQr + 12);
@@ -10180,8 +10230,8 @@ void renderWebSetup() {
     } else {
         snprintf(line, sizeof(line), "http://%s", g_webIp);
         label(0, y, W, 18, line); y += 18;
-        if (websetup::loggedIn()) snprintf(line, sizeof(line), "PIN %s   (in use)", websetup::pin());
-        else snprintf(line, sizeof(line), "PIN %s", websetup::pin());
+        const char* k = websetup::code();
+        snprintf(line, sizeof(line), "Code %.4s-%.4s-%.4s", k, k + 4, k + 8);
         label(0, y, W, 18, line, true);
     }
     box(0, FOOT_Y, W, FOOT_H, 1);
@@ -10189,7 +10239,7 @@ void renderWebSetup() {
                                                                    : "H = own hotspot   ^ = off");
 }
 
-// Console "web": state; "web on" / "web hotspot" / "web off". The PIN is on the screen only.
+// Console "web": state; "web on" / "web hotspot" / "web off". The code is on the screen only.
 // With a lock password: "web on <password>".
 void webConsole(const char* p) {
     char cmd[12] = "", pw[40] = "";
@@ -21043,7 +21093,8 @@ void watchIdle() {
 // Boot phase timing: "[BOOT] <ms since power-on> <phase>" (unit boot is ~15 s with an empty store).
 void bootMark(const char* phase) {
     if (g_bootMarkN < 16) g_bootMarks[g_bootMarkN++] = {millis(), phase};
-    Serial.printf("[BOOT] %6lu ms %s\n", (unsigned long)millis(), phase);
+    Serial.printf("[BOOT] %6lu ms %s, %u internal free%c", (unsigned long)millis(), phase,
+                  (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL), 10);
 }
 
 // The vault key (PBKDF2, ~2 s) is derived on core 0 while core 1 starts the radio, flash

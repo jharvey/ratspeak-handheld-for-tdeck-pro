@@ -5,15 +5,18 @@
 // (WebPage.inc, no outside files) and a handful of POST calls the page makes. It knows nothing
 // about contacts or groups: the app gives it a handler (StandaloneApp.cpp "Setup page").
 //
-// Who gets in:
-//   * a random 6-digit PIN per opening, shown on the radio's screen; 5 wrong ones = blown()
-//     and the app closes the page;
-//   * the right PIN gives a random 128-bit token the page sends in an X-Token header (no cookie,
-//     so another web site in the same browser cannot use it); a new login ends the older one;
-//   * the Host header must be the address the radio shows (another name pointed at the radio
-//     is refused).
-// Plain HTTP: on the radio's own hotspot WPA2 protects it; on a shared WiFi whoever can listen
-// there could read along. Everything runs in the main loop (tick()), never blocking.
+// Who gets in, and what others on the WiFi see:
+//   * a random 12-character code (60 bits) per opening, shown on the radio's screen. It is in the QR
+//     code's link after '#', which a browser never sends; on a PC it is typed. It is the key: every
+//     call and every answer is ChaCha20-Poly1305 under keys made from it and a fresh salt, with a
+//     counter (nothing can be replayed). Only the page itself, which says nothing about anybody,
+//     goes in the clear.
+//   * 5 records that do not open (a wrong code) = blown() and the app closes the page;
+//   * a new login ends the older one; the Host header must be the address the radio shows; calls
+//     need a header a plain form of another web site cannot send.
+// Not covered: someone who can change what the phone receives (a rogue access point) could send a
+// changed page. On the radio's own hotspot that is not possible without its WPA2 password.
+// Everything runs in the main loop (tick()), never blocking.
 #include <stddef.h>
 #include <stdint.h>
 
@@ -41,10 +44,10 @@ bool start(const Handler& h, const char* host);   // host: "192.168.1.5", as the
 void stop();
 bool running();
 void tick();
-const char* pin();            // "123456"
+const char* code();           // "ABCDEFGHJKLM"
 bool loggedIn();
-bool blown();                 // 5 wrong PINs: close the page
-uint32_t lastUseMs();         // millis() of the last call with the right token (or start)
+bool blown();                 // 5 wrong codes: close the page
+uint32_t lastUseMs();         // millis() of the last good call (or start)
 uint32_t changes();           // counts up with each login, for redrawing the screen
 
 // One request, complete in req (tests call this directly). Fills the answer's head; a body in

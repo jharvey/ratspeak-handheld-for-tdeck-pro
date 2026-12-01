@@ -444,7 +444,7 @@ S     Settings                      ← M then S
 │   │                               contact to one radio), Export / Import contacts
 │   │                               (<SD>/ratdeckpro/contacts.txt, "name<TAB>32 hex" per line)
 │   ├── S.7.10 Phone / PC setup     web page over WiFi / own hotspot: contacts, groups, name, file
-│   │                               (remote/WebSetup; PIN, QR codes; not in Minimal mode)
+│   │                               (remote/WebSetup; encrypted with a code, QR; not in Minimal)
 │   └── S.7.5  Identities           slots; New identity (make + switch + restart); per slot:
 │                                   Switch (restart) / Erase (key deleted; the active one is
 │                                   replaced by a new identity first). Enter twice to confirm.

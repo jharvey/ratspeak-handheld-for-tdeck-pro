@@ -25,13 +25,13 @@ label.pick{display:flex;gap:10px;align-items:center;padding:7px 0}
 label.pick input{width:20px;height:20px}
 #msg{position:fixed;left:0;right:0;bottom:0;padding:12px 16px;background:var(--ink);color:var(--bg);text-align:center;display:none}
 #msg.bad{background:var(--bad);color:#fff}
-#pin{font-size:1.6rem;letter-spacing:.3em;text-align:center;max-width:220px}
+#pin{font-size:1.25rem;letter-spacing:.06em;text-align:center;max-width:260px;text-transform:uppercase}
 [hidden]{display:none!important}
 </style></head><body><main>
 <section id="login">
 <h1>RatSpeak setup</h1>
-<p>Type the PIN the radio shows.</p>
-<form id="lf" class="row"><input id="pin" type="text" inputmode="numeric" maxlength="6" autocomplete="off" aria-label="PIN"><button class="go">Open</button></form>
+<p>Type the code the radio shows. Everything sent is encrypted with it.</p>
+<form id="lf" class="row"><input id="pin" type="text" maxlength="20" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="ABCD-EFGH-JKLM" aria-label="Code"><button class="go">Open</button></form>
 </section>
 <section id="app" hidden>
 <h1 id="who"></h1><p class="mono" id="addr"></p>
@@ -56,17 +56,53 @@ label.pick input{width:20px;height:20px}
 <script>
 "use strict";
 const $=i=>document.getElementById(i);
-let T="none",S=null,mt=0,open=null;
+let K=null,S=null,mt=0,open=null,busy=Promise.resolve();
 function say(t,bad){const m=$("msg");m.textContent=t;m.className=bad?"bad":"";m.style.display="block";clearTimeout(mt);mt=setTimeout(()=>m.style.display="none",bad?6000:2500)}
 function el(tag,o,...kids){const e=document.createElement(tag);for(const k in o||{}){if(k==="cls")e.className=o[k];else if(k.startsWith("on"))e[k]=o[k];else if(k in e)e[k]=o[k];else e.setAttribute(k,o[k])}e.append(...kids);return e}
-function out(t){T="none";$("app").hidden=true;$("login").hidden=false;if(t)say(t,true);$("pin").value="";$("pin").focus()}
-async function api(what,data){
-  let r;
-  try{r=await fetch("/api/"+what,{method:"POST",headers:{"X-Token":T,"Content-Type":"application/x-www-form-urlencoded"},body:new URLSearchParams(data||{}).toString()})}
-  catch(e){throw new Error("The radio does not answer. Is the page still open on it?")}
-  if(r.status===401){out("Logged out: type the PIN again");throw new Error("Logged out")}
+function out(t){K=null;$("app").hidden=true;$("login").hidden=false;if(t)say(t,true);$("pin").value="";$("pin").focus()}
+// ChaCha20-Poly1305 (RFC 8439): pages without https have no crypto of the browser's own.
+const u8=s=>new TextEncoder().encode(s);
+function chacha(key,ctr,nonce){
+  const k=new DataView(key.buffer,key.byteOffset),n=new DataView(nonce.buffer,nonce.byteOffset);
+  const i=new Uint32Array(16);i.set([0x61707865,0x3320646e,0x79622d32,0x6b206574]);
+  for(let j=0;j<8;j++)i[4+j]=k.getUint32(4*j,true);
+  i[12]=ctr;for(let j=0;j<3;j++)i[13+j]=n.getUint32(4*j,true);
+  const x=i.slice(),rot=(v,r)=>v<<r|v>>>32-r;
+  const q=(a,b,c,d)=>{x[a]+=x[b];x[d]=rot(x[d]^x[a],16);x[c]+=x[d];x[b]=rot(x[b]^x[c],12);x[a]+=x[b];x[d]=rot(x[d]^x[a],8);x[c]+=x[d];x[b]=rot(x[b]^x[c],7)};
+  for(let r=0;r<10;r++){q(0,4,8,12);q(1,5,9,13);q(2,6,10,14);q(3,7,11,15);q(0,5,10,15);q(1,6,11,12);q(2,7,8,13);q(3,4,9,14)}
+  const o=new DataView(new ArrayBuffer(64));for(let j=0;j<16;j++)o.setUint32(4*j,x[j]+i[j]>>>0,true);
+  return new Uint8Array(o.buffer)}
+function crypt(key,nonce,d){const o=new Uint8Array(d.length);
+  for(let p=0;p<d.length;p+=64){const b=chacha(key,1+p/64,nonce);for(let j=0;j<64&&p+j<d.length;j++)o[p+j]=d[p+j]^b[j]}return o}
+function tag(key,nonce,ct){
+  const k=chacha(key,0,nonce),le=(b,f,n)=>{let v=0n;for(let i=n-1;i>=0;i--)v=v<<8n|BigInt(b[f+i]);return v};
+  const r=le(k,0,16)&0x0ffffffc0ffffffc0ffffffc0fffffffn,s=le(k,16,16),P=(1n<<130n)-5n;let a=0n;
+  for(let p=0;p<ct.length;p+=16){const b=new Uint8Array(16);b.set(ct.subarray(p,p+16));a=(a+le(b,0,16)+(1n<<128n))*r%P}
+  a=(a+(BigInt(ct.length)<<64n)+(1n<<128n))*r%P;a=(a+s)&((1n<<128n)-1n);
+  const o=new Uint8Array(16);for(let i=0;i<16;i++){o[i]=Number(a&255n);a>>=8n}return o}
+function seal(key,nonce,d){const c=crypt(key,nonce,d),o=new Uint8Array(c.length+16);o.set(c);o.set(tag(key,nonce,c),c.length);return o}
+function unseal(key,nonce,d){const c=d.subarray(0,d.length-16),t=tag(key,nonce,c);let x=0;for(let i=0;i<16;i++)x|=t[i]^d[c.length+i];
+  if(d.length<16||x)throw new Error("The answer was changed on the way");return crypt(key,nonce,c)}
+function num(n){const o=new Uint8Array(12);new DataView(o.buffer).setUint32(4,n,true);return o}
+async function send(path,headers,body){
+  try{return await fetch("/api/"+path,{method:"POST",headers,body})}
+  catch(e){throw new Error("The radio does not answer. Are you on the same WiFi, and is the page still open on it?")}}
+async function hello(code){
+  const r=await send("hello",{"X-Rs":"1"});if(!r.ok)throw new Error("The radio refused: "+r.status);
+  const s=(await r.json()).s,salt=new Uint8Array(12),key=new Uint8Array(32);
+  for(let i=0;i<12;i++)salt[i]=parseInt(s.substr(2*i,2),16);
+  key.set(u8(code));const ks=crypt(key,salt,new Uint8Array(64));
+  K={s,up:ks.slice(0,32),down:ks.slice(32),n:0}}
+function api(what,data){const go=async()=>{
+  if(!K)throw new Error("Logged out");
+  const n=++K.n,k=K;
+  const r=await send("x",{"X-S":k.s,"X-N":""+n,"Content-Type":"application/octet-stream"},seal(k.up,num(n),u8(what+"\n"+new URLSearchParams(data||{}))));
+  if(r.status===401){out("Logged out: type the code again");throw new Error("Logged out")}
+  if(r.status===403)throw new Error("Wrong code");
   if(!r.ok)throw new Error("The radio refused: "+r.status);
-  const j=await r.json();if(j.err)throw new Error(j.err);return j}
+  const j=JSON.parse(new TextDecoder().decode(unseal(k.down,num(n),new Uint8Array(await r.arrayBuffer()))));
+  if(j.err)throw new Error(j.err);return j};
+  const p=busy.then(go,go);busy=p.catch(()=>{});return p}
 async function doIt(what,data,ok){try{S=await api(what,data);draw();if(ok)say(ok);return true}catch(e){say(e.message,true);return false}}
 const clean=(s,n)=>(s||"").normalize("NFD").replace(/[^A-Za-z0-9 _.'/-]/g,"").trim().slice(0,n).trim();
 const nameOf=h=>{const c=S.contacts.find(c=>c.h===h);return c?c.n:h===S.self.h?S.self.n:h.slice(0,8)+".."};
@@ -150,11 +186,11 @@ async function importFile(file){
       if(!n){skip++;continue}
       S=await api("group",{id:g.id,n,m:m.join(",")});ng++}
     draw();say(nc+" contacts and "+ng+" groups added"+(skip?", "+skip+" did not fit or were not readable":""))
-  }catch(e){say(e.message,true);if(T!=="none")draw()}}
-async function login(pin){
-  try{T=(await api("login",{pin})).token;S=await api("state");draw()}
-  catch(e){T="none";say(e.message,true)}}
-$("lf").onsubmit=e=>{e.preventDefault();const p=$("pin").value.trim();if(/^\d{6}$/.test(p))login(p);else say("The PIN has 6 digits",true)};
+  }catch(e){say(e.message,true);if(K)draw()}}
+async function login(code){
+  try{await hello(code);S=await api("state");draw()}
+  catch(e){K=null;say(e.message,true)}}
+$("lf").onsubmit=e=>{e.preventDefault();const p=$("pin").value.toUpperCase().replace(/[^A-Z0-9]/g,"");if(p.length===12)login(p);else say("The code has 12 letters and digits",true)};
 $("reload").onclick=()=>doIt("state");
 $("done").onclick=async()=>{try{await api("close")}catch(e){}out();say("Closed. The radio's page is off.")};
 $("mysave").onclick=()=>{const n=clean($("myname").value,23);if(!n)return say("Type a name first",true);doIt("name",{n},"Saved")};
@@ -167,7 +203,7 @@ $("gadd").onclick=async()=>{const n=clean($("gn").value,16);if(!n)return say("Ty
 $("exp").onclick=exportFile;
 $("imp").onchange=e=>{const f=e.target.files[0];e.target.value="";if(f)importFile(f)};
 document.querySelector("label.file").onkeydown=e=>{if(e.key==="Enter"||e.key===" "){e.preventDefault();$("imp").click()}};
-const hp=/^#(\d{6})$/.exec(location.hash);
+const hp=/^#([A-Z2-9]{12})$/.exec(location.hash);
 if(hp){history.replaceState(null,"","/");login(hp[1])}else $("pin").focus();
 </script></body></html>
 )rsweb"

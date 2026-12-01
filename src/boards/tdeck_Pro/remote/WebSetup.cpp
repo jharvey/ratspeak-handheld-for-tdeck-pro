@@ -1,6 +1,7 @@
 // Setup page: see WebSetup.h.
 #include "WebSetup.h"
 #include "WebTcp.h"
+#include "voice/ChaChaPoly.h"
 
 #include <Arduino.h>
 #include <ctype.h>
@@ -20,7 +21,8 @@ const char kPage[] =
 constexpr int kConns = 4;                    // a browser opens two or three at once, some just in case
 constexpr size_t kReqCap = 3072;             // a request: headers ~1 KB, body < 600 bytes
 constexpr size_t kHeadCap = 512;
-constexpr size_t kBodyCap = 16384;           // the state: 47 contacts, 8 groups, 30 heard radios
+constexpr size_t kPlainCap = 16384;          // the state: 47 contacts, 8 groups, 30 heard radios
+constexpr size_t kBodyCap = 2 * kPlainCap + 16;   // plain, then sealed
 constexpr uint32_t kConnMs = 10000;          // a connection that does nothing
 constexpr uint32_t kSilentMs = 1500;         // ... that never said anything, when all are taken
 constexpr int kMaxWrong = 5;
@@ -40,8 +42,17 @@ Conn g_conn[kConns];
 Handler g_h = {};
 bool g_on = false;
 char g_host[40] = "";
-char g_pin[7] = "";
-char g_token[33] = "";
+char g_code[13] = "";
+bool g_login = false;
+// A browser's session: the salt it was given and the keys made from it and the code.
+struct Sess {
+    bool used = false, live = false;
+    uint8_t salt[12];
+    uint8_t c2s[32], s2c[32];
+    uint32_t last = 0;                       // highest record number seen
+    uint32_t at = 0;                         // for making room
+};
+Sess g_sess[4];
 int g_wrong = 0;
 uint32_t g_lastUse = 0, g_changes = 0;
 
@@ -50,12 +61,6 @@ void dropConn(Conn& c) {
     c.s = -1;
     free(c.req);
     c.req = nullptr;
-}
-
-bool sameText(const char* a, const char* b, size_t n) {     // same time for any difference
-    uint8_t d = 0;
-    for (size_t i = 0; i < n; i++) d |= (uint8_t)(a[i] ^ b[i]);
-    return d == 0;
 }
 
 int hexVal(char c) {
@@ -132,10 +137,6 @@ size_t answer(const char* req, size_t n, char* head, size_t headCap, const char*
         return makeHead(head, headCap, status, type, len);
     };
     auto plain = [&](const char* status, const char* t) { return reply(status, "text/plain", t, strlen(t)); };
-    auto json = [&](const char* err) {
-        const int m = snprintf(scratch, scratchCap, "{\"err\":\"%s\"}", err);
-        return reply("200 OK", "application/json", scratch, m > 0 && (size_t)m < scratchCap ? (size_t)m : 0);
-    };
     size_t hl = 0;                                           // head length with the empty line
     for (size_t i = 0; i + 3 < n; i++)
         if (!memcmp(req + i, "\r\n\r\n", 4)) { hl = i + 4; break; }
@@ -166,39 +167,80 @@ size_t answer(const char* req, size_t n, char* head, size_t headCap, const char*
     if (n < hl + cl) return 0;
     if (strncmp(path, "/api/", 5)) return plain("404 Not Found", "not here");
     const char* what = path + 5;
-    Form f;
-    f.body = req + hl;
-    f.len = cl;
 
     // Every call needs a header a plain form of another site cannot send.
-    char tok[40] = "";
-    if (!header(req, hl, "X-Token:", tok, sizeof(tok))) return plain("403 Forbidden", "no");
-    if (!strcmp(what, "login")) {
-        if (g_wrong >= kMaxWrong) return json("Too many wrong PINs: open the page again on the radio");
-        char pinIn[12];
-        f.get("pin", pinIn, sizeof(pinIn));
-        if (strlen(pinIn) != 6 || !sameText(pinIn, g_pin, 6)) {
-            g_wrong++;
-            Serial.printf("[WEB] wrong PIN (%d of %d)\n", g_wrong, kMaxWrong);
-            return json("Wrong PIN");
+    if (!strcmp(what, "hello")) {                        // a session: salt out, keys made
+        if (!header(req, hl, "X-Rs:", v, sizeof(v))) return plain("403 Forbidden", "no");
+        Sess* s = &g_sess[0];
+        for (auto& x : g_sess) {                          // a free one, else the oldest not logged in
+            if (!x.used) { s = &x; break; }
+            if (s->live || (!x.live && (int32_t)(x.at - s->at) < 0)) s = &x;
         }
-        for (int i = 0; i < 4; i++) snprintf(g_token + 8 * i, 9, "%08lx", (unsigned long)esp_random());
-        g_wrong = 0;
-        g_lastUse = millis();
-        g_changes++;
-        Serial.println("[WEB] logged in");
-        const int m = snprintf(scratch, scratchCap, "{\"token\":\"%s\"}", g_token);
+        *s = Sess{};
+        s->used = true;
+        s->at = millis();
+        esp_fill_random(s->salt, sizeof(s->salt));
+        uint8_t key[32] = {}, zero[64] = {}, ks[64 + 16];
+        memcpy(key, g_code, 12);
+        chachapoly::seal(key, s->salt, nullptr, 0, zero, sizeof(zero), ks);   // its key stream
+        memcpy(s->c2s, ks, 32);
+        memcpy(s->s2c, ks + 32, 32);
+        memset(ks, 0, sizeof(ks));
+        memset(key, 0, sizeof(key));
+        char hex[25];
+        for (int i = 0; i < 12; i++) snprintf(hex + 2 * i, 3, "%02x", s->salt[i]);
+        const int m = snprintf(scratch, scratchCap, "{\"s\":\"%s\"}", hex);
         return reply("200 OK", "application/json", scratch, (size_t)m);
     }
-    if (!g_token[0] || strlen(tok) != 32 || !sameText(tok, g_token, 32)) return plain("401 Unauthorized", "log in");
-    g_lastUse = millis();
-    if (strcmp(what, "state")) {
-        const char* err = g_h.act ? g_h.act(what, f) : "not ready";
-        if (err) return json(err);                           // (a handler must not call stop())
+    if (strcmp(what, "x")) return plain("404 Not Found", "not here");
+    if (!header(req, hl, "X-S:", v, sizeof(v)) || strlen(v) != 24) return plain("403 Forbidden", "no");
+    Sess* s = nullptr;
+    for (auto& x : g_sess) {
+        char hex[25];
+        for (int i = 0; i < 12; i++) snprintf(hex + 2 * i, 3, "%02x", x.salt[i]);
+        if (x.used && !strcmp(hex, v)) s = &x;
     }
-    const size_t m = g_h.state ? g_h.state(scratch, scratchCap) : 0;
-    if (!m) return plain("500 Internal Server Error", "too much to show");
-    return reply("200 OK", "application/json", scratch, m);
+    if (!s) return plain("401 Unauthorized", "log in");
+    if (!header(req, hl, "X-N:", v, sizeof(v))) return plain("403 Forbidden", "no");
+    const unsigned long num = strtoul(v, nullptr, 10);
+    if (!num || num > 0x7FFFFFFF) return plain("403 Forbidden", "no");
+    if (num <= s->last) return plain("409 Conflict", "again");
+    if (cl < 17 || cl > 2048 || scratchCap < kBodyCap) return plain("400 Bad Request", "length");
+    uint8_t nonce[12];
+    chachapoly::noiseNonce(num, nonce);
+    if (g_wrong >= kMaxWrong || !chachapoly::open(s->c2s, nonce, nullptr, 0, (const uint8_t*)req + hl, cl - 16, (uint8_t*)scratch)) {
+        g_wrong++;
+        Serial.printf("[WEB] wrong code (%d of %d)\n", g_wrong, kMaxWrong);
+        return plain("403 Forbidden", "code");
+    }
+    s->last = (uint32_t)num;
+    if (!s->live) {                                          // logged in: the older one ends
+        for (auto& x : g_sess) if (&x != s && x.live) x = Sess{};
+        s->live = g_login = true;
+        g_wrong = 0;
+        g_changes++;
+        Serial.println("[WEB] logged in");
+    }
+    g_lastUse = millis();
+    // "what\n" and the form fields; moved up so the answer can be built from the start of scratch.
+    const size_t pn = cl - 16;
+    char* text = scratch + kPlainCap;
+    memcpy(text, scratch, pn);
+    text[pn] = 0;
+    char* nl = (char*)memchr(text, '\n', pn);
+    if (!nl) return plain("400 Bad Request", "form");
+    *nl = 0;
+    Form f;
+    f.body = nl + 1;
+    f.len = pn - (size_t)(nl + 1 - text);
+    size_t m = 0;
+    const char* err = strcmp(text, "state") ? (g_h.act ? g_h.act(text, f) : "not ready") : nullptr;
+    if (err) m = (size_t)snprintf(scratch, kPlainCap, "{\"err\":\"%s\"}", err);   // (a handler must not call stop())
+    else m = g_h.state ? g_h.state(scratch, kPlainCap) : 0;
+    if (!m || m >= kPlainCap) return plain("500 Internal Server Error", "too much to show");
+    chachapoly::seal(s->s2c, nonce, nullptr, 0, (const uint8_t*)scratch, m, (uint8_t*)scratch + kPlainCap);
+    memset(scratch, 0, m);
+    return reply("200 OK", "application/octet-stream", scratch + kPlainCap, m + 16);
 }
 
 bool start(const Handler& h, const char* host) {
@@ -207,8 +249,11 @@ bool start(const Handler& h, const char* host) {
     g_h = h;
     const char* o = webtcp::hostOverride();
     snprintf(g_host, sizeof(g_host), "%s", o ? o : host);
-    snprintf(g_pin, sizeof(g_pin), "%06lu", (unsigned long)(esp_random() % 1000000UL));
-    g_token[0] = 0;
+    static const char kAlpha[] = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";       // 32: no I, O, 0, 1
+    for (int i = 0; i < 12; i++) g_code[i] = kAlpha[esp_random() & 31];
+    g_code[12] = 0;
+    for (auto& s : g_sess) s = Sess{};
+    g_login = false;
     g_wrong = 0;
     g_lastUse = millis();
     g_on = true;
@@ -219,13 +264,14 @@ void stop() {
     for (auto& c : g_conn) dropConn(c);
     webtcp::stop();
     g_on = false;
-    memset(g_token, 0, sizeof(g_token));
-    memset(g_pin, 0, sizeof(g_pin));
+    for (auto& s : g_sess) { memset(s.c2s, 0, 32); memset(s.s2c, 0, 32); s = Sess{}; }
+    g_login = false;
+    memset(g_code, 0, sizeof(g_code));
 }
 
 bool running() { return g_on; }
-const char* pin() { return g_pin; }
-bool loggedIn() { return g_token[0] != 0; }
+const char* code() { return g_code; }
+bool loggedIn() { return g_login; }
 bool blown() { return g_wrong >= kMaxWrong; }
 uint32_t lastUseMs() { return g_lastUse; }
 uint32_t changes() { return g_changes; }

@@ -3,7 +3,7 @@
 
     python sim\\scripts\\web_setup.py   (from the repo root; RS_SIM_EXE=<ratspeak-sim.exe>)
 
-HTTP steps: off until opened by keys, PIN, wrong PINs close it, token, Host check, junk requests,
+HTTP steps: off until opened by keys, code, wrong codes close it, encryption, Host check, junk requests,
 contacts / groups / own name (also seen on the radio's console), limits, close, Minimal mode, lock,
 the QR codes on the screen (decoded from a screenshot), hotspot. Page steps: a headless Chrome or
 Edge loads the page with the QR code's link and works it (skipped when neither is installed).
@@ -40,16 +40,82 @@ def raw(data, wait=3.0):
     return out
 
 
-def post(what, tok, data=None, host=HOST):
+def chacha(key, ctr, nonce):
+    i = list(struct.unpack("<4I", b"expand 32-byte k")) + list(struct.unpack("<8I", key)) + [ctr] + list(struct.unpack("<3I", nonce))
+    x = i[:]
+
+    def q(a, b, c, d):
+        for p, r in ((0, 16), (1, 12), (0, 8), (1, 7)):
+            if p == 0:
+                x[a] = (x[a] + x[b]) & 0xFFFFFFFF
+                v = x[d] ^ x[a]
+                x[d] = (v << r | v >> (32 - r)) & 0xFFFFFFFF
+            else:
+                x[c] = (x[c] + x[d]) & 0xFFFFFFFF
+                v = x[b] ^ x[c]
+                x[b] = (v << r | v >> (32 - r)) & 0xFFFFFFFF
+    for _ in range(10):
+        for s in ((0, 4, 8, 12), (1, 5, 9, 13), (2, 6, 10, 14), (3, 7, 11, 15), (0, 5, 10, 15), (1, 6, 11, 12), (2, 7, 8, 13), (3, 4, 9, 14)):
+            q(*s)
+    return struct.pack("<16I", *[(a + b) & 0xFFFFFFFF for a, b in zip(x, i)])
+
+
+def crypt(key, nonce, d):
+    o = b""
+    for p in range(0, len(d), 64):
+        o += bytes(a ^ b for a, b in zip(d[p:p + 64], chacha(key, 1 + p // 64, nonce)))
+    return o
+
+
+def mac(key, nonce, ct):
+    k = chacha(key, 0, nonce)
+    r = int.from_bytes(k[:16], "little") & 0x0FFFFFFC0FFFFFFC0FFFFFFC0FFFFFFF
+    s, a = int.from_bytes(k[16:32], "little"), 0
+    for p in range(0, len(ct), 16):
+        a = (a + int.from_bytes(ct[p:p + 16].ljust(16, b"\0") + b"\1", "little")) * r % ((1 << 130) - 5)
+    a = (a + int.from_bytes(struct.pack("<QQ", 0, len(ct)) + b"\1", "little")) * r % ((1 << 130) - 5)
+    return ((a + s) & ((1 << 128) - 1)).to_bytes(16, "little")
+
+
+def http_post(path, headers, body=b"", host=HOST):
     c = http.client.HTTPConnection("127.0.0.1", PORT, timeout=15)
-    h = {"Host": host, "Content-Type": "application/x-www-form-urlencoded"}
-    if tok is not None:
-        h["X-Token"] = tok
-    c.request("POST", "/api/" + what, urllib.parse.urlencode(data or {}), h)
+    c.request("POST", "/api/" + path, body, dict(headers, Host=host))
     r = c.getresponse()
     b = r.read()
     c.close()
-    return r.status, (json.loads(b) if r.status == 200 else b)
+    return r.status, b
+
+
+class Tok:
+    """A session, as the page has one. code: what was typed."""
+
+    def __init__(self, code, host=HOST):
+        st, b = http_post("hello", {"X-Rs": "1"}, host=host)
+        assert st == 200, st
+        self.s = json.loads(b)["s"]
+        ks = crypt(code.encode().ljust(32, b"\0"), bytes.fromhex(self.s), bytes(64))
+        self.up, self.down, self.n = ks[:32], ks[32:], 0
+
+    def record(self, what, data=None, n=None):
+        if n is None:
+            self.n += 1
+            n = self.n
+        non = b"\0" * 4 + struct.pack("<Q", n)
+        ct = crypt(self.up, non, (what + "\n" + urllib.parse.urlencode(data or {})).encode())
+        return n, ct + mac(self.up, non, ct)
+
+    def send(self, n, body, host=HOST):
+        st, b = http_post("x", {"X-S": self.s, "X-N": str(n)}, body, host)
+        if st != 200:
+            return st, b
+        non = b"\0" * 4 + struct.pack("<Q", n)
+        assert mac(self.down, non, b[:-16]) == b[-16:], "the answer's tag"
+        self.wire = b
+        return st, json.loads(crypt(self.down, non, b[:-16]))
+
+
+def post(what, tok, data=None, host=HOST):
+    return tok.send(*tok.record(what, data), host=host)
 
 
 def refused():
@@ -294,12 +360,12 @@ def main():
     def opened(cmd="web on"):
         sim.mark()
         sim.send(cmd)
-        st["pin"] = sim.expect(r"\[WEB\] pin (\d{6})", 20).group(1)
+        st["pin"] = sim.expect(r"\[WEB\] code ([A-Z2-9]{12})", 20).group(1)
 
     def login():
-        c, j = post("login", "none", {"pin": st["pin"]})
-        assert c == 200 and len(j.get("token", "")) == 32, j
-        st["tok"] = j["token"]
+        st["tok"] = Tok(st["pin"])
+        c, j = post("state", st["tok"])
+        assert c == 200 and "contacts" in j, j
 
     try:
         sim.ident()
@@ -314,7 +380,7 @@ def main():
             sim.expect(r"\[WIFI\] connected", 60)
             sim.mark()
             sim.keys("^", "^", "M", "S", "7", "V", "V", "V", "V", "V", "V", "V", "V", "V", "~")
-            st["pin"] = sim.expect(r"\[WEB\] pin (\d{6})", 20).group(1)
+            st["pin"] = sim.expect(r"\[WEB\] code ([A-Z2-9]{12})", 20).group(1)
             b = raw(("GET / HTTP/1.1\r\nHost: %s\r\n\r\n" % HOST).encode())
             assert b.startswith(b"HTTP/1.1 200") and b"RatSpeak setup" in b and b.rstrip().endswith(b"</html>"), b[:200]
             assert b"Content-Security-Policy: default-src 'none'" in b and b"Access-Control" not in b
@@ -324,30 +390,41 @@ def main():
             time.sleep(3)
             t = qr_text(shot(sim, "qr_wifi"))
             assert re.fullmatch(r"http://\d+\.\d+\.\d+\.\d+/#" + st["pin"], t), t
-        G.step(2, "the QR code on the screen is the page's address with the PIN", s2)
+        G.step(2, "the QR code on the screen is the page's address with the code", s2)
 
         def s3():
-            assert post("state", None)[0] == 403
-            assert post("state", "none")[0] == 401
-            assert post("state", "0" * 32)[0] == 401
-            assert post("contact", "0" * 32, {"h": A[0], "n": "X"})[0] == 401
-            assert post("login", "none", {"pin": st["pin"]}, host="evil.example")[0] == 421
-            assert post("login", "none", {"pin": "12345"})[1]["err"] == "Wrong PIN"
+            assert mac(bytes(range(0x80, 0xA0)), bytes.fromhex("070000004041424344454647"), b"") is not None
+            assert http_post("hello", {})[0] == 403                          # what another site could send
+            assert http_post("x", {"X-S": "0" * 24, "X-N": "1"}, bytes(40))[0] == 401
+            assert http_post("state", {"X-Rs": "1"})[0] == 404
+            assert http_post("hello", {"X-Rs": "1"}, host="evil.example")[0] == 421
+            bad = Tok("AAAABBBBCCCC")
+            assert post("state", bad)[0] == 403
             login()
-            assert post("login", "none", {"pin": "x" * 500})[1]["err"] == "Wrong PIN"
-            assert post("state", st["tok"], host="evil.example")[0] == 421
-            c, j = post("state", st["tok"])
+            t = st["tok"]
+            c, j = post("state", t)
             assert c == 200 and j["self"]["n"] == "ME" and j["contacts"] == [], j
-            old = st["tok"]
+            assert b"ME" not in t.wire and b"self" not in t.wire and b"contacts" not in t.wire
+            n, rec = t.record("contact", {"h": A[0], "n": "Replay"})
+            assert t.send(n, rec)[0] == 200
+            assert t.send(n, rec)[0] == 409, "a repeated record"
+            assert http_post("x", {"X-S": t.s, "X-N": str(n + 1)}, rec)[0] == 403, "a record under another number"
+            n, rec = t.record("contactdel", {"h": A[0]}, n + 2)
+            assert http_post("x", {"X-S": t.s, "X-N": str(n)}, rec[:-1] + bytes([rec[-1] ^ 1]))[0] == 403, "a changed record"
+            assert t.send(n, rec)[0] == 200
+            t.n = n
+            old = t
             login()
             assert post("state", old)[0] == 401, "an old login still works"
-        G.step(3, "PIN, token, Host; a new login ends the old one", s3)
+        G.step(3, "code, encryption, replay, Host; a new login ends the old one", s3)
 
         def s4():
             for d in (b"\r\n\r\n", b"FOO / HTTP/1.1\r\n\r\n", b"GET /../x HTTP/1.1\r\nHost: " + HOST.encode() + b"\r\n\r\n",
                       b"GET " + b"A" * 5000, b"POST /api/state HTTP/1.1\r\nHost: " + HOST.encode() + b"\r\nContent-Length: 99999999999999\r\n\r\n",
                       b"POST /api/state HTTP/1.1\r\nHost: " + HOST.encode() + b"\r\nContent-Length: -5\r\n\r\n",
-                      b"POST /api/state HTTP/1.1\r\nHost: " + HOST.encode() + b"\r\nContent-Length: 9000\r\nX-Token: " + b"0" * 300 + b"\r\n\r\n",
+                      b"POST /api/x HTTP/1.1\r\nHost: " + HOST.encode() + b"\r\nContent-Length: 9000\r\nX-S: " + b"0" * 300 + b"\r\n\r\n",
+                      b"POST /api/x HTTP/1.1\r\nHost: " + HOST.encode() + b"\r\nContent-Length: 5\r\nX-S: " + st["tok"].s.encode() + b"\r\nX-N: 900\r\n\r\nabcde",
+                      b"POST /api/x HTTP/1.1\r\nHost: " + HOST.encode() + b"\r\nContent-Length: 5\r\nX-S: " + st["tok"].s.encode() + b"\r\nX-N: -7\r\n\r\nabcde",
                       bytes(range(256)) * 20, b"GET / HTTP/1.1\r\nHost: " + HOST.encode() + b"\r\n" + b"X: y\r\n" * 900 + b"\r\n"):
                 b = raw(d, 2)
                 assert not b.startswith(b"HTTP/1.1 200"), (d[:40], b[:80])
@@ -436,7 +513,7 @@ def main():
                 opened()
                 b.cmd("Page.navigate", url="http://%s/#%s" % (HOST, st["pin"]))
                 b.until("document.getElementById('app')&&!document.getElementById('app').hidden&&document.querySelectorAll('#cl .card').length==3")
-                assert b.js("return location.hash") == "", "the PIN stays in the address bar"
+                assert b.js("return location.hash") == "", "the code stays in the address bar"
                 b.js("$('an').value='My Mom \u00e9';$('ah').value=%s;$('aadd').click()" % json.dumps(" ".join(A[50][i:i + 4] for i in range(0, 32, 4)).upper()))
                 b.until("S.contacts.some(c=>c.n==='My Mom e'&&c.h==='%s')" % A[50])
                 b.js("$('gn').value='MyFam';$('gadd').click()")
@@ -502,15 +579,15 @@ def main():
             opened()
             sim.mark()
             for i in range(5):
-                post("login", "none", {"pin": "%06d" % ((int(st["pin"]) + 1 + i) % 1000000)})
-            sim.expect(r"\[WEB\] closed \(5 wrong PINs\)", 10)
+                post("state", Tok("ABCDEFGHJKL" + "MNPQR"[i]))
+            sim.expect(r"\[WEB\] closed \(5 wrong codes\)", 10)
             assert refused()
             opened()
             sim.mark()
             sim.keys("^")
             sim.expect(r"\[WEB\] closed \(key\)", 10)
             assert refused()
-        G.step(11, "five wrong PINs or ^ close it", s11)
+        G.step(11, "five wrong codes or ^ close it", s11)
 
         def s12():
             opened("web hotspot")
@@ -564,7 +641,7 @@ def main():
             assert refused(), "opened with a wrong password"
             sim.mark()
             keys("~ tigerlily ~")
-            st["pin"] = sim.expect(r"\[WEB\] pin (\d{6})", 20).group(1)
+            st["pin"] = sim.expect(r"\[WEB\] code ([A-Z2-9]{12})", 20).group(1)
             login()
             assert post("state", st["tok"])[0] == 200
             time.sleep(2)
@@ -572,7 +649,7 @@ def main():
             keys("^")
             sim.mark()
             sim.send("web on tigerlily")
-            sim.expect(r"\[WEB\] pin \d{6}", 20)
+            sim.expect(r"\[WEB\] code [A-Z2-9]{12}", 20)
             sim.send("web off")
             keys("^ ^ ^ ^ M S 4 2 6 tigerlily ~")
             sim.ask("lock", r"password=0", 20)

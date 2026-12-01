@@ -235,18 +235,22 @@ Linux. No app, no internet, no account.
 1. On the radio: **M**, **S**, **7** (Identity), **V** down to row 10 (Phone / PC setup page),
    **Enter**.
 2. Phone: point the camera at the code and open the link. PC: type the address the radio
-   shows, then its PIN.
+   shows, then its code (12 letters and digits).
 
 **Away from home (no WiFi):** the same keys. The radio makes its own WiFi.
 
 1. Phone: scan the first code and join the network. PC: join the WiFi name shown, with its
    password.
 2. The radio shows the second code by itself (or **Space**). Scan it, or type the address and
-   the PIN. If the phone says "no internet", stay connected anyway. If the page does not open,
+   the code. If the phone says "no internet", stay connected anyway. If the page does not open,
    switch mobile data off for a moment.
 
-**H** on the radio changes from the home WiFi to its own WiFi. Use that where others share the WiFi
-(hotel, campsite): the page is not encrypted there, and someone on that WiFi could read along.
+**H** on the radio changes from the home WiFi to its own WiFi.
+
+**Encrypted:** the code is the key. It is in the QR code, or you type it; it is never sent. Names,
+addresses, groups and changes go encrypted both ways, so others on the WiFi cannot read along. What
+it cannot stop is somebody running the WiFi itself who swaps the page for a fake one. Where you do
+not trust the WiFi (hotel, campsite), use the radio's own (H).
 
 On the page:
 
@@ -259,8 +263,8 @@ On the page:
   YourFam. Messages and the identity are not in the file.
 
 Changes are saved at once. **Finish** on the page or **^** on the radio switches it off. So do the
-side button, the lock, a walkie-talkie call, five wrong PINs, and 10 minutes without use. Each
-opening has a new PIN, and only one browser at a time is logged in. Not in Minimal mode, and not
+side button, the lock, a walkie-talkie call, five wrong codes, and 10 minutes without use. Each
+opening has a new code, and only one browser at a time is logged in. Not in Minimal mode, and not
 while the ATAK link uses Bluetooth.
 
 ## Use with phones and other RatSpeak devices
