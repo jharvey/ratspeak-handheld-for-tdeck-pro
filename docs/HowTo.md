@@ -540,7 +540,32 @@ Video: [Password_lock_and_unlock.mp4](videos/Password_lock_and_unlock.mp4)
 4. To unlock: any key, the password, **Enter**.
 
 Messages still arrive while it is locked. After 3 wrong tries you must wait 30 s, then
-longer each time. There is no way to read a forgotten password back.
+longer each time. There is no way to read a forgotten password back. Blanking the settings over
+USB does not take the lock away.
+
+## Encrypt what the radio stores
+
+The lock keeps people off the screen. This makes the stored data itself unreadable while the
+radio is off: messages, contacts, groups, places, keys and WiFi networks.
+
+**Before you switch it on, know this:** after every start (also after a firmware update, an empty
+battery or a reset) the radio waits for the password **before it receives or sends anything**.
+Do not use it on a radio that must come back by itself (a relay, a storage box, daily contact
+while switched off). A forgotten password means everything on the radio is lost.
+
+1. Set a lock password of **8 or more** characters (above). Longer is much better: whoever has the
+   radio can try passwords on a computer.
+2. Make a backup with a password (below), and charge or plug in.
+3. **M**, **S**, **V** down to row 11 (Storage), **Enter**, row **7** (Encrypt stored data),
+   **Enter** twice, the password, **Enter**. The radio restarts and asks for the password.
+4. Type it. It encrypts for about 6 minutes; leave it on. If it is cut off, it carries on after
+   the next start.
+
+Row 7 again switches it off the same way. The "If found" screen shows on the password screen too.
+
+Not covered: the SD card (maps, old open backups, the message archive, field log, exported
+tracks), the screen and power settings, and a radio that is **on**: its key is in memory then, also
+while the screen is locked. Switch it off when it leaves your hands.
 
 ## Announce your radio
 
@@ -696,13 +721,17 @@ their location with you.
 Video: [SD_backup_and_restore.mp4](videos/SD_backup_and_restore.mp4)
 
 1. **M**, **S**, **V** down to row 11 (Storage), **Enter**, then **5** (SD card).
-2. **8** (Back up now): messages, contacts, settings and your identity go to the card.
-3. **9** (Restore backup) lists the backups; **Enter** twice on one restores it (the radio
-   restarts as it was at that time).
+2. **8** (Back up now). Type a password of 8 or more characters, **Enter**, the same again:
+   messages, contacts, settings and your identity go to the card as one **encrypted** file.
+   (**Enter** on the empty line, twice, makes an open backup anyone with the card can read.)
+3. **9** (Restore backup) lists the backups; **Enter** twice on one, its password if it has one,
+   and the radio restarts as it was at that time. A damaged backup is refused before anything is
+   touched. Another radio can restore it too, with the password.
 4. Only the contacts: **M**, **S**, **7** (Identity), Export contacts (SD) / Import contacts
    (SD).
 
-Keep the card safe: whoever has the backup can be you.
+Keep the card safe: whoever has an open backup can be you. A forgotten backup password cannot be
+read back.
 
 ## Update the firmware from the SD card
 
@@ -713,6 +742,8 @@ Video: [Firmware_update_from_SD.mp4](videos/Firmware_update_from_SD.mp4)
    **Enter**, **5** (SD card).
 3. **0** (row 10, Update firmware), then **Enter** again to install. It takes about half a
    minute, then the radio restarts. Do not switch it off meanwhile.
+   "not signed! 0 again" means the file is not an official build (or was changed): **0** twice
+   more installs it anyway, if it is your own.
 
 If the new firmware does not start properly, the radio goes back to the old one by itself.
 

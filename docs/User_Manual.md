@@ -565,8 +565,9 @@ on by default). Eco, Saver, Ultra-low, On demand and Check-in turn WiFi off.
 Row 12, **Remote console** (Everything, or Typical with "Advanced" on), is a test tool: while
 on, the radio sends its USB console over WiFi to a relay program on a PC or server, so the
 radio can be checked without a cable. It needs the relay's address and a shared key; away from
-home it can use an internet relay address instead (encrypted). Off by default. It keeps WiFi
-joined, so it costs battery.
+home it can use an internet relay address instead. Both links are encrypted, and both ends prove
+they know the key. Off by default. It keeps WiFi joined, so it costs battery. Firmware sent this
+way must be signed (4.21).
 
 ### 4.12 Walkie-talkie
 
@@ -654,10 +655,12 @@ Advanced feature on first.)
 ### 4.19 Back up and restore
 
 1. **M**, **S**, row 11 (Storage, **V** down to it, **Enter**), **5** (SD card).
-2. **8** Back up now: messages, contacts, settings and your identity go to the card.
-3. **9** Restore backup: **Enter** twice on one. The radio restarts as it was then.
+2. **8** Back up now: a password (8+, typed twice) makes one encrypted file; **Enter** twice on
+   the empty line makes an open backup. Messages, contacts, settings and your identity are in it.
+3. **9** Restore backup: **Enter** twice on one, then its password. The radio restarts as it was
+   then. Any radio can restore it with the password; a damaged file is refused first.
 
-Keep the card safe: whoever has the backup can pretend to be your radio.
+Keep the card safe: whoever has an open backup can pretend to be your radio.
 
 **Message archive** (SD card page, row 6, off by default): every new message is also written
 to the card.
@@ -675,6 +678,11 @@ saved ones, or erase one. Each step asks for **Enter** twice and restarts the ra
 3. About half a minute, then it restarts. Do not switch it off meanwhile.
 
 If the new firmware does not start properly, the radio goes back to the old one by itself.
+
+Official images are **signed**. Over WiFi the radio takes nothing else, and nothing older than its
+security level. From the card an unsigned file (your own build) needs **0** and **Enter** a second
+time. USB flashing is not checked. Your own signing key: `tools/sign_fw.py --make-key`, the public
+half into `security/FwKey.h`, flash once over USB.
 
 ### 4.22 GPS: fix levels, signals and the field log
 
@@ -729,7 +737,7 @@ row 5); in Minimal only row 1 (Mode) is there.
 | 8 | **LoRa** (Advanced) | 1 Radio · 2 Frequency · 3 Link preset (Long Fast, Long Slow, Medium, Fast Short) · 4 Last RSSI · 5 Last SNR · 6 Range test · 7 Relay for others |
 | 9 | **Alerts** | 1 Beep on message · 2 Vibrate on message · 3 Volume · 4 Test alert · 5 Arrival alerts · 6 Quiet hours · 7 SOS sends to · 8 SOS button (hold 3 s) |
 | 10 | **Diagnostics** (Advanced) | 1 Paths / links · 2 LXMF queue · 3 Peers heard · 4 Protocol · 5 Pauses over 0.2 s · 6 Uptime · 7 Stress test · 8 Check this unit (hardware self-test) · 9 Ready for a trip? · 10 GPS signals · 11 Field log |
-| 11 | **Storage** | 1 Free heap · 2 Free PSRAM · 3 Flash · 4 Messages · 5 SD card · 6 Secrets key |
+| 11 | **Storage** | 1 Free heap · 2 Free PSRAM · 3 Flash · 4 Messages · 5 SD card · 6 Secrets key · 7 Encrypt stored data ([how to](HowTo.md#encrypt-what-the-radio-stores)) |
 | 11.5 | SD card | 1 Status · 2 Mount · 3 Unmount · 4 Reset log file · 5 Log file · 6 Message archive · 7 USB drive (the card on the PC) · 8 Back up now · 9 Restore backup · 10 Update firmware · 11 Drive + COM port (off; for testing) |
 
 Sub-pages worth knowing:
@@ -973,10 +981,13 @@ Slow (SF12, 125 kHz), Medium (SF10, 250 kHz), Fast Short (SF7, 500 kHz). Transmi
 - **Encryption:** messages are end-to-end encrypted (Reticulum / LXMF). The ATAK feed over
   WiFi is not encrypted (anyone on that network can read it). Over Bluetooth it is paired and
   encrypted, and on the phone the bridge app hands it to ATAK locally.
-- **Backups and lost radios:** an SD backup contains your identity and settings, readable by
-  anyone with the card. The screen lock keeps people off the screen. It does **not** encrypt
-  the flash: someone with the radio, a USB cable and the know-how can read messages, contacts
-  and the identity. Treat a lost radio as read: tell your contacts, and use a new identity.
+- **Backups and lost radios:** an SD backup made without a password is readable by anyone with the
+  card. The screen lock keeps people off the screen; it does not encrypt the flash. **Encrypt
+  stored data** (M, S, 11, 7) does, against someone who gets the radio switched off; it is off
+  unless you switch it on, and then the radio does nothing after a start until the password is
+  typed. Without it, treat a lost radio as read: tell your contacts, and use a new identity.
+- **Full memory:** when it runs full, messages from people who are not contacts (and whom you never
+  wrote to) go first, so a flood from made-up senders cannot push out your chats.
 - **Strangers:** anyone can announce under any name. The SOS alarm, calls and stored positions
   are for saved contacts; from others you get a plain message marked "NOT a contact".
 

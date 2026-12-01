@@ -8131,7 +8131,7 @@ void fwUpdate(bool allowUnsigned = false) {
         requestRedraw();
         if (noSig) {
             g_fwUnsignedUntil = millis() + 30000;
-            toast("%s! 9 again = install anyway", why);
+            toast("%s! 0 again = install", why);
             g_toastUntil = millis() + 15000;
         } else {
             toast("Update failed: %s", why);

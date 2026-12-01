@@ -459,7 +459,8 @@ S     Settings                      ← M then S
 │   └── S.10.11 Field log           a line a minute to <SD>/ratdeckpro/field.log (§ GPS); not in Minimal
 └── S.11  Storage  (keys 1 1)       heap, PSRAM, flash, messages, SD card (+ S.11.5 SD: status,
                                     mount, unmount, log file, archive, USB drive, back up, restore,
-                                    update firmware, S.11.5.11 Drive + COM port), secrets key
+                                    update firmware, S.11.5.11 Drive + COM port), secrets key,
+                                    S.11.7 Encrypt stored data (security/DataCrypt)
 ```
 
 ---
@@ -1241,6 +1242,23 @@ secret with AES-256-GCM (random nonce, SSID as associated data).
   can't be undone, so it is a deliberate per-device decision.
 
 ---
+
+### Round 2 (1 Dec 2026)
+
+- **One record for the password** (`SecretVault` `Rec`): salt, verifier, rounds (40 000 for an own
+  password), state and sealed data key, with a counter and checksum, in NVS and in the last 4 KB
+  of the core dump partition. The newer good one wins.
+- **Encrypted storage** (`DataCrypt`, S.11.7, opt-in): LittleFS under AES-256-XTS (128-byte units,
+  linker `--wrap` of `esp_partition_read` / `write`), private NVS values under AES-256-GCM
+  (`--wrap` of `nvs_*`, list in `SealedNs.h`). Random 64-byte key, sealed with the password.
+  `cryptGate()` asks for it before storage and radio start. In-place conversion in 32 KB pieces,
+  each first copied to the end of the spare app slot: a cut-off run carries on.
+- **SD backup** (`BackupCrypt`): one ChaCha20-Poly1305 file, key PBKDF2 of its own password,
+  checked to the end before a restore wipes anything.
+- **Signed firmware** (`FwKey.h`, `SysImage`, `tools/sign_fw.py`): ECDSA P-256 and a security level.
+- **Remote console** (`NetConsole`, RSCON2): authenticated key check, then ChaCha20-Poly1305
+  records both ways; `tools/test/relay_link_test.py`.
+- **Message space:** strangers' messages are removed first (`MessageTransactions::setKnownPeers`).
 
 ## 13. Stable hotkey policy & implementer checklist
 
