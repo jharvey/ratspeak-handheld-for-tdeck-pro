@@ -8649,7 +8649,7 @@ void fmtAge(uint32_t s, char* out, size_t n) {
 }
 
 // ---- Coordinate formats (S.2.12) ---------------------------------------------------
-// Decimal degrees "29.42412,-98.48611", DMS "29 25'27\"N 98 29'10\"W", or MGRS to 10 m
+// Decimal degrees "29.42412,-98.48611", DMS "29 25'27"N 98 29'10"W", or MGRS to 10 m
 // "14R NT 4984 5508" (WGS84 / UTM; Norway + Svalbard zone exceptions). Messages always
 // carry decimal degrees (machine-readable); MGRS is added to manual shares as text.
 void mgrsText(double lat, double lon, char* out, size_t n, int prec = 4) {

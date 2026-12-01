@@ -119,7 +119,7 @@ python render_world.py --ne <folder with the ne_*.geojson files> --zoom 0-7 --ou
 python push_tiles.py --port COM9 --src world
 ```
 
-### Example: one state + the lower 48 (USGS topo, public domain)
+### Example: one state (Tennessee) + the lower 48 (USGS topo, public domain)
 
 USGS National Map basemaps are U.S. public domain (credit: U.S. Geological Survey).
 Plain black/white at 150 reads better on e-ink than dithering:
@@ -131,7 +131,7 @@ python make_tiles.py --url %U% --user-agent RatSpeak-maptiles/1.0 --delay 0.2 --
 python make_tiles.py --test --home=35.8,-86.4,6 --home-only --center 35.8,-86.4 --out sdcard
 ```
 
-About 1,400 + 4,800 tiles (50 MB). one state at zoom 13 adds 14,000 tiles (115 MB); for street
+About 1,400 + 3,400 tiles. Zoom 13 adds 9,800 tiles; for street
 detail, add a small `--center <town> --radius-km 15 --zoom 13-15` area instead.
 
 The public OpenStreetMap tile server (`tile.openstreetmap.org`) forbids bulk downloading,

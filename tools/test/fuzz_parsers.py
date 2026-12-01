@@ -67,7 +67,7 @@ static const char* seeds[] = {
   "My location: 29.42412, -98.48611 (+-10 m, 14:32). Battery 84%",
   "Loc: 29.42412, -98.48611 14:32 Bat 84%", "Bat: 84% 14:32", "My battery: 84% (14:32)",
   "Marker: hazard at 29.42412, -98.48611 (bridge out)", "Marker: camp at 1e308, -1e999 (x)",
-  "<event version=\"2.0\" uid=\"ANDROID-1\" type=\"a-f-G-U-C\" time=\"2026-11-23T14:32:00Z\" stale=\"2026-11-23T14:42:00.123Z\"><point lat=\"29.38\" lon=\"-98.47\" hae=\"0\"/><detail><contact callsign=\"A&amp;B &lt;x&gt;\"/></detail></event>",
+  "<event version=\"2.0\" uid=\"ANDROID-1\" type=\"a-f-G-U-C\" time=\"2026-11-23T14:32:00Z\" stale=\"2026-11-23T14:42:00.123Z\"><point lat=\"29.4\" lon=\"-98.5\" hae=\"0\"/><detail><contact callsign=\"A&amp;B &lt;x&gt;\"/></detail></event>",
 };
 static std::string mutate(std::string s) {
   for (uint32_t k = rnd(6); k; k--) {
