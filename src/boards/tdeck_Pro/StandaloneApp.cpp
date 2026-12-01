@@ -8022,6 +8022,7 @@ void factoryAtBoot() {
         if (!want) return;
     }
     Serial.println("[FACTORY] reset: flash files and settings, keeping WiFi networks and the SD card");
+    sysScreen("Factory reset", "Erasing...", "Full memory: up to 10 minutes", "Keep it on; it restarts itself");
     int wiped = 0;
     if (g_flash.begin() || recoverCorruptLittleFS()) {
         if (!wipeFlashDir("/")) Serial.println("[FACTORY] flash wipe incomplete");
