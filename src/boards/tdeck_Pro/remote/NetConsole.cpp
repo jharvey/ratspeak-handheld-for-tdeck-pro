@@ -9,11 +9,14 @@
 #include <esp_random.h>
 #include <freertos/FreeRTOS.h>
 #include <freertos/task.h>
+#include "voice/ChaChaPoly.h"
+
 #include <lwip/netdb.h>
 #include <lwip/sockets.h>
 #include <WiFiClientSecure.h>
 #include <mbedtls/md.h>
 #include <mbedtls/platform.h>
+#include <mbedtls/platform_util.h>
 #include <mbedtls/sha256.h>
 #include <stdarg.h>
 #include <string.h>
@@ -140,6 +143,14 @@ void hmacHex(const char* key, const char* msg, char out[65]) {
     hexOf(mac, 32, out);
 }
 
+bool sameText(const char* a, const char* b) {       // same time wherever they differ
+    const size_t n = strlen(a);
+    if (n != strlen(b)) return false;
+    uint8_t d = 0;
+    for (size_t i = 0; i < n; i++) d |= (uint8_t)(a[i] ^ b[i]);
+    return d == 0;
+}
+
 // Let's Encrypt roots (ISRG Root X1, valid to 2035; ISRG Root X2, to 2040): the public relay
 // address (Tailscale Funnel) serves Let's Encrypt certificates.
 const char kRoots[] =
@@ -197,13 +208,87 @@ void* psCalloc(size_t n, size_t sz) {
     return heap_caps_calloc_prefer(n, sz, 2, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT, MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
 }
 
-// One connection to the relay: a plain socket (home relay) or TLS (internet relay).
+// The encrypted records of one connection, after the key check ("RSCON2" / "RSFW2"): two bytes
+// length (big endian, of what follows), then ChaCha20-Poly1305 ciphertext + 16-byte tag. One key
+// per direction, made from the shared key and both nonces; the nonce counts up per record, the
+// length is authenticated. A changed, repeated, dropped or reordered record ends the connection.
+constexpr size_t kRecPlain = 1024;                  // what this side puts into one record
+constexpr size_t kRecIn = 4096 + 16;                // the longest record it takes
+struct Rec {
+    uint8_t kTx[32], kRx[32];
+    uint64_t nTx = 0, nRx = 0;
+    uint8_t tx[2 + kRecPlain + 16];
+    size_t txLen = 0, txAt = 0;                     // a sealed record on its way out
+    uint8_t rx[2 + kRecIn];
+    size_t rxLen = 0;                               // bytes of the record being received
+    uint8_t in[kRecIn];
+    size_t inLen = 0, inAt = 0;                     // opened text not handed out yet
+};
+
+// One connection to the relay: a plain socket (home relay) or TLS (internet relay), with the
+// records above on top once `rec` is set.
 struct Conn {
     int s = -1;
     WiFiClientSecure* tls = nullptr;
+    Rec* rec = nullptr;
     bool open() const { return s >= 0 || tls; }
+
+    // Pushes out what is left of the sealed record. 1 = all gone, 0 = later, -1 = broken.
+    int flush() {
+        while (rec && rec->txAt < rec->txLen) {
+            const int w = rawSend(rec->tx + rec->txAt, rec->txLen - rec->txAt);
+            if (w < 0) return -1;
+            if (!w) return 0;
+            rec->txAt += (size_t)w;
+        }
+        return 1;
+    }
     // >0 bytes sent, 0 = try again later, -1 = broken
     int send(const void* p, size_t n) {
+        if (!rec) return rawSend(p, n);
+        const int f = flush();
+        if (f <= 0) return f;
+        if (n > kRecPlain) n = kRecPlain;
+        if (!n) return 0;
+        uint8_t nonce[12];
+        chachapoly::noiseNonce(rec->nTx++, nonce);
+        rec->tx[0] = (uint8_t)((n + 16) >> 8);
+        rec->tx[1] = (uint8_t)(n + 16);
+        chachapoly::seal(rec->kTx, nonce, rec->tx, 2, (const uint8_t*)p, n, rec->tx + 2);
+        rec->txLen = 2 + n + 16;
+        rec->txAt = 0;
+        return flush() < 0 ? -1 : (int)n;
+    }
+    // >0 bytes read, 0 = nothing yet, -1 = closed or broken
+    int recv(void* p, size_t n) {
+        if (!rec) return rawRecv(p, n);
+        if (flush() < 0) return -1;
+        while (rec->inAt >= rec->inLen) {
+            const size_t want = rec->rxLen < 2 ? 2 : 2 + ((size_t)rec->rx[0] << 8 | rec->rx[1]);
+            if (want > sizeof(rec->rx) || (rec->rxLen >= 2 && want < 2 + 17)) return -1;
+            if (rec->rxLen < want) {
+                const int r = rawRecv(rec->rx + rec->rxLen, want - rec->rxLen);
+                if (r <= 0) return r;
+                rec->rxLen += (size_t)r;
+                continue;
+            }
+            const size_t len = want - 2 - 16;
+            uint8_t nonce[12];
+            chachapoly::noiseNonce(rec->nRx++, nonce);
+            if (!chachapoly::open(rec->kRx, nonce, rec->rx, 2, rec->rx + 2, len, rec->in)) {
+                Serial.println("[NETCON] a changed record: connection closed");
+                return -1;
+            }
+            rec->inLen = len;
+            rec->inAt = 0;
+            rec->rxLen = 0;
+        }
+        const size_t k = rec->inLen - rec->inAt < n ? rec->inLen - rec->inAt : n;
+        memcpy(p, rec->in + rec->inAt, k);
+        rec->inAt += k;
+        return (int)k;
+    }
+    int rawSend(const void* p, size_t n) {
         if (tls) {
             if (!tls->connected()) return -1;
             const size_t w = tls->write((const uint8_t*)p, n);
@@ -213,8 +298,7 @@ struct Conn {
         if (w >= 0) return w;
         return (errno == EAGAIN || errno == EWOULDBLOCK) ? 0 : -1;
     }
-    // >0 bytes read, 0 = nothing yet, -1 = closed or broken
-    int recv(void* p, size_t n) {
+    int rawRecv(void* p, size_t n) {
         if (tls) {
             const int a = tls->available();
             if (a > 0) {
@@ -231,6 +315,11 @@ struct Conn {
     void close() {
         if (tls) { tls->stop(); delete tls; tls = nullptr; }
         if (s >= 0) { ::close(s); s = -1; }
+        if (rec) {
+            mbedtls_platform_zeroize(rec, sizeof(*rec));
+            free(rec);
+            rec = nullptr;
+        }
     }
 };
 
@@ -242,7 +331,12 @@ bool sendAll(Conn& c, const char* p, size_t n, uint32_t ms) {
         if (w < 0 || millis() - t0 > ms) return false;
         vTaskDelay(pdMS_TO_TICKS(10));
     }
-    return true;
+    for (;;) {                                      // the last record
+        const int f = c.flush();
+        if (f) return f > 0;
+        if (millis() - t0 > ms) return false;
+        vTaskDelay(pdMS_TO_TICKS(10));
+    }
 }
 
 // One text line (without the newline), waiting up to ms.
@@ -330,10 +424,19 @@ bool dialTls(Conn& c, const char* pub) {
 const char* rsBuildId();                     // StandaloneApp.cpp / BuildId.gen.cpp
 namespace netcon {
 namespace {
-bool handshake(Conn& s, const Cfg& c, const char* word = "RSCON1") {
-    uint8_t rnd[8];
+void recKey(const char* key, const char* dir, const char* word, const char* nu, const char* nr, uint8_t out[32]) {
+    char msg[128];
+    snprintf(msg, sizeof(msg), "key|%s|%s|%s|%s", dir, word, nu, nr);
+    mbedtls_md_hmac(mbedtls_md_info_from_type(MBEDTLS_MD_SHA256), (const uint8_t*)key, strlen(key),
+                    (const uint8_t*)msg, strlen(msg), out);
+}
+
+// The keys are only known to the two ends, and everything the greeting said is in the check, so
+// nobody on the way can change it or ask for the older unencrypted form (not spoken any more).
+bool handshake(Conn& s, const Cfg& c, const char* word = "RSCON2") {
+    uint8_t rnd[16];
     esp_fill_random(rnd, sizeof(rnd));
-    char nu[17], line[200], msg[120], want[65];
+    char nu[33], line[220], msg[300], want[65];
     hexOf(rnd, sizeof(rnd), nu);
     char name[32], dest[40];
     portENTER_CRITICAL(&g_cfgMux);
@@ -345,15 +448,22 @@ bool handshake(Conn& s, const Cfg& c, const char* word = "RSCON1") {
     snprintf(line, sizeof(line), "%s %s %s %s %s\n", word, name, dest, nu, rsBuildId());
     if (!sendAll(s, line, strlen(line), 5000)) { snprintf(g_err, sizeof(g_err), "relay closed"); return false; }
     if (!recvLine(s, line, sizeof(line), 10000)) { snprintf(g_err, sizeof(g_err), "relay did not answer"); return false; }
+    char hello[200];
+    snprintf(hello, sizeof(hello), "%s|%s|%s|%s", word, name, dest, rsBuildId());
     char nr[40] = "", mac[80] = "";
-    if (sscanf(line, "AUTH %39s %79s", nr, mac) != 2) { snprintf(g_err, sizeof(g_err), "relay refused"); return false; }
-    snprintf(msg, sizeof(msg), "relay|%s|%s", nu, nr);
+    if (sscanf(line, "AUTH2 %39s %79s", nr, mac) != 2 || strlen(nr) != 32) { snprintf(g_err, sizeof(g_err), "relay refused"); return false; }
+    snprintf(msg, sizeof(msg), "relay|%s|%s|%s", hello, nu, nr);
     hmacHex(c.key, msg, want);
-    if (strcmp(want, mac) != 0) { snprintf(g_err, sizeof(g_err), "wrong key at relay"); return false; }
-    snprintf(msg, sizeof(msg), "unit|%s|%s", nr, nu);
+    if (!sameText(want, mac)) { snprintf(g_err, sizeof(g_err), "wrong key at relay"); return false; }
+    snprintf(msg, sizeof(msg), "unit|%s|%s|%s", hello, nr, nu);
     hmacHex(c.key, msg, want);
     snprintf(line, sizeof(line), "OK %s\n", want);
     if (!sendAll(s, line, strlen(line), 5000)) { snprintf(g_err, sizeof(g_err), "relay closed"); return false; }
+    Rec* r = (Rec*)heap_caps_calloc(1, sizeof(Rec), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    if (!r) { snprintf(g_err, sizeof(g_err), "no memory"); return false; }
+    recKey(c.key, "u2r", word, nu, nr, r->kTx);
+    recKey(c.key, "r2u", word, nu, nr, r->kRx);
+    s.rec = r;
     return true;
 }
 
@@ -525,7 +635,7 @@ void fwTask(void*) {
     if (!conn.open() && c.pub[0]) dialTls(conn, c.pub);
     bool ok = false;
     if (!conn.open()) snprintf(why, sizeof(why), "%s", g_err[0] ? g_err : "relay not reachable");
-    else if (!handshake(conn, c, "RSFW1")) snprintf(why, sizeof(why), "%s", g_err);
+    else if (!handshake(conn, c, "RSFW2")) snprintf(why, sizeof(why), "%s", g_err);
     else {
         ok = fwReceive(conn, why, sizeof(why));
         char l[100];

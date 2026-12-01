@@ -9,13 +9,16 @@ talk to the units through a control socket (<dir>/ctl.sock, see rscon.py).
   python3 relay.py [--dir ~/rscon] [--port 4404]
 
 The key is read from <dir>/key (one line, made by install.sh). Handshake:
-  unit  -> relay   RSCON1 <name> <dest> <nonceU> [<build>]   (build: firmware id, since 2026-11-28)
-  relay -> unit    AUTH <nonceR> <hmac(key, "relay|" nonceU "|" nonceR)>
-  unit  -> relay   OK <hmac(key, "unit|" nonceR "|" nonceU)>
-then console text both ways.
+  unit  -> relay   RSCON2 <name> <dest> <nonceU> <build>
+  relay -> unit    AUTH2 <nonceR> <hmac(key, "relay|RSCON2|" name "|" dest "|" build "|" nonceU "|" nonceR)>
+  unit  -> relay   OK <hmac(key, "unit|RSCON2|" name "|" dest "|" build "|" nonceR "|" nonceU)>
+then console text both ways in encrypted records (ChaCha20-Poly1305, see class Sealed).
+
+The older unencrypted form (RSCON1 / RSFW1, firmware before 2026-12-01) is accepted only while
+the file <dir>/allow_v1 exists. Remove it once every radio is updated.
 
 Firmware update over WiFi: the unit (console "fwnet") opens a second connection with the
-greeting RSFW1 instead of RSCON1, the same key check, then
+greeting RSFW2 instead of RSCON2, the same key check, then
   relay -> unit    IMG <size> <sha256>  and the image   (<dir>/fw/image.bin, put there by
                                                         tools/fw_update.py; or NOIMG <why>)
   unit  -> relay   DONE ok | FAIL <why>
@@ -23,6 +26,8 @@ greeting RSFW1 instead of RSCON1, the same key check, then
 import argparse
 import asyncio
 import collections
+import ctypes
+import ctypes.util
 import hashlib
 import hmac
 import os
@@ -39,6 +44,103 @@ def ts():
 
 def mac(key, msg):
     return hmac.new(key.encode(), msg.encode(), hashlib.sha256).hexdigest()
+
+
+class ChaCha:
+    """ChaCha20-Poly1305 from the system's OpenSSL (no Python package needed)."""
+
+    def __init__(self):
+        c = self.c = ctypes.CDLL(ctypes.util.find_library("crypto"))
+        for f in ("EVP_CIPHER_CTX_new", "EVP_chacha20_poly1305"):
+            getattr(c, f).restype = ctypes.c_void_p
+        self.algo = ctypes.c_void_p(c.EVP_chacha20_poly1305())
+
+    def _run(self, enc, key, nonce, ad, data, tag):
+        c, n = self.c, ctypes.c_int(0)
+        x = ctypes.c_void_p(c.EVP_CIPHER_CTX_new())
+        try:
+            out = ctypes.create_string_buffer(len(data) + 32)
+            ok = c.EVP_CipherInit_ex(x, self.algo, None, key, nonce, enc) == 1
+            if not enc:
+                ok = ok and c.EVP_CIPHER_CTX_ctrl(x, 0x11, 16, tag) == 1            # set tag
+            ok = ok and c.EVP_CipherUpdate(x, None, ctypes.byref(n), ad, len(ad)) == 1
+            ok = ok and c.EVP_CipherUpdate(x, out, ctypes.byref(n), data, len(data)) == 1
+            ok = ok and c.EVP_CipherFinal_ex(x, ctypes.byref(out, len(data)), ctypes.byref(n)) == 1
+            if not ok:
+                return None
+            if enc:
+                t = ctypes.create_string_buffer(16)
+                if c.EVP_CIPHER_CTX_ctrl(x, 0x10, 16, t) != 1:                      # get tag
+                    return None
+                return out.raw[:len(data)] + t.raw
+            return out.raw[:len(data)]
+        finally:
+            c.EVP_CIPHER_CTX_free(x)
+
+    def seal(self, key, nonce, ad, data):
+        return self._run(1, key, nonce, ad, data, None)
+
+    def open(self, key, nonce, ad, data):
+        return self._run(0, key, nonce, ad, data[:-16], data[-16:]) if len(data) > 16 else None
+
+
+CHACHA = ChaCha()
+
+
+class Sealed:
+    """The records on an authenticated connection; write / drain / read / readline / close like
+    the asyncio streams they wrap. Two bytes length, ciphertext + tag; a counter as the nonce."""
+    MAX = 4096
+
+    def __init__(self, reader, writer, key, word, nu, nr):
+        self.r, self.w = reader, writer
+        k = lambda d: hmac.new(key.encode(), ("key|%s|%s|%s|%s" % (d, word, nu, nr)).encode(), hashlib.sha256).digest()
+        self.ktx, self.krx, self.ntx, self.nrx, self.buf = k("r2u"), k("u2r"), 0, 0, b""
+
+    def write(self, data):
+        for i in range(0, len(data), self.MAX):
+            p = data[i:i + self.MAX]
+            h = (len(p) + 16).to_bytes(2, "big")
+            self.w.write(h + CHACHA.seal(self.ktx, bytes(4) + self.ntx.to_bytes(8, "little"), h, p))
+            self.ntx += 1
+
+    async def drain(self):
+        await self.w.drain()
+
+    async def _more(self):
+        h = await self.r.readexactly(2)
+        n = int.from_bytes(h, "big")
+        if not 17 <= n <= self.MAX + 16:
+            raise ConnectionError("bad record")
+        p = CHACHA.open(self.krx, bytes(4) + self.nrx.to_bytes(8, "little"), h, await self.r.readexactly(n))
+        if p is None:
+            raise ConnectionError("changed record")
+        self.nrx += 1
+        self.buf += p
+
+    async def read(self, n):
+        if not self.buf:
+            try:
+                await self._more()
+            except asyncio.IncompleteReadError:
+                return b""
+        d, self.buf = self.buf[:n], self.buf[n:]
+        return d
+
+    async def readline(self):
+        while b"\n" not in self.buf:
+            if len(self.buf) > 4096:
+                raise ConnectionError("line too long")
+            try:
+                await self._more()
+            except asyncio.IncompleteReadError:
+                d, self.buf = self.buf, b""
+                return d
+        d, self.buf = self.buf.split(b"\n", 1)
+        return d + b"\n"
+
+    def close(self):
+        self.w.close()
 
 
 class Unit:
@@ -109,18 +211,26 @@ class Relay:
         unit = None
         try:
             hello = (await asyncio.wait_for(reader.readline(), 10)).decode(errors="replace").split()
-            if len(hello) not in (4, 5) or hello[0] not in ("RSCON1", "RSFW1"):
+            v2 = len(hello) == 5 and hello[0] in ("RSCON2", "RSFW2")
+            if not v2 and not (len(hello) in (4, 5) and hello[0] in ("RSCON1", "RSFW1") and
+                               os.path.exists(os.path.join(self.dir, "allow_v1"))):
                 return
             name, dest, nu = hello[1:4]
             build = hello[4] if len(hello) == 5 else "old(no-build-id)"
-            nr = secrets.token_hex(8)
-            writer.write(("AUTH %s %s\n" % (nr, mac(self.key, "relay|%s|%s" % (nu, nr)))).encode())
+            if "/" in name or "\\" in name or name.startswith(".") or len(name) > 40:
+                return                                    # the name becomes a log file's name
+            nr = secrets.token_hex(16 if v2 else 8)
+            say = "%s|%s|%s|%s|" % (hello[0], name, dest, build) if v2 else ""
+            writer.write(("AUTH%s %s %s\n" % ("2" if v2 else "", nr,
+                                              mac(self.key, "relay|%s%s|%s" % (say, nu, nr)))).encode())
             await writer.drain()
             ok = (await asyncio.wait_for(reader.readline(), 10)).decode(errors="replace").split()
-            if len(ok) != 2 or ok[0] != "OK" or not hmac.compare_digest(ok[1], mac(self.key, "unit|%s|%s" % (nr, nu))):
+            if len(ok) != 2 or ok[0] != "OK" or not hmac.compare_digest(ok[1], mac(self.key, "unit|%s%s|%s" % (say, nr, nu))):
                 print(ts(), "refused", ip, name, "(wrong key)", flush=True)
                 return
-            if hello[0] == "RSFW1":
+            if v2:
+                reader = writer = Sealed(reader, writer, self.key, hello[0], nu, nr)
+            if hello[0].startswith("RSFW"):
                 await self.serve_fw(reader, writer, name, ip, build)
                 return
             old = self.units.pop(dest, None)
@@ -129,6 +239,7 @@ class Relay:
                 old.close("replaced by a new connection")
             unit = Unit(name, dest, ip, writer, self.logdir)
             unit.build = build
+            unit.ip = ip + ("" if v2 else "(plain)")
             self.units[dest] = unit
             unit.write_log("### relay: connected from %s" % ip)
             print(ts(), "connected", name, dest, ip, build, flush=True)
@@ -137,8 +248,9 @@ class Relay:
                 if not data:
                     break
                 unit.feed(data)
-        except (asyncio.TimeoutError, ConnectionError, OSError):
-            pass
+        except (asyncio.TimeoutError, asyncio.IncompleteReadError, ConnectionError, OSError, ValueError) as e:
+            if isinstance(e, ConnectionError) and str(e):
+                print(ts(), "closed", ip, e, flush=True)
         finally:
             if unit and self.units.get(unit.dest) is unit:
                 del self.units[unit.dest]

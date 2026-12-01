@@ -14,16 +14,17 @@
 // Both ends prove they know the shared key (HMAC-SHA256 over two random nonces) before
 // any console data flows.
 //
-//   unit  -> relay   RSCON1 <name> <dest> <nonceU>
-//   relay -> unit    AUTH <nonceR> <hmac(key, "relay|" nonceU "|" nonceR)>
-//   unit  -> relay   OK <hmac(key, "unit|" nonceR "|" nonceU)>
-//   then the console, both ways, as text lines.
+//   unit  -> relay   RSCON2 <name> <dest> <nonceU> <build>
+//   relay -> unit    AUTH2 <nonceR> <hmac(key, "relay|RSCON2|" name "|" dest "|" build "|" nonceU "|" nonceR)>
+//   unit  -> relay   OK <hmac(key, "unit|RSCON2|" name "|" dest "|" build "|" nonceR "|" nonceU)>
+//   then the console, both ways, as text lines inside encrypted records (Rec in NetConsole.cpp).
+// (Until 2026-12-01: "RSCON1", only the key check, no encryption. Not spoken any more.)
 //
 // Output is kept in a 64 KB ring (PSRAM) while the setting is on, so a new connection
 // starts with the most recent console lines.
 //
 // Firmware update over WiFi (console "fwnet", sent by tools/fw_update.py through the relay):
-// a second connection with the same key check, greeting "RSFW1 ..." instead of "RSCON1".
+// a second connection with the same key check, greeting "RSFW2 ..." instead of "RSCON2".
 //   relay -> unit    IMG <size> <sha256 hex>   then <size> bytes   (or "NOIMG <why>")
 //   unit  -> relay   DONE ok | FAIL <why>
 // The image goes to the other app slot (hal/SysImage, the same path as the SD card update):
