@@ -17,6 +17,13 @@ serial chglimit once
 expect 3000 [BAT] charge limit: Long life (about 80%) (full once), 4.208 V
 serial chglimit 1
 expect 3000 [BAT] charge limit: Long life (about 80%), 4.048 V
+# Long life: 91 days after the last full charge the next charge goes to 100 % by itself.
+serial chglimit due
+expect 3000 [BAT] last full charge: 91 days ago
+expect 40000 [BAT] 90 days since the last full charge: the next charge goes to 100%
+expect 3000 [BAT] charge limit: Long life (about 80%) (full once), 4.208 V
+serial chglimit 1
+expect 3000 [BAT] charge limit: Long life (about 80%), 4.048 V
 # On the Battery page: row 14 steps through the three, row 15 is the one full charge.
 key SPACE
 wait 800

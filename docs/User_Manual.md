@@ -409,8 +409,9 @@ while the radio sleeps or is switched off. With a limit set, the Battery page sa
 limit", and the % stays below 100.
 
 Row 15 **Full charge once**: the next charge goes to 100 % (before a trip), then the limit is back
-by itself. Do this every two or three months too: the battery gauge learns what "full" is only
-from a full charge. Running the battery empty is never needed for that.
+by itself. With Long life the radio does this by itself every 90 days (the row says in how many
+days): the battery gauge learns what "full" is only from a full charge. Running the battery
+empty is never needed for that.
 
 ### 4.7 SOS
 
