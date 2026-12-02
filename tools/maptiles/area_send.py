@@ -239,7 +239,16 @@ def cmd_send(a):
             done += len(data)
             print("%s  %s  already there" % (a.unit, rel), flush=True)
             continue
-        ans = r.ask("intmap begin %s %d %08x" % (rel, len(data), zlib.crc32(data) & 0xFFFFFFFF))
+        r.send("intmap begin %s %d %08x" % (rel, len(data), zlib.crc32(data) & 0xFFFFFFFF))
+        ans = "no answer"
+        end = time.time() + 10
+        while time.time() < end:                 # late answers to the file before are passed over
+            line = r.wait(max(0.1, end - time.time()))
+            if not line:
+                break
+            if "at 0 of" in line or ("err" in line and "err at" not in line):
+                ans = line
+                break
         if "at 0 of" not in ans:
             sys.exit("%s refused %s: %s" % (a.unit, rel, ans))
         at = 0
@@ -273,9 +282,14 @@ def cmd_send(a):
                 continue
             stuck = 0
             at = now
-        ans = r.ask("intmap end", secs=20)
-        if "stored" not in ans:
-            sys.exit("%s: %s" % (rel, ans))
+        ans = None                               # late answers to pieces may still come: only "stored" counts
+        for _ in range(3):
+            r.send("intmap end")
+            ans = r.wait(20, want="stored")
+            if ans:
+                break
+        if not ans or "not stored" in ans:
+            sys.exit("%s: %s" % (rel, ans or "no answer to intmap end"))
         done += len(data)
         print("%s  %s  %d bytes  (%d%%, %.0f s)" % (a.unit, rel, len(data), 100 * done // total, time.time() - t0), flush=True)
     print("%s: %d packs, %.1f KB sent in %.0f s" % (a.unit, len(files), total / 1024.0, time.time() - t0))
