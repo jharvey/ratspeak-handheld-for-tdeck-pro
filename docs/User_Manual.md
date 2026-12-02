@@ -1077,6 +1077,7 @@ is pressed.
 | Mode and touch | [mode_touch.mp4](videos/mode_touch.mp4) |
 | Energy modes | [Energy_modes.mp4](videos/Energy_modes.mp4) |
 | Charging and the Battery page | [Charging_and_battery.mp4](videos/Charging_and_battery.mp4) |
+| Charge limit and storage mode | [Charge_limit_and_storage.mp4](videos/Charge_limit_and_storage.mp4) |
 | Battery empty | [Battery_empty_wont_turn_on.mp4](videos/Battery_empty_wont_turn_on.mp4) |
 | Library and games | [Library_and_games.mp4](videos/Library_and_games.mp4) |
 | Notes in the Library | [Notes_in_the_Library.mp4](videos/Notes_in_the_Library.mp4) |

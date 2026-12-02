@@ -86,6 +86,8 @@ $videos = @(
        devices = [ordered]@{ hv_robin = "ROBIN" } },
     @{ name = "Charging_and_battery"; title = "Charging and the Battery page"; main = "hv_robin"
        devices = [ordered]@{ hv_robin = "ROBIN" } },
+    @{ name = "Charge_limit_and_storage"; title = "Charge limit and storage mode"; main = "hv_robin"
+       devices = [ordered]@{ hv_robin = "ROBIN" } },
     @{ name = "Announce_your_unit"; title = "Announce your unit"; main = "hv_robin"
        devices = [ordered]@{ hv_robin = "ROBIN"; hv_sage = "SAGE" }
        comps = @("Announce_your_unit_sage.txt@hv_sage") },

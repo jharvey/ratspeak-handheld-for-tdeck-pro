@@ -362,6 +362,18 @@ Overlays:
 End: the unit goes back to the idle screen.
 
 
+-- Charge_limit_and_storage.mp4
+
+Status: MADE 2 Dec 2026.
+Depends: CAN BE MADE NOW.
+Remake when: the Battery page's rows 14 / 15 or the storage note in the inbox change.
+
+Purpose: choose how full the radio charges (Long life about 80 %, Storage about 50 %, Full), see
+the storage note in the inbox, and leave storage in one step.
+
+Setup:
+- One unit, "ROBIN", shown large. On USB at 80 %. No password.
+
 -- Charging_and_battery.mp4
 
 Status: MADE 22 Nov 2026, made again 23 Nov 2026 (firmware 609c48a).

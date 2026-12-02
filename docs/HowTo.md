@@ -589,6 +589,33 @@ Announce tells the radios nearby who you are, so they can find you and message y
 Announce once when you meet someone new, or when others cannot find you. It is not needed
 for every message.
 
+## Charge limit and storage mode
+
+Video: [Charge_limit_and_storage.mp4](videos/Charge_limit_and_storage.mp4)
+
+A lithium battery ages mostly while it sits full. The radio charges to about 80 % unless you
+choose otherwise.
+
+1. **M**, **S**, **6** (Battery). Row 14, **Charge to**: **Enter** steps through
+   **Long life (about 80%)**, **Storage (about 50%)** and **Full (100%)**.
+2. **Storage** is for a radio put away for months, or one that stays on USB all the time (a Home
+   Assistant voice unit). The inbox and an open chat then say **IN STORAGE MD --> M.S.6.15**.
+3. Out of storage in one step: **M**, **S**, **6**, row 15 **Leave storage** (type **1**, **5**).
+   The radio charges to 100 % once, then keeps to Long life.
+4. Before a trip, with Long life: row 15 **Full charge once**.
+5. The radio makes a full charge by itself every 90 days (Storage: every 180), then runs from its
+   battery until it is back at its level. That keeps the battery gauge right.
+
+From Home Assistant, with "Sensors for HA" on, the same choice is the list **Charge to**.
+
+## A map of your area without a card
+
+The radio draws the world to zoom 6 without an SD card. A PC can add a closer map of an area you
+choose to the radio's own storage (at most 2 MB): `tools/maptiles/area_send.py cut` takes a box
+out of a map build, `area_send.py send <folder> <radio>` sends it over the WiFi remote console.
+The map then says **NO SD CARD: world + area map**. Console `intmap` lists it, `intmap rm`
+removes it. A card's map of the same place is used first.
+
 ## Charging and the Battery page
 
 Video: [Charging_and_battery.mp4](videos/Charging_and_battery.mp4)

@@ -1,0 +1,85 @@
+# How-to video: the charge limit (Long life, Storage, Full) and leaving storage. Device hv_robin, on USB at 80 %.
+usb on
+battery 80
+expect 60000 [BOOT] ready
+serial wiz skip
+# wake it (a start ends on the idle screen): the first key does nothing else
+wait 1500
+key SPACE
+wait 800
+wait 3000
+key I
+wait 1500
+rec Charge_limit_and_storage
+caption A battery lasts longest when it is not kept full. The radio charges to about 80 % unless you choose otherwise.
+wait 6000
+caption Settings: M, then S. Then 6 (Battery): hold SYM, press F.
+wait 1500
+key M
+wait 900
+key S
+wait 1500
+key 6
+wait 2500
+caption Row 14 is "Charge to". Go down to it with V: Long life (about 80 %) is the normal choice.
+wait 1500
+key V
+wait 400
+key V
+wait 400
+key V
+wait 400
+key V
+wait 400
+key V
+wait 400
+key V
+wait 400
+key V
+wait 400
+key V
+wait 400
+key V
+wait 400
+key V
+wait 400
+key V
+wait 400
+key V
+wait 400
+key V
+wait 4000
+caption Enter steps through the three choices. One press: Storage, for a radio put away or left on USB. The battery rests near half.
+wait 1500
+key ENTER
+wait 6000
+note 8000 Full = 100 %, for a trip. Long life = about 80 %, every day. Storage = about 50 %. The radio makes a full charge by itself every 90 days (Storage: 180) so its gauge stays right.
+wait 8500
+caption ^ (Shift) goes back. In Storage mode the inbox says so, with the way out: M, S, 6, row 15.
+wait 1500
+key BACK
+wait 1200
+key BACK
+wait 1200
+key I
+wait 6000
+caption Taking it out of storage: M, S, 6, then row 15: type 1, then 5.
+wait 1500
+key M
+wait 900
+key S
+wait 1500
+key 6
+wait 2000
+key 1
+wait 500
+key 5
+wait 5000
+caption "Leave storage" charges to 100 % once, then keeps the battery at about 80 %: Long life again.
+wait 6000
+key BACK
+wait 1200
+key BACK
+wait 2500
+rec off
+quit
