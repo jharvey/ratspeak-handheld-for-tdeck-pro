@@ -6791,7 +6791,7 @@ uint32_t g_digitPendAt = 0;          // since when (0 = not on the screen yet)
 // Storage charge mode (Battery page, "Charge to"): the battery is held near half charge, so the
 // radio will not last long away from USB. Said where messages are read and written, with the
 // way out: M, S, 6, row 15 "Leave storage" (to 100 % once, then Long life).
-const char* storageNote() { return g_chargeLimit == 2 ? "Storage mode: battery ~50%  M.S.6.15" : nullptr; }
+const char* storageNote() { return g_chargeLimit == 2 ? "STORAGE MODE --> M.S.6.15" : nullptr; }
 
 void drawFooter() {
     const char* third = "";
@@ -6907,7 +6907,7 @@ void renderList() {
         addHit(2, y, W - 4, ROW_H, H_ROW, i);
     }
     if (g_screen == SCR_INBOX && storageNote() && !g_shareActive)
-        smallText(4, listTop + VIS_ROWS * ROW_H + 5, storageNote(), false);   // in the spare strip above T=up / V=dn
+        text(4, listTop + VIS_ROWS * ROW_H + 3, storageNote(), false, W - 8);   // in the spare strip above T=up / V=dn
     drawFooter();
 }
 
@@ -7028,7 +7028,7 @@ void renderThread() {
         text(4, y, st);
         y += 18;
     }
-    if (storageNote()) { smallText(4, y + 1, storageNote(), false); y += 15; }
+    if (storageNote()) { text(4, y, storageNote(), false, W - 8); y += 18; }
     // Typing strip: 1 to 3 lines of the draft and the hint line; the history gets the rest.
     char draft[kDraftLines][64];
     const int nDraft = draftWrap(draft, W - 14);
