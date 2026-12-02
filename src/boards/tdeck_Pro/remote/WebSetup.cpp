@@ -189,7 +189,7 @@ size_t answer(const char* req, size_t n, char* head, size_t headCap, const char*
         for (int i = 0; good && i < 32; i++) {
             const int a = hexVal(req[hl + 2 * i]), b = hexVal(req[hl + 2 * i + 1]);
             good = a >= 0 && b >= 0;
-            theirs[i] = (uint8_t)((a << 4) | b);
+            theirs[i] = good ? (uint8_t)(a * 16 + b) : 0;
         }
         uint8_t any = 0;
         if (good) {
@@ -210,6 +210,7 @@ size_t answer(const char* req, size_t n, char* head, size_t headCap, const char*
         for (int i = 0; i < 12; i++) snprintf(hex + 2 * i, 3, "%02x", s->salt[i]);
         for (int i = 0; i < 32; i++) snprintf(ph + 2 * i, 3, "%02x", pub[i]);
         const int m = snprintf(scratch, scratchCap, "{\"s\":\"%s\",\"p\":\"%s\"}", hex, ph);
+        if (m <= 0 || (size_t)m >= scratchCap) { *s = Sess{}; return plain("500 Internal Server Error", "no room"); }
         return reply("200 OK", "application/json", scratch, (size_t)m);
     }
     if (strcmp(what, "x")) return plain("404 Not Found", "not here");

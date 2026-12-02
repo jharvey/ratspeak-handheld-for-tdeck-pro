@@ -8531,12 +8531,77 @@ bool cardHasPack(const char* rel) {
     return e.has;
 }
 
+// ---- Map packs kept in the radio's own storage (no card needed) --------------------------------
+// Layered packs for an area the owner chose, sent from a PC over the console ("intmap", by
+// tools/maptiles/area_send.py): /intmap/packs/<z>/<X>/<Y>.rmp in the flash, the same files as on
+// a card. A card's pack for the same place wins (it has more on it); from zoom 3 on these win
+// over the built-in world. They are not part of the firmware: a factory wipe removes them.
+constexpr const char* kIntMapRoot = "/intmap";
+constexpr uint32_t kIntMapMaxBytes = 2UL * 1024 * 1024;      // all of them together
+constexpr uint32_t kIntMapMaxFile = 1024UL * 1024;
+uint32_t g_imGen = 1;                                        // counts up when the set changes
+File g_imFile;                                               // the pack read last, kept open
+char g_imFileRel[40] = "";
+
+// Strictly "/packs/<z>/<X>/<Y>.rmp" with plain numbers: the only names taken or looked for.
+bool intMapRel(const char* rel) {
+    int z = 0, bx = 0, by = 0, used = 0;
+    if (sscanf(rel, "/packs/%d/%d/%d.rmp%n", &z, &bx, &by, &used) != 3 || !used || rel[used]) return false;
+    char again[40];
+    snprintf(again, sizeof(again), "/packs/%d/%d/%d.rmp", z, bx, by);
+    return z >= 1 && z <= 18 && bx >= 0 && by >= 0 && bx < 16384 && by < 16384 && !strcmp(again, rel);
+}
+
+void intMapForget() {
+    if (g_imFile) g_imFile.close();
+    g_imFileRel[0] = 0;
+    g_imGen++;
+}
+
+bool intMapAny() {                                           // is there an /intmap at all
+    static int any = -1;
+    static uint32_t anyGen = 0;
+    if (!g_storeReady) return false;
+    if (anyGen != g_imGen) { any = g_flash.exists(kIntMapRoot) ? 1 : 0; anyGen = g_imGen; }
+    return any == 1;
+}
+
+bool flashHasPack(const char* rel) {
+    static struct { char rel[32]; bool has; uint32_t gen; } seen[8];
+    static int nextSlot = 0;
+    if (!intMapAny()) return false;
+    for (auto& e : seen)
+        if (e.gen == g_imGen && !strcmp(e.rel, rel)) return e.has;
+    if (strlen(rel) >= sizeof(seen[0].rel) || !intMapRel(rel)) return false;
+    char path[64];
+    snprintf(path, sizeof(path), "%s%s", kIntMapRoot, rel);
+    auto& e = seen[nextSlot++ & 7];
+    strlcpy(e.rel, rel, sizeof(e.rel));
+    e.has = g_flash.exists(path);
+    e.gen = g_imGen;
+    return e.has;
+}
+
+size_t intMapRead(const char* rel, uint32_t offset, uint8_t* buf, size_t len) {
+    if (strcmp(rel, g_imFileRel) || !g_imFile) {
+        if (g_imFile) g_imFile.close();
+        char path[64];
+        snprintf(path, sizeof(path), "%s%s", kIntMapRoot, rel);
+        g_imFile = g_flash.openFile(path, FILE_READ);
+        strlcpy(g_imFileRel, g_imFile ? rel : "", sizeof(g_imFileRel));
+        if (!g_imFile) return 0;
+    }
+    if (offset >= g_imFile.size() || !g_imFile.seek(offset)) return 0;
+    const int n = g_imFile.read(buf, len);
+    return n > 0 ? (size_t)n : 0;
+}
+
 size_t builtinMapRead(const char* rel, uint32_t offset, uint8_t* buf, size_t len, bool& mine) {
     int z = 0, bx = 0, by = 0, used = 0;
     mine = sscanf(rel, "/packs/%d/%d/%d.rmp%n", &z, &bx, &by, &used) == 3 && used && !rel[used] && z >= 1 && z <= kWorldZooms;
     if (!mine) return 0;
     const WorldLevel& w = kWorld[z - 1];
-    mine = bx >= 0 && by >= 0 && bx < w.side && by < w.side && (z < 3 || !cardHasPack(rel));
+    mine = bx >= 0 && by >= 0 && bx < w.side && by < w.side && (z < 3 || (!cardHasPack(rel) && !flashHasPack(rel)));
     if (!mine) return 0;
     uint8_t head[kWorldHead] = {'R', 'M', 'P', '3', (uint8_t)z, 16, 1, 1};
     const uint32_t x0 = (uint32_t)bx * 16, y0 = (uint32_t)by * 16;
@@ -8576,6 +8641,7 @@ size_t mapReadTile(const char* rel, uint32_t offset, uint8_t* buf, size_t len) {
     bool builtin = false;
     const size_t got = builtinMapRead(rel, offset, buf, len, builtin);
     if (builtin) return got;
+    if (!strncmp(rel, "/packs/", 7) && !cardHasPack(rel) && flashHasPack(rel)) return intMapRead(rel, offset, buf, len);
     CardWait card;
     if (!g_sdMounted) {
         if (g_mapSdTried) return 0;          // one mount attempt per map visit
@@ -8651,7 +8717,7 @@ void mapNote(int top, int h) {
     const bool card = g_sdMounted && g_sdStore.isReady();
     if (!mapview::centreMissing()) {
         if (card) return;                        // no card: a line at the top says what this map is
-        const char* t = "NO SD CARD: world map only";
+        const char* t = intMapAny() ? "NO SD CARD: world + area map" : "NO SD CARD: world map only";
         const int tw = smallW(t) + 8;
         box((W - tw) / 2, top + 2, tw, 18, 1);
         smallCentre(W / 2, top + 4, t);
@@ -18954,6 +19020,183 @@ void mirrorTick() {
 }
 
 // ---- sdput: file upload to the SD card over USB (tools/maptiles/push_tiles.py) ---------
+// "intmap": map packs into the radio's own storage (see kIntMapRoot). One file at a time:
+//   intmap begin </packs/z/X/Y.rmp> <bytes> <crc32 hex>     then
+//   intmap d <offset> <hex bytes>                            in order, each answered "[INTMAP] at <n>"
+//   intmap end                                               size and CRC-32 checked, then it is used
+//   intmap            the list         intmap rm            removes them all
+// A file that does not check out never replaces a good one (it is written beside it first).
+uint32_t imCrc(uint32_t crc, const uint8_t* d, size_t n) {
+    crc = ~crc;
+    for (size_t i = 0; i < n; i++) {
+        crc ^= d[i];
+        for (int k = 0; k < 8; k++) crc = (crc >> 1) ^ (0xEDB88320UL & (0UL - (crc & 1)));
+    }
+    return ~crc;
+}
+File g_imW;
+char g_imWRel[40] = "";
+uint32_t g_imWSize = 0, g_imWCrc = 0, g_imWAt = 0;
+
+// Every stored pack: fn(path, rel, size). remove = delete them (and the folders) on the way.
+uint32_t intMapWalk(bool print, bool remove, int* files = nullptr) {
+    uint32_t total = 0;
+    int nFiles = 0;
+    char zs[20][8], xs[40][8];
+    int nz = 0;
+    char path[64];
+    snprintf(path, sizeof(path), "%s/packs", kIntMapRoot);
+    if (g_storeReady && g_flash.exists(path)) {
+        { File d = g_flash.openDir(path);
+          for (File e = d ? d.openNextFile() : File(); e && nz < 20; e = d.openNextFile())
+              if (e.isDirectory()) { const char* nm = strrchr(e.name(), '/'); strlcpy(zs[nz++], nm ? nm + 1 : e.name(), 8); } }
+        for (int i = 0; i < nz; i++) {
+            int nx = 0;
+            char zp[64];
+            snprintf(zp, sizeof(zp), "%s/packs/%s", kIntMapRoot, zs[i]);
+            { File d = g_flash.openDir(zp);
+              for (File e = d ? d.openNextFile() : File(); e && nx < 40; e = d.openNextFile())
+                  if (e.isDirectory()) { const char* nm = strrchr(e.name(), '/'); strlcpy(xs[nx++], nm ? nm + 1 : e.name(), 8); } }
+            for (int j = 0; j < nx; j++) {
+                char xp[64], names[40][16];
+                uint32_t sizes[40];
+                int nf = 0;
+                snprintf(xp, sizeof(xp), "%s/%s", zp, xs[j]);
+                { File d = g_flash.openDir(xp);
+                  for (File e = d ? d.openNextFile() : File(); e && nf < 40; e = d.openNextFile())
+                      if (!e.isDirectory()) { const char* nm = strrchr(e.name(), '/'); sizes[nf] = (uint32_t)e.size(); strlcpy(names[nf++], nm ? nm + 1 : e.name(), 16); } }
+                for (int k = 0; k < nf; k++) {
+                    char fp[96];
+                    snprintf(fp, sizeof(fp), "%s/%s", xp, names[k]);
+                    total += sizes[k];
+                    nFiles++;
+                    if (print) Serial.printf("[INTMAP] /packs/%s/%s/%s %lu\n", zs[i], xs[j], names[k], (unsigned long)sizes[k]);
+                    if (remove) g_flash.remove(fp);
+                }
+                if (remove) g_flash.removeDir(xp);
+            }
+            if (remove) g_flash.removeDir(zp);
+        }
+        if (remove) g_flash.removeDir(path);
+    }
+    if (files) *files = nFiles;
+    return total;
+}
+
+void intMapCommand(const char* a) {
+    char tmp[40];
+    snprintf(tmp, sizeof(tmp), "%s/part.tmp", kIntMapRoot);
+    while (*a == ' ') a++;
+    if (!g_storeReady) { Serial.println("[INTMAP] err storage not ready"); return; }
+    if (!*a) {
+        int n = 0;
+        const uint32_t total = intMapWalk(true, false, &n);
+        Serial.printf("[INTMAP] %d packs, %lu KB of %lu KB allowed\n", n, (unsigned long)(total >> 10), (unsigned long)(kIntMapMaxBytes >> 10));
+        return;
+    }
+    if (!strcmp(a, "rm")) {
+        if (g_imW) g_imW.close();
+        intMapForget();
+        intMapWalk(false, true);
+        g_flash.remove(tmp);
+        g_flash.removeDir(kIntMapRoot);
+        intMapForget();
+        mapview::forget();
+        Serial.println("[INTMAP] removed");
+        return;
+    }
+    if (!strncmp(a, "begin ", 6)) {
+        char rel[40] = "";
+        unsigned long size = 0, crc = 0;
+        if (g_imW) g_imW.close();
+        g_imWRel[0] = 0;
+        if (sscanf(a + 6, "%39s %lu %lx", rel, &size, &crc) != 3 || !intMapRel(rel) || size < 24 || size > kIntMapMaxFile) {
+            Serial.println("[INTMAP] err usage: intmap begin /packs/<z>/<X>/<Y>.rmp <bytes> <crc32 hex>");
+            return;
+        }
+        char old[64];
+        snprintf(old, sizeof(old), "%s%s", kIntMapRoot, rel);
+        uint32_t have = intMapWalk(false, false), oldSize = 0;
+        if (g_flash.exists(old)) { File f = g_flash.openFile(old, FILE_READ); if (f) { oldSize = (uint32_t)f.size(); f.close(); } }
+        have -= oldSize < have ? oldSize : have;
+        const uint64_t total = g_flash.totalBytes(), used = g_flash.usedBytes();
+        if (have + size > kIntMapMaxBytes) { Serial.println("[INTMAP] err more than the map allowance"); return; }
+        if (!total || (used + size) * 100 > total * 60) { Serial.println("[INTMAP] err storage too full (messages come first)"); return; }
+        if (!g_flash.ensureDir(kIntMapRoot)) { Serial.println("[INTMAP] err folder"); return; }
+        g_flash.remove(tmp);
+        g_imW = g_flash.openFile(tmp, FILE_WRITE);
+        if (!g_imW) { Serial.println("[INTMAP] err open"); return; }
+        strlcpy(g_imWRel, rel, sizeof(g_imWRel));
+        g_imWSize = (uint32_t)size;
+        g_imWCrc = (uint32_t)crc;
+        g_imWAt = 0;
+        Serial.printf("[INTMAP] at 0 of %lu\n", size);
+        return;
+    }
+    if (!strncmp(a, "d ", 2)) {
+        char* end = nullptr;
+        const unsigned long off = strtoul(a + 2, &end, 10);
+        if (!g_imW || !g_imWRel[0]) { Serial.println("[INTMAP] err no begin"); return; }
+        if (!end || *end != ' ' || off != g_imWAt) { Serial.printf("[INTMAP] err at %lu\n", (unsigned long)g_imWAt); return; }
+        const char* hex = end + 1;
+        uint8_t b[256];
+        size_t n = 0;
+        while (hex[0] && hex[1] && n < sizeof(b)) {
+            const int hi = hexNib(hex[0]), lo = hexNib(hex[1]);
+            if (hi < 0 || lo < 0) break;
+            b[n++] = (uint8_t)(hi * 16 + lo);
+            hex += 2;
+        }
+        if (!n || *hex || g_imWAt + n > g_imWSize) { Serial.printf("[INTMAP] err at %lu\n", (unsigned long)g_imWAt); return; }
+        if (g_imW.write(b, n) != n) { g_imW.close(); g_imWRel[0] = 0; Serial.println("[INTMAP] err write"); return; }
+        g_imWAt += (uint32_t)n;
+        Serial.printf("[INTMAP] at %lu\n", (unsigned long)g_imWAt);
+        return;
+    }
+    if (!strcmp(a, "end")) {
+        if (!g_imW || !g_imWRel[0]) { Serial.println("[INTMAP] err no begin"); return; }
+        g_imW.close();
+        bool ok = g_imWAt == g_imWSize;
+        uint32_t crc = 0, got = 0;
+        if (ok) {                                            // what is in the flash now, read back
+            File f = g_flash.openFile(tmp, FILE_READ);
+            uint8_t b[256];
+            ok = (bool)f && f.size() == g_imWSize;
+            while (ok && got < g_imWSize) {
+                const int n = f.read(b, sizeof(b));
+                if (n <= 0) break;
+                crc = imCrc(crc, b, (size_t)n);
+                got += (uint32_t)n;
+            }
+            if (f) f.close();
+            ok = ok && got == g_imWSize && crc == g_imWCrc;
+        }
+        char dst[64], dir[64];
+        snprintf(dst, sizeof(dst), "%s%s", kIntMapRoot, g_imWRel);
+        if (ok) {                                            // its folders, one level at a time
+            for (size_t i = strlen(kIntMapRoot) + 1; dst[i] && ok; i++) {
+                if (dst[i] != '/') continue;
+                memcpy(dir, dst, i);
+                dir[i] = 0;
+                ok = g_flash.ensureDir(dir);
+            }
+        }
+        if (ok) {
+            intMapForget();
+            g_flash.remove(dst);
+            ok = g_flash.rename(tmp, dst);
+            intMapForget();
+            mapview::forget();
+        }
+        if (!ok) g_flash.remove(tmp);
+        Serial.printf(ok ? "[INTMAP] stored %s %lu\n" : "[INTMAP] err not stored %s (%lu of %lu bytes)\n", g_imWRel,
+                      (unsigned long)g_imWAt, (unsigned long)g_imWSize);
+        g_imWRel[0] = 0;
+        return;
+    }
+    Serial.println("[INTMAP] err: intmap | intmap begin <file> <bytes> <crc> | intmap d <offset> <hex> | intmap end | intmap rm");
+}
+
 // "sdput <len> <crc32 hex> <path>" (path under /ratdeckpro, e.g. /maps/9/150/180.rmt).
 // The device answers "[SDPUT] ready", then reads exactly <len> raw bytes (no line
 // parsing meanwhile), checks the CRC-32 and writes the file: "[SDPUT] ok" or
@@ -19357,6 +19600,7 @@ void handleSerialLine(char* p) {
         Serial.printf("[VM] open %d rec %d len %u: %s\n", g_vmOpen, g_vmRec, (unsigned)g_vmLen, g_vmStatus);
         return;
     }
+    if (!strcmp(p, "intmap") || !strncmp(p, "intmap ", 7)) { intMapCommand(p + 6); return; }
     if (!strcmp(p, "fwsigned") || !strncmp(p, "fwsigned ", 9)) {   // fwsigned [0|1]: signed updates only
         if (p[8] && g_fromNet) Serial.println("[OTA] changed on the radio (S.3.12) or the USB console only");
         else if (p[8]) sysimg::setSignedOnly(p[9] == '1');
@@ -20714,7 +20958,7 @@ void handleSerialLine(char* p) {
 // Lines from the WiFi remote console (remote/NetConsole.h): own buffer, so bytes from the
 // USB port and the relay never mix inside one line. No sdput payloads on this path.
 void pollNetConsole() {
-    static char line[180];
+    static char line[440];                       // "intmap d <offset> <384 hex digits>"
     static size_t len = 0;
     for (int n = 0; n < 512; n++) {
         const int ci = netcon::read();

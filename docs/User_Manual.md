@@ -898,6 +898,13 @@ the whole world (zoom 1 to 6) with your position, marked **NO SD CARD: world map
 only at a wider zoom, the map goes to that zoom by itself and the bottom line says so
 ("z10 is the deepest map here"). See [2.2](#22-prepare-the-sd-card-optional).
 
+**A closer map of one area without a card.** A PC can put map packs for a box you choose into the
+radio's own storage (at most 2 MB, for example a few states at zoom 7 and 8 and your county at
+zoom 9): `tools/maptiles/area_send.py` cuts the box out of a map build and sends it over the
+WiFi remote console. The map then says **NO SD CARD: world + area map**. A card's map of the same
+place is used first. The area is not in the firmware; a factory reset removes it. Console:
+`intmap` lists what is stored, `intmap rm` removes it.
+
 **No GPS fix.** In Full and Balanced the GPS is always on; in Eco and Saver it looks every hour. Go
 outside with a view of the sky and give it a few minutes (in Eco or Saver, up to an hour, or switch to
 Full power for a while). **M**, **S**, **2**, row 3
