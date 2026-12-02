@@ -27,6 +27,8 @@ Charge limit: M, S, 6, row 14 "Charge to". Long life (about 80%) is the normal c
 
 In Storage the inbox says IN STORAGE MD --> M.S.6.15. Row 15 "Leave storage" (M, S, 6, then 1, 5) charges to 100% once and then keeps to Long life. With Long life, row 15 is "Full charge once" for a trip.
 
+Charging speed: gentle, about 0.7 A (about two hours for a full charge), because fast charging ages the battery. In a hurry: M, S, 6, row 16 "Fast charge" gives about 1.5 A for this one charge, then gentle again.
+
 Every 90 days (Storage: 180) the radio makes one full charge by itself and then runs from its battery, with USB still plugged in, until it is back at its level. That keeps the % right. The Battery page says "calibrating" meanwhile.
 
 Which firmware? The dashed line along the bottom edge of every screen is the build: after the start bar, long = 1 and short = 0, four marks to a hex digit. A photo of the screen is enough to tell.
