@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Screenshot of a unit over the WiFi remote console (relay on the build VM).
 
-  python tools/netcon/shot.py TDP-0E34 out.png [--host debian-build] [--secs 6]
+  python tools/netcon/shot.py TDP-0E34 out.png [--host kicad-vm] [--secs 6]
 
 Starts the screen mirror (@M on) through the relay, collects the full frame (@HELLO +
 @FB rows) and saves it as a PNG at twice the size. Then stops the mirror.
@@ -18,7 +18,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("unit")
     ap.add_argument("out")
-    ap.add_argument("--host", default="debian-build")
+    ap.add_argument("--host", default="kicad-vm")
     ap.add_argument("--secs", type=float, default=6)
     a = ap.parse_args()
     r = subprocess.run(["ssh", a.host, "python3 rscon/rscon.py run %s %g @M on" % (a.unit, a.secs)],

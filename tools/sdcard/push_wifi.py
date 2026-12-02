@@ -31,7 +31,7 @@ def main():
     ap.add_argument("unit", help="unit name (TDP-0E34), or all")
     ap.add_argument("files", nargs="*", help="default: tools/sdcard/library/*.txt")
     ap.add_argument("--dest", default="library", help="folder under /ratdeckpro (default library)")
-    ap.add_argument("--host", default="debian-build", help="ssh name of the relay machine")
+    ap.add_argument("--host", default="kicad-vm", help="ssh name of the relay machine")
     a = ap.parse_args()
     pats = a.files or [os.path.join(HERE, "library", "*.txt")]
     # Forward slashes: scp from Git Bash takes a backslash path as one long file name.

@@ -83,7 +83,7 @@ def usb_units():
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--host", default="debian-build")
+    ap.add_argument("--host", default="kicad-vm")
     ap.add_argument("--no-usb", action="store_true")
     a = ap.parse_args()
     want = latest()
