@@ -15489,12 +15489,34 @@ uint32_t g_idleFullMs = 0;                       // last full refresh of the idl
 // kIdlePanelGapMs. A request that comes sooner waits and is drawn, with whatever else changed
 // meanwhile, when the time is up (updateIdle). Each partial update takes a little black out of
 // everything on the panel, so several causes close together greyed the text (owner, 2026-12-01).
+// A new message (the unread count changed) matters more than the rest: it waits only
+// kIdleMsgGapMs, but at most kIdleMsgPerMin times in a minute; after that it queues like the rest.
 constexpr uint32_t kIdlePanelGapMs = 20000;
+constexpr uint32_t kIdleMsgGapMs = 3000;
+constexpr int kIdleMsgPerMin = 2;
 uint32_t g_idlePanelAt = 0;
 bool g_idlePanelWait = false;
-void idleRefresh(int bands) {
-    if (g_idlePanelAt && millis() - g_idlePanelAt < kIdlePanelGapMs) { g_idlePanelWait = true; return; }
+bool g_idlePanelMsg = false;                     // what waits includes a new message
+uint32_t g_idleMsgAt[kIdleMsgPerMin] = {};       // the last quick updates
+uint32_t idlePanelGap(bool msg) {
+    if (!msg) return kIdlePanelGapMs;
+    for (int i = 0; i < kIdleMsgPerMin; i++)
+        if (!g_idleMsgAt[i] || millis() - g_idleMsgAt[i] >= 60000UL) return kIdleMsgGapMs;
+    return kIdlePanelGapMs;
+}
+void idleRefresh(int bands, bool msg = false) {
+    msg = msg || g_idlePanelMsg;
+    const uint32_t gap = idlePanelGap(msg);
+    if (g_idlePanelAt && millis() - g_idlePanelAt < gap) { g_idlePanelWait = true; g_idlePanelMsg = msg; return; }
+    if (msg && gap == kIdleMsgGapMs && g_idlePanelAt && millis() - g_idlePanelAt < kIdlePanelGapMs) {
+        int o = 0;                               // a quick one: note it in the oldest place
+        for (int i = 1; i < kIdleMsgPerMin; i++)
+            if (!g_idleMsgAt[i] || (g_idleMsgAt[o] && millis() - g_idleMsgAt[i] > millis() - g_idleMsgAt[o])) o = i;
+        g_idleMsgAt[o] = millis() | 1;
+        Serial.println("[IDLE] new message: quick update");
+    }
     g_idlePanelWait = false;
+    g_idlePanelMsg = false;
     g_idlePanelAt = millis() | 1;
     g_display.refreshIfDirty(bands);
 }
@@ -15511,6 +15533,7 @@ void enterIdle() {
     g_idleFullMs = millis();
     g_idlePanelAt = millis() | 1;
     g_idlePanelWait = false;
+    g_idlePanelMsg = false;
     Serial.println("[IDLE] enter");
 }
 
@@ -15519,7 +15542,8 @@ void updateIdle() {
     const int unread = g_storeReady ? g_msgStore.totalUnreadCount() : 0;
     const bool minute = millis() / 60000UL != g_idleShownMin;
     const bool state = idleState() != g_idleShownState && millis() - g_idleStateAt > 20000UL;
-    if (g_idlePanelWait && millis() - g_idlePanelAt >= kIdlePanelGapMs) {    // what waited: now, as it is now
+    const bool msg = unread != g_idleShownUnread;
+    if (g_idlePanelWait && !msg && millis() - g_idlePanelAt >= idlePanelGap(g_idlePanelMsg)) {   // what waited: now, as it is now
         paintIdle();
         idleRefresh(3);
         return;
@@ -15543,7 +15567,7 @@ void updateIdle() {
     // TDP-17CC (grey battery picture, old digits left under new ones), so that is not used.
     // Plain partial updates in separate bands again, now with a pause between two bands:
     // two panel updates straight after each other are the suspect for the greying.
-    idleRefresh(swapped ? 1 : 3);                // a new screen: one window
+    idleRefresh(swapped ? 1 : 3, msg);           // a new screen: one window
 }
 
 // ---- Boot screen and empty battery ---------------------------------------------------
