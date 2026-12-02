@@ -1,0 +1,37 @@
+# Charge limit (Settings > Battery > "Charge to"): the charger's target voltage is set to
+# 4.208 V (full), 4.048 V (long life, about 80 %) or 3.856 V (storage, about 50 %), kept in the
+# settings, and put back if the charger forgets it.
+#   run-script.bat scripts\charge_limit.txt chg fresh
+expect 60000 [BOOT] ready
+serial wiz skip
+wait 2000
+serial chglimit
+expect 3000 [BAT] charge limit: Full (100%), 4.208 V
+serial chglimit 1
+expect 3000 [BAT] charge limit: Long life (about 80%), 4.048 V
+serial chglimit 2
+expect 3000 [BAT] charge limit: Storage (about 50%), 3.856 V
+serial chglimit 0
+expect 3000 [BAT] charge limit: Full (100%), 4.208 V
+# On the Battery page: row 14, Enter steps through the three.
+key SPACE
+wait 800
+key M
+wait 800
+key S
+wait 800
+key 6
+wait 1000
+key 1
+wait 300
+key 4
+wait 2500
+key ENTER
+expect 3000 [BAT] charge limit: Long life (about 80%), 4.048 V
+wait 1500
+shot chg-01-battery-page.png
+key ENTER
+expect 3000 [BAT] charge limit: Storage (about 50%), 3.856 V
+serial chglimit 1
+expect 3000 [BAT] charge limit: Long life (about 80%), 4.048 V
+quit

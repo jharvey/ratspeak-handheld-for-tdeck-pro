@@ -15,6 +15,9 @@ namespace {
 
 constexpr uint16_t kTca = 0x34, kTouch = 0x1A, kGauge = 0x55, kCharger = 0x6B;
 std::deque<uint8_t> g_tcaFifo;     // device FIFO (max 10 like the chip)
+// BQ25896 registers that are written and read back (the charge voltage in 0x06, the watchdog in
+// 0x07): the chip's defaults, 4.208 V and a 40 s watchdog.
+uint8_t g_chargerReg[0x15] = {0x48, 0x06, 0x1D, 0x1A, 0x20, 0x13, 0x5E, 0x9D, 0x03, 0x44};
 
 bool present(uint16_t a) { return a == kTca || a == kTouch || a == kGauge || a == kCharger; }
 
@@ -73,7 +76,7 @@ size_t readRegs(uint16_t addr, const uint8_t* tx, size_t txLen, uint8_t* out, si
     case kCharger: {
         uint8_t chrg = h.chargeDone ? 3 : h.charging ? 2 : 0;
         uint8_t r0b = (uint8_t)((h.usb ? (1 << 5) : 0) | (chrg << 3) | (h.usb ? 0x04 : 0));
-        for (; k < n; k++) out[k] = reg == 0x0B ? r0b : 0;
+        for (; k < n; k++) out[k] = reg == 0x0B ? r0b : reg < sizeof(g_chargerReg) ? g_chargerReg[reg] : 0;
         return k;
     }
     }
@@ -88,7 +91,8 @@ void TwoWire::beginTransmission(uint16_t addr) { txAddr_ = addr; txLen_ = 0; }
 
 uint8_t TwoWire::endTransmission(bool) {
     if (bus_ != 0 || !present(txAddr_)) return 2;   // address NACK
-    return 0;                                     // register writes are accepted and ignored
+    if (txAddr_ == kCharger && txLen_ == 2 && txBuf_[0] < sizeof(g_chargerReg)) g_chargerReg[txBuf_[0]] = txBuf_[1];
+    return 0;                                     // other register writes are accepted and ignored
 }
 
 size_t TwoWire::requestFrom(uint16_t addr, size_t len, bool) {

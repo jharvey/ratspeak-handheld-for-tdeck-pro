@@ -638,12 +638,24 @@ int chargerReadReg(uint8_t reg) {
 // the raw gauge SOC at a real charge-done and scales by it. Stored per device in NVS.
 uint8_t g_fullSoc = 100;          // raw gauge SOC that means "full" (30..100)
 
+// Charge limit (Settings > Battery > "Charge to"): how full the charger fills the battery.
+// A lithium cell ages mostly while it sits at full voltage, so stopping lower gives it a much
+// longer life, at the price of running time. Kept per unit in NVS rs_bat "chgLim".
+//   0 Full: 4.208 V   1 Long life: 4.048 V, about 80 %   2 Storage: 3.856 V, about 50 %
+// It only stops charging above the limit: a fuller battery is not drained down to it.
+uint8_t g_chargeLimit = 0;
+constexpr const char* kChgName[3] = {"Full (100%)", "Long life (about 80%)", "Storage (about 50%)"};
+void chargeLimitSet(uint8_t v);
+void chargeLimitTick();
+
 void loadBatteryCal() {
     Preferences p;
     if (!p.begin("rs_bat", true)) return;
     uint8_t v = p.getUChar("fullSoc", 100);
     p.end();
     g_fullSoc = (v >= 30 && v <= 100) ? v : 100;     // same range as learnFullCharge (42 on TDP-179C)
+    if (p.begin("rs_bat", true)) { g_chargeLimit = p.getUChar("chgLim", 0); p.end(); }
+    if (g_chargeLimit > 2) g_chargeLimit = 0;
     Serial.printf("[BAT] full-charge cal = %u%%\n", (unsigned)g_fullSoc);
 }
 
@@ -830,7 +842,7 @@ void capTick() {
     if (!g_bat.valid) return;
     const uint32_t now = millis();
     if (g_bat.usb) {                                  // on USB: counting starts again at unplug
-        if (g_bat.full) g_capSawFull = true;
+        if (g_bat.full && !g_chargeLimit) g_capSawFull = true;   // "done" at a limit is not a full battery
         g_capAnchor = -1;
         g_capMas = 0;
         g_capCalmSince = 0;
@@ -899,7 +911,8 @@ bool readBattery() {
         usb = s_usb;
         chargeDone = usb && volts >= 4.15f && avgMa >= 0 && avgMa <= 60;
     }
-    learnFullCharge(chargeDone, !chargerOk, raw);
+    learnFullCharge(chargeDone && !g_chargeLimit, !chargerOk, raw);   // "done" at a limit is not 100 %
+    chargeLimitTick();
 
     int pct = lipoPctFromVolts(volts);          // no gauge: the voltage alone
 #if defined(SIMULATOR)
@@ -5683,7 +5696,7 @@ void buildSettingsRows(Page p) {
         if (g_bat.valid) srow(RK_INFO, "Charge", "%d%%  (gauge %d%%)", g_bat.pct, g_bat.rawSoc);
         else             srow(RK_INFO, "Charge", "n/a");
         srow(RK_INFO, "Avg current", "%+d mA", (int)g_bat.avgMa);
-        srow(RK_INFO, "Status", "%s", g_bat.full ? "full (charge done)"
+        srow(RK_INFO, "Status", "%s", g_bat.full ? (g_chargeLimit ? "charged to the limit" : "full (charge done)")
                                     : g_bat.charging ? "charging"
                                     : g_bat.usb ? "USB, not charging" : "discharging");
         srow(RK_INFO, "USB power", "%s%s", g_bat.usb ? "yes" : "no",
@@ -5703,6 +5716,7 @@ void buildSettingsRows(Page p) {
         if (g_capMah) srow(RK_INFO, "Learned capacity", "%u mAh, %u%% of new", (unsigned)g_capMah,
                            (unsigned)(g_capMah * 100u / kNominalMah));
         else srow(RK_INFO, "Learned capacity", "%s", g_capAnchor >= 0 ? "counting (needs 40% drop)" : "after a 40% drop");
+        srow(RK_PICK, "Charge to", "%s", kChgName[g_chargeLimit]);
         break;
 
     case PG_OFF: {
@@ -6492,6 +6506,7 @@ void activateSetting(int idx) {
         if (idx == 11) pushPage(PG_LOWBAT);
         else if (idx == 7) pushPage(PG_BATLOG);
         else if (idx == 9 && g_fullSoc < 100) { saveBatteryCal(100); readBattery(); toast("Calibration reset"); }
+        else if (idx == 13) { chargeLimitSet((uint8_t)((g_chargeLimit + 1) % 3)); requestRedraw(); }
         break;
 
     case PG_BATLOG:
@@ -17492,8 +17507,41 @@ bool chargerUpdateReg(uint8_t reg, uint8_t mask, uint8_t value) {
 // expires, which happens while the ESP32 light-sleeps, so it is off during a bench run and
 // restored (40 s) when the run ends and at every boot.
 bool chargerSetHiz(bool on) {
-    chargerUpdateReg(0x07, 0x30, on ? 0x00 : 0x10);
+    chargerUpdateReg(0x07, 0x30, (on || g_chargeLimit) ? 0x00 : 0x10);
     return chargerUpdateReg(0x00, 0x80, on ? 0x80 : 0x00);
+}
+
+// The charge limit into the charger: REG06 bits 7..2 = charge voltage, 3.840 V + n x 16 mV.
+// The charger's watchdog (REG07 bits 5:4) puts every register back to its default (4.208 V)
+// after 40 s without a word from the ESP32, which happens in light sleep: with a limit set it
+// is switched off, so the limit also holds while the radio sleeps or is switched off.
+constexpr uint8_t kChgVreg[3] = {23, 13, 1};
+bool chargeLimitApply() {
+    const uint8_t n = kChgVreg[g_chargeLimit];
+    const bool wd = chargerUpdateReg(0x07, 0x30, (g_chargeLimit || g_benchUntil) ? 0x00 : 0x10);
+    return chargerUpdateReg(0x06, 0xFC, (uint8_t)(n << 2)) && wd;
+}
+void chargeLimitSay() {
+    const int r = chargerReadReg(0x06);
+    Serial.printf("[BAT] charge limit: %s, %.3f V%s\n", kChgName[g_chargeLimit], 3.840 + 0.016 * kChgVreg[g_chargeLimit],
+                  r < 0 ? " (charger does not answer)" : (r >> 2) == kChgVreg[g_chargeLimit] ? "" : " (NOT set in the charger)");
+}
+void chargeLimitSet(uint8_t v) {
+    g_chargeLimit = v < 3 ? v : 0;
+    Preferences p;
+    if (p.begin("rs_bat", false)) { p.putUChar("chgLim", g_chargeLimit); p.end(); }
+    chargeLimitApply();
+    chargeLimitSay();
+    toast("Charge to: %s", kChgName[g_chargeLimit]);
+}
+// Every 15 s: the charger still has it (it forgets after its own reset, e.g. a flat battery).
+void chargeLimitTick() {
+    static uint32_t at = 0;
+    if (at && millis() - at < 15000UL) return;
+    at = millis() | 1;
+    const int r = chargerReadReg(0x06);
+    if (r < 0 || (r >> 2) == kChgVreg[g_chargeLimit]) return;
+    if (chargeLimitApply() && g_chargeLimit) Serial.println("[BAT] charge limit set in the charger again");
 }
 
 bool powerUsbPowered() { return g_bat.usb && !g_benchUntil; }
@@ -19601,6 +19649,11 @@ void handleSerialLine(char* p) {
         return;
     }
     if (!strcmp(p, "intmap") || !strncmp(p, "intmap ", 7)) { intMapCommand(p + 6); return; }
+    if (!strcmp(p, "chglimit") || !strncmp(p, "chglimit ", 9)) {   // chglimit [0 full | 1 about 80 % | 2 storage]
+        if (p[8] && p[9] >= '0' && p[9] <= '2') chargeLimitSet((uint8_t)(p[9] - '0'));
+        else chargeLimitSay();
+        return;
+    }
     if (!strcmp(p, "fwsigned") || !strncmp(p, "fwsigned ", 9)) {   // fwsigned [0|1]: signed updates only
         if (p[8] && g_fromNet) Serial.println("[OTA] changed on the radio (S.3.12) or the USB console only");
         else if (p[8]) sysimg::setSignedOnly(p[9] == '1');
@@ -21669,6 +21722,7 @@ bool begin() {
 
     // Empty battery and no USB: do not start (and do not draw "BOOTING" over the idle screen).
     loadBatteryCal();
+    chargeLimitApply();                          // the charge limit, before the first minute of charging
     bool panelShowsEmpty = false;
     const bool panelShowedEmpty = bootNvsGetU8("empty") == 2;
     const bool batOk = bootBatteryOk(panelShowsEmpty);
