@@ -32,7 +32,7 @@ struct State {
 
 State* g_base = nullptr;                     // after the training text
 State* g_cur = nullptr;                      // the copy a text is coded with
-int16_t g_stretch[4096];
+int16_t* g_stretch = nullptr;                // 4096 entries, in the big memory: the radio's internal RAM is short
 bool g_tables = false;
 
 int squash(int d) {                          // 4096 / (1 + e^(-d/256))
@@ -47,8 +47,11 @@ int squash(int d) {                          // 4096 / (1 + e^(-d/256))
     return v < 1 ? 1 : v > 4095 ? 4095 : v;
 }
 
-void tables() {
-    if (g_tables) return;
+void* big(size_t n);
+bool tables() {
+    if (g_tables) return true;
+    if (!g_stretch) g_stretch = (int16_t*)big(4096 * sizeof(int16_t));
+    if (!g_stretch) return false;
     int pi = 0;
     for (int x = -2047; x <= 2047; x++) {    // stretch = the inverse of squash
         const int v = squash(x);
@@ -57,6 +60,7 @@ void tables() {
     }
     for (int i = pi; i < 4096; i++) g_stretch[i] = 2047;
     g_tables = true;
+    return true;
 }
 
 void* big(size_t n) {
@@ -136,7 +140,7 @@ struct Model {
 
 bool begin() {
     if (g_base && g_cur) return true;
-    tables();
+    if (!tables()) return false;
     if (!g_base) g_base = (State*)big(sizeof(State));
     if (!g_cur) g_cur = (State*)big(sizeof(State));
     if (!g_base || !g_cur) { end(); return false; }
