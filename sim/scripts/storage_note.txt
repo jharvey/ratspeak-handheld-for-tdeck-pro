@@ -1,0 +1,22 @@
+# In Storage charge mode the inbox and an open chat say so, with the way out (M.S.6.15).
+#   run-script.bat scripts/storage_note.txt stn fresh
+expect 60000 [BOOT] ready
+serial wiz skip
+wait 2000
+serial msgfill 3 1 40 1
+wait 4000
+key SPACE
+wait 800
+key I
+wait 1500
+shot stn-01-inbox-normal.png
+serial chglimit 2
+expect 3000 [BAT] charge limit: Storage
+wait 1500
+shot stn-02-inbox-storage.png
+key ENTER
+wait 2500
+shot stn-03-chat-storage.png
+serial chglimit 1
+expect 3000 [BAT] charge limit: Long life
+quit

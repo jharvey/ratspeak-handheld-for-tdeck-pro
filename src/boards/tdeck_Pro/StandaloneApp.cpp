@@ -667,6 +667,7 @@ bool g_chargeDrain = false;                  // running from the battery down to
 uint32_t g_chargeFullAt = 0;                 // clock time of the last full charge, 0 = not known yet
 uint8_t chargeLimitNow() { return g_chargeOnce ? 0 : g_chargeLimit; }   // what the charger is told
 constexpr const char* kChgName[3] = {"Full (100%)", "Long life (about 80%)", "Storage (about 50%)"};
+constexpr const char* kChgShort[3] = {"Full 100%", "Long life ~80%", "Storage ~50%"};   // fits the footer
 void chargeLimitSet(uint8_t v);
 void chargeOnceSet(bool on, bool byCalendar);
 void chargeLeaveOrOnce();
@@ -6787,6 +6788,11 @@ void loadRows(ScreenId s) {
 int      g_digitPend = -1;           // Settings: first digit waiting for a second one (-1: none)
 uint32_t g_digitPendAt = 0;          // since when (0 = not on the screen yet)
 
+// Storage charge mode (Battery page, "Charge to"): the battery is held near half charge, so the
+// radio will not last long away from USB. Said where messages are read and written, with the
+// way out: M, S, 6, row 15 "Leave storage" (to 100 % once, then Long life).
+const char* storageNote() { return g_chargeLimit == 2 ? "Storage mode: battery ~50%  M.S.6.15" : nullptr; }
+
 void drawFooter() {
     const char* third = "";
     if (g_toast[0]) third = g_toast;
@@ -6900,6 +6906,8 @@ void renderList() {
         listRow(y, title, r.sub, i == g_listSel, right);
         addHit(2, y, W - 4, ROW_H, H_ROW, i);
     }
+    if (g_screen == SCR_INBOX && storageNote() && !g_shareActive)
+        smallText(4, listTop + VIS_ROWS * ROW_H + 5, storageNote(), false);   // in the spare strip above T=up / V=dn
     drawFooter();
 }
 
@@ -7020,6 +7028,7 @@ void renderThread() {
         text(4, y, st);
         y += 18;
     }
+    if (storageNote()) { smallText(4, y + 1, storageNote(), false); y += 15; }
     // Typing strip: 1 to 3 lines of the draft and the hint line; the history gets the rest.
     char draft[kDraftLines][64];
     const int nDraft = draftWrap(draft, W - 14);
@@ -17589,7 +17598,7 @@ void chargeLimitSet(uint8_t v) {
     if (wasDrain && !g_benchUntil) chargerSetHiz(false);
     chargeLimitApply();
     chargeLimitSay();
-    toast("Charge to: %s", kChgName[g_chargeLimit]);
+    toast("Charge: %s", kChgShort[g_chargeLimit]);
 }
 void chargeFullNote(uint32_t when) {         // a full charge happened (or: start counting from now)
     g_chargeFullAt = when;
@@ -17614,7 +17623,7 @@ void chargeOnceSet(bool on, bool byCalendar = false) {
     if (p.begin("rs_bat", false)) { p.putUChar("chgOnce", g_chargeOnce ? 1 : 0); p.putUChar("chgAuto", g_chargeAuto ? 1 : 0); p.end(); }
     chargeLimitApply();
     chargeLimitSay();
-    toast(g_chargeOnce ? "Next charge goes to 100%" : "Charge to: %s", kChgName[g_chargeLimit]);
+    toast(g_chargeOnce ? "Next charge: to 100%%" : "Charge: %s", kChgShort[g_chargeLimit]);
 }
 // Row 15 of the Battery page. In Storage: out of storage in one step, a full charge now and
 // Long life from then on (a radio taken out of the drawer). Otherwise: the one full charge on / off.
