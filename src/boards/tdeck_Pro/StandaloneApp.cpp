@@ -17573,6 +17573,8 @@ void chargeLimitSay() {
                   g_chargeDrain ? " (running down)" : "",
                   3.840 + 0.016 * kChgVreg[chargeLimitNow()],
                   r < 0 ? " (charger does not answer)" : (r >> 2) == kChgVreg[chargeLimitNow()] ? "" : " (NOT set in the charger)");
+    Serial.printf("[BAT] now %d%%, %.3f V, %+d mA, %s
+", g_bat.pct, g_bat.volts, (int)g_bat.avgMa, g_bat.usb ? "USB power" : "no USB power seen");
 }
 void chargeLimitSet(uint8_t v) {
     g_chargeLimit = v < 3 ? v : kChargeLimitDefault;
