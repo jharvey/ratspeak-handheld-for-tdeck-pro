@@ -6,6 +6,8 @@
 #include "MessageRecord.h"
 #include "StorageLease.h"
 #include "ConversationView.h"
+#include "MsgLog.h"
+#include "MsgLogFlash.h"
 #include <vector>
 #include <string>
 #include <utility>
@@ -29,6 +31,7 @@ public:
         uint8_t peer[16] = {};
         uint32_t cutoff = 0;
         uint8_t medium = 0;
+        size_t logAt = 0;             // packed store: the next entry (records) or peer (peers) to look at
         bool opened = false;
         bool flashBackups = false;    // a shard visited so far holds a .bak record copy (sticky)
         bool namesOnly = false;       // caller never loads records: skip the .bak pre-pass
@@ -98,6 +101,19 @@ public:
     struct IndexStats { uint32_t entries = 0, saves = 0, loadMs = 0; bool valid = false, onDisk = false, used = false; };
     IndexStats indexStats();
     bool indexVerify(uint32_t& checked, uint32_t& mismatches);   // owner; stress tests
+
+    // The packed message store (MsgLog.h): since 2026-12 the flash keeps messages in a few
+    // log files (/msglog) instead of one JSON file each. Everything above this class is as it
+    // was: records are still handed around as the same JSON documents, built from the log when
+    // read and taken apart when written. Messages of older firmware (/messages/<peer>/<shard>/
+    // *.json) are moved in at the first start; the per-conversation ".deleted" markers stay
+    // where they are. With the SD archive on, the card keeps its JSON files as before.
+    bool packed() const { return _packed; }
+    msglog::Store* packedLog() { return _log; }
+    // Bytes the packed store may take before the oldest messages go (flashcap overrides: tests).
+    static constexpr uint32_t PackedBudget = 1024UL * 1024UL;
+    struct PackedStats { uint32_t moved = 0, moveMs = 0, skipped = 0; bool moveStopped = false; };
+    static PackedStats& packedStats() { static PackedStats s; return s; }
 
 private:
     struct Summary {
@@ -204,6 +220,20 @@ private:
     void indexBeforeMutation();
     uint32_t deletedThrough(const uint8_t peer[16], MessageDocument&, uint8_t* markerState = nullptr,
                             Error* markerError = nullptr);
+    bool packedBegin();
+    bool convertLegacy();
+    bool packedPut(const RecordKey&, MessageDocument&, const StoredRecordHeader&, bool journal);
+    Error packedInspect(const RecordKey&, MessageDocument&, StoredRecordHeader&, bool* parsed, bool* missing);
+    Error packedCommit(const RecordKey&, MessageDocument&, bool creating);
+    bool makeRoomPacked(int32_t& unreadDelta);
+    bool indexFromLog();
+    bool peerInLog(const uint8_t peer[16]) const;
+    bool startupTail(uint32_t& conversations, int& unread, RecentIds& recent, uint32_t started);
+    // Static: there is one message store, and this object lives in a buffer of a fixed size
+    // inside MessageStore (see the static_assert in MessageStoreTransactions.cpp).
+    static msglog::FlashSegFs* _segFs;
+    static msglog::Store* _log;
+    static bool _packed;
     FlashStore* _flash = nullptr;
     SDStore* _sd = nullptr;
     bool _external = false, _deferred = false;

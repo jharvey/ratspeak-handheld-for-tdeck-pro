@@ -308,7 +308,7 @@ bool Store::appendMsg(const Head& h, uint16_t peer, uint16_t self, const uint8_t
     return log_.append(kMsg, p, at, loc);
 }
 
-bool Store::put(const Head& h, const uint8_t* title, const uint8_t* content, const uint8_t* fields) {
+bool Store::put(const Head& h, const uint8_t* title, const uint8_t* content, const uint8_t* fields, bool journal) {
     if (!work_) return false;
     const int slot = peerSlot(h.key.peer, true);
     if (slot < 0) return false;
@@ -322,7 +322,7 @@ bool Store::put(const Head& h, const uint8_t* title, const uint8_t* content, con
     size_t jn = 1 + putVar(j + 1, peer);
     jn += putVar(j + jn, h.key.counter);
     if (busy) busy(&h.key);
-    bool ok = log_.append(kIntent, j, jn) && declare(peer) && declare(self);
+    bool ok = (!journal || log_.append(kIntent, j, jn)) && declare(peer) && declare(self);
     packedlog::Loc loc;
     ok = ok && appendMsg(h, peer, self, title, content, fields, &loc);
     if (ok && (declaredIn_[peer] != (uint16_t)((loc.seg & 0x7fff) + 1) || declaredIn_[self] != (uint16_t)((loc.seg & 0x7fff) + 1)))
@@ -340,7 +340,7 @@ bool Store::put(const Head& h, const uint8_t* title, const uint8_t* content, con
         e.ts = h.ts > 0 && h.ts < 4294967295.0 ? (uint32_t)h.ts : 0;
         if (Entry* old = findEntry(peer, e.counter, h.key.incoming)) *old = e;
         else ok = addEntry(e);
-    } else {
+    } else if (journal) {
         log_.append(kAck, nullptr, 0);       // the flash said no (not a power cut): nothing to report later
     }
     if (busy) busy(nullptr);
@@ -421,7 +421,7 @@ bool Store::get(const Key& k, Head* h, uint8_t* title, size_t titleCap, uint8_t*
 }
 
 // The oldest segment goes; what must stay in it is appended again first, as it is now.
-bool Store::makeRoom(uint32_t budget, MustStay mustStay, void* ctx) {
+bool Store::makeRoom(uint32_t budget, MustStay mustStay, void* ctx, Dropped dropped) {
     for (int pass = 0; pass < 2048 && log_.stats().bytes > budget; pass++) {
         if (log_.stats().segments < 2 || lowBattery_) return false;
         const uint32_t oldest = log_.oldest();
@@ -452,8 +452,10 @@ bool Store::makeRoom(uint32_t budget, MustStay mustStay, void* ctx) {
             e.off = to.off;
         }
         size_t w = 0;                        // the rest of that segment is forgotten
-        for (size_t i = 0; i < n_; i++)
-            if (list_[i].seg != old16 && list_[i].seg != (uint16_t)(old16 - 1)) list_[w++] = list_[i];
+        for (size_t i = 0; i < n_; i++) {
+            if (list_[i].seg != old16 && list_[i].seg != (uint16_t)(old16 - 1)) { list_[w++] = list_[i]; continue; }
+            if (dropped) dropped(ctx, list_[i]);
+        }
         n_ = w;
         if (!log_.dropOldest()) return false;
         if (stay && log_.stats().bytes + oldSize / 8 > before) {

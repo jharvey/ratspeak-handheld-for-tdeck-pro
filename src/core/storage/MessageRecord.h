@@ -240,6 +240,26 @@ public:
         const bool ended = !retry && reader.ended();
         return reader.failed() ? Error::Read : ended ? Error::None : Error::InvalidRecord;
     }
+    // For a record that is not parsed from a file (the packed message log fills document()
+    // itself): the big arena, as parse() takes it for a record too large for the normal one.
+    Error exceptional() {
+        reset();
+        if (legacyMessageArena().available()) {
+            _memory = legacyMessageArena().borrow();
+            _borrowed = _memory != nullptr;
+        } else {
+            if (!Budget::canReserveLegacy(ESP.getFreeHeap(), ESP.getMaxAllocHeap())) {
+                _document.emplace(&_normal); return Error::Allocation;
+            }
+            _memory = allocateAlignedStorage(Budget::LegacyScratch);
+        }
+        if (!_memory) { _document.emplace(&_normal); return Error::Allocation; }
+        _exceptional = true;
+        _arena.emplace(_memory, Budget::LegacyScratch);
+        _document.emplace(&*_arena);
+        _timestamp = {};
+        return Error::None;
+    }
 private:
     JsonAllocator _normal;
     void* _memory = nullptr;

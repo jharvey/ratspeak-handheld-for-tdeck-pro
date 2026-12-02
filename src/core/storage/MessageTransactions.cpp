@@ -6,6 +6,7 @@
 #include <vector>
 #include <array>
 #include <mutex>
+#include <new>
 #include <algorithm>
 #include <cerrno>
 #include <time.h>
@@ -33,6 +34,13 @@ uint64_t keyMix(uint32_t counter, bool incoming) {
 }
 template <typename T> void put(std::vector<uint8_t>& out, const T& value) {
     const auto* bytes = reinterpret_cast<const uint8_t*>(&value); out.insert(out.end(), bytes, bytes + sizeof(T));
+}
+msglog::Key logKey(const RecordKey& key) {       // a record's name in the packed store
+    msglog::Key k;
+    memcpy(k.peer, key.peer, 16);
+    k.counter = key.counter;
+    k.incoming = key.incoming;
+    return k;
 }
 template <typename T> bool take(const std::vector<uint8_t>& in, size_t& at, T& value) {
     if (at > in.size() || in.size() - at < sizeof(T)) return false;
@@ -334,6 +342,17 @@ bool MessageTransactions::nextFlashRecord(Cursor& cursor, RecordKey& key) {
 }
 
 bool MessageTransactions::nextFlashRecordTimed(Cursor& cursor, RecordKey& key) {
+    if (_packed) {                               // the log's own list, in the order stored
+        const int slot = _log->peerIndex(cursor.peer);
+        if (slot < 0) return false;
+        while (cursor.logAt < _log->count()) {
+            const auto& e = _log->at(cursor.logAt++);
+            if (e.peer != slot || e.counter <= cursor.cutoff || e.counter > UINT32_MAX) continue;
+            key = {}; memcpy(key.peer, cursor.peer, 16); key.counter = uint32_t(e.counter); key.incoming = (e.flags & 1) != 0;
+            return true;
+        }
+        return false;
+    }
     auto toError = [](int e) { return e == ENOMEM ? Error::Allocation : Error::Read; };
     char name[64]; bool isDir = false; int failure = 0;
     char parent[96]; directory(cursor.peer, 0, parent);
@@ -417,7 +436,9 @@ bool MessageTransactions::nextRecord(Cursor& cursor, RecordKey& key) {
         char primary[128]; path(key, cursor.medium, primary);
         const bool backup = strlen(file.name()) == 24;
         if (backup && store.exists(primary)) continue;
-        if (cursor.medium == 1) {
+        if (cursor.medium == 1 && _packed) {
+            if (_log->find(logKey(key))) continue;
+        } else if (cursor.medium == 1) {
             auto flash = medium(0); char candidate[128]; path(key, 0, candidate);
             if (flash.exists(candidate)) continue;
             path(key, 0, candidate, ".bak"); if (flash.exists(candidate)) continue;
@@ -431,6 +452,15 @@ bool MessageTransactions::nextPeer(Cursor& cursor, char output[33]) {
     output[0] = 0;
     if (cursor.error != Error::None) return false;
     while (cursor.medium < 2) {
+        if (cursor.medium == 0 && _packed) {      // every peer the log has a message of
+            while (cursor.logAt < _log->peerCount()) {
+                const uint8_t* peer = _log->peerOf(uint16_t(cursor.logAt++));
+                if (!peer || !peerInLog(peer)) continue;
+                encodeHex(peer, 16, output);
+                return true;
+            }
+            cursor.logAt = 0; cursor.opened = false; ++cursor.medium; continue;
+        }
         if (!cursor.opened) {
             cursor.error = openDirectory(cursor.medium, cursor.medium == 0 ? PATH_MESSAGES : SD_PATH_MESSAGES,
                                          true, cursor.directory);
@@ -447,7 +477,9 @@ bool MessageTransactions::nextPeer(Cursor& cursor, char output[33]) {
         }
         uint8_t peer[16]; const char* name = entry.name();
         if (!entry.isDirectory() || !decodeHex(name, strnlen(name, 33), peer, 16)) continue;
-        if (cursor.medium == 1) {
+        if (cursor.medium == 1 && _packed) {
+            if (peerInLog(peer)) continue;        // already visited from the flash
+        } else if (cursor.medium == 1) {
             char parent[96]; directory(peer, 0, parent); File known;
             cursor.error = openDirectory(0, parent, false, known);
             if (cursor.error != Error::None) return false;
@@ -477,6 +509,10 @@ Error MessageTransactions::inspect(const RecordKey& key, unsigned which, const c
     char filePath[128]; path(key, which, filePath, suffix);
     if (missing) *missing = false;
     Error error;
+    if (which == 0 && _packed) {                 // the log holds one copy of a record, never a ".bak"
+        if (suffix[0]) { if (missing) *missing = true; return Error::Read; }
+        return packedInspect(key, document, header, parsed, missing);
+    }
     if (which == 0 && _flash) {
         // One directory walk (fopen) instead of Arduino open()'s three; ENOENT also
         // answers the caller's exists() question for free.
@@ -665,6 +701,7 @@ bool MessageTransactions::begin(FlashStore* flash, SDStore* sd, bool external, b
     if (!lease.held() || !_flash || !_flash->isReady() || !_flash->ensureDir(PATH_MESSAGES)) return false;
     if (_external && _sd && _sd->isReady()) _sd->ensureDir(SD_PATH_MESSAGES);
     if (!migrateFlatLayout()) return false;
+    if (!packedBegin()) return false;
     return initializeCounter();
 }
 
@@ -725,6 +762,13 @@ Error MessageTransactions::commit(const RecordKey& key, MessageDocument& documen
         if (which == 1 && !_external) continue;
         outcome.attempted = true;
         if (!store.isReady()) { outcome.error = Error::Unavailable; continue; }
+        if (which == 0 && _packed) {
+            outcome.error = packedCommit(key, document, creating);
+            outcome.committed = outcome.error == Error::None;
+            committed |= outcome.committed;
+            if (!outcome.committed) error = outcome.error;
+            continue;
+        }
         try {
             char parent[128], filePath[128]; recordDirectory(key, which, parent); path(key, which, filePath);
             char backup[128]; path(key, which, backup, ".bak");
@@ -966,8 +1010,9 @@ void MessageTransactions::erase(const Request& request, Result& result) {
         if (!store.isReady()) { outcome.error = Error::Unavailable; continue; }
         directory(request.key.peer, which, parent);
         if (which == 0) {
-            if (!eraseFlashPeer(parent)) { outcome.error = Error::Write; indexInvalidate("conversation delete incomplete"); }
-            else indexDropPeer(request.key.peer);
+            if (_packed ? !_log->erasePeer(request.key.peer, cutoff) : !eraseFlashPeer(parent)) {
+                outcome.error = Error::Write; indexInvalidate("conversation delete incomplete");
+            } else indexDropPeer(request.key.peer);
             continue;
         }
         File dir;
@@ -1344,9 +1389,331 @@ void MessageTransactions::pending(const Request& request, uint8_t* bytes, size_t
 // Nothing else bounds flash history on this board, so a full LittleFS would fail every later
 // write (messages, announce order, contacts, ratchets). Runs on the storage executor inside
 // a create, under the same lease.
+namespace {
+std::mutex& knownMutex() { static std::mutex m; return m; }
+std::vector<std::array<uint8_t, 16>>& knownList() { static std::vector<std::array<uint8_t, 16>> v; return v; }
+}
+
+// ---- The packed message store (MsgLog.h) under the flash medium ---------------------------------
+namespace {
+constexpr uint8_t kLogIncoming = 1, kLogRead = 2, kLogKeep = 4, kLogHasId = 8;
+
+// The JSON document of a record, as createRecord() and recordHeader() know it.
+bool fillDocument(JsonDocument& d, const msglog::Head& h, const uint8_t* title, const uint8_t* content, const uint8_t* fields) {
+    char hex[65];
+    encodeHex(h.key.incoming ? h.key.peer : h.self, 16, hex);
+    d["src"] = JsonString(hex, size_t(32), false);
+    encodeHex(h.key.incoming ? h.self : h.key.peer, 16, hex);
+    d["dst"] = JsonString(hex, size_t(32), false);
+    d["ts"] = h.ts;
+    d["title"] = JsonString(reinterpret_cast<const char*>(title), size_t(h.titleLen), false);
+    d["content"] = JsonString(reinterpret_cast<const char*>(content), size_t(h.contentLen), false);
+    if (h.fieldsLen) d["fields"] = JsonString(reinterpret_cast<const char*>(fields), size_t(h.fieldsLen), false);
+    d["incoming"] = h.key.incoming;
+    d["read"] = h.read;
+    d["status"] = h.status;
+    d["store_revision"] = h.revision;
+    if (h.keep) d["keep"] = true;
+    if (h.hasId) {
+        encodeHex(h.msgid, 32, hex);
+        d["msgid"] = JsonString(hex, size_t(64), false);
+    }
+    return !d.overflowed();
+}
+}  // namespace
+
+msglog::FlashSegFs* MessageTransactions::_segFs = nullptr;
+msglog::Store* MessageTransactions::_log = nullptr;
+bool MessageTransactions::_packed = false;
+
+bool MessageTransactions::peerInLog(const uint8_t peer[16]) const {
+    const int slot = _log ? _log->peerIndex(peer) : -1;
+    if (slot < 0) return false;
+    for (size_t i = 0; i < _log->count(); ++i) if (_log->at(i).peer == slot) return true;
+    return false;
+}
+
+bool MessageTransactions::packedBegin() {
+    if (!_segFs) _segFs = new (std::nothrow) msglog::FlashSegFs(*_flash);
+    if (_segFs && !_log) _log = new (std::nothrow) msglog::Store(*_segFs);
+    if (!_segFs || !_log) return false;
+    const uint32_t started = millis();
+    if (!_log->open()) { Serial.printf("[MSGSTORE] the packed store could not be read%c", 10); return false; }
+    const auto& st = _log->stats();
+    Serial.printf("[MSGSTORE] packed store: %u messages, %lu bytes in %lu files, read in %lu ms%s%c", (unsigned)_log->count(),
+                  (unsigned long)st.bytes, (unsigned long)st.segments, (unsigned long)(millis() - started),
+                  st.tornBytes ? " (an unfinished end was cut off)" : "", 10);
+    _packed = false;                              // the old files are read the old way while they are moved
+    convertLegacy();
+    _packed = true;
+    return true;
+}
+
+// A record as the caller's document has it, into the log.
+bool MessageTransactions::packedPut(const RecordKey& key, MessageDocument& document, const StoredRecordHeader& header, bool journal) {
+    auto doc = document.document();
+    msglog::Head h;
+    h.key = logKey(key);
+    memcpy(h.self, key.incoming ? header.destination : header.source, 16);
+    h.ts = header.timestamp;
+    h.status = header.status;
+    h.read = header.read;
+    h.keep = doc["keep"] | false;
+    h.hasId = header.hasMessageId;
+    if (h.hasId) memcpy(h.msgid, header.messageId, 32);
+    h.revision = header.revision ? header.revision : 1;
+    const auto title = doc["title"].as<JsonString>(), content = doc["content"].as<JsonString>(), fields = doc["fields"].as<JsonString>();
+    h.titleLen = uint32_t(title.size()); h.contentLen = uint32_t(content.size()); h.fieldsLen = uint32_t(fields.size());
+    return _log->put(h, reinterpret_cast<const uint8_t*>(title.c_str()), reinterpret_cast<const uint8_t*>(content.c_str()),
+                     reinterpret_cast<const uint8_t*>(fields.c_str()), journal);
+}
+
+// Messages of older firmware, one JSON file each: into the log, then the files go. Peer by peer,
+// so a power cut in between costs nothing: what is in the log already is not put again, and
+// the files of a peer are removed only after all of them are in it.
+bool MessageTransactions::convertLegacy() {
+    auto& ps = packedStats();
+    std::vector<std::string> peers;
+    {
+        FlashStore::NameScan root; char name[64]; bool isDir = false; int failure = 0;
+        if (_flash->openNames(PATH_MESSAGES, root) != 0) return true;
+        uint8_t peer[16];
+        try {
+            while (_flash->nextName(root, name, sizeof(name), isDir, failure))
+                if (isDir && decodeHex(name, strnlen(name, 33), peer, 16)) peers.emplace_back(name);
+        } catch (const std::bad_alloc&) { return false; }
+    }
+    const uint32_t started = millis();
+    MessageDocument document;
+    for (const auto& hex : peers) {
+        uint8_t peer[16]; decodeHex(hex.c_str(), 32, peer, 16);
+        Cursor cursor; beginRecords(cursor, peer, &document); RecordKey key;
+        if (cursor.error != Error::None) { ps.moveStopped = true; continue; }
+        bool all = true; uint32_t here = 0;
+        while (nextFlashRecord(cursor, key)) {
+            StoredRecordHeader header;
+            const Error error = load(key, document, header, &cursor);
+            if (error == Error::Allocation || error == Error::Read) { all = false; break; }
+            if (error != Error::None) { ++ps.skipped; continue; }       // not a readable record: it goes with the folder
+            if (!_log->find(logKey(key)) && !packedPut(key, document, header, false)) { all = false; break; }
+            ++ps.moved; ++here;
+            if ((ps.moved & 31) == 0) {
+                Serial.printf("[MSGSTORE] moving messages into the packed store: %lu%c", (unsigned long)ps.moved, 10);
+                yield();
+            }
+        }
+        if (cursor.error != Error::None) all = false;
+        cursor = {};                              // (its folder scans closed before the folder is emptied)
+        if (!all) { ps.moveStopped = true; break; }
+        char parent[96]; directory(peer, 0, parent);
+        if (!eraseFlashPeer(parent)) { ps.moveStopped = true; break; }
+        // An emptied folder with no ".deleted" marker goes too (each holds 8 KB).
+        _flash->removeDir(parent);
+    }
+    if (_flash->exists(IndexPath)) _flash->remove(IndexPath);
+    if (_flash->exists(IndexTemp)) _flash->remove(IndexTemp);
+    ps.moveMs = millis() - started;
+    if (ps.moved || ps.skipped || ps.moveStopped)
+        Serial.printf("[MSGSTORE] %lu messages moved into the packed store in %lu ms, %lu unreadable files left behind%s%c",
+                      (unsigned long)ps.moved, (unsigned long)ps.moveMs, (unsigned long)ps.skipped,
+                      ps.moveStopped ? "; NOT FINISHED, the rest follows at the next start" : "", 10);
+    return !ps.moveStopped;
+}
+
+Error MessageTransactions::packedInspect(const RecordKey& key, MessageDocument& document, StoredRecordHeader& header,
+                                         bool* parsed, bool* missing) {
+    const msglog::Key k = logKey(key);
+    msglog::Head h;
+    if (!_log->find(k)) { if (missing) *missing = true; return Error::Read; }
+    if (!_log->get(k, &h, nullptr, 0, nullptr, 0, nullptr, 0)) return Error::InvalidRecord;
+    const size_t total = size_t(h.titleLen) + h.contentLen + h.fieldsLen;
+    uint8_t* body = static_cast<uint8_t*>(malloc(total ? total : 1));
+    if (!body) return Error::Allocation;
+    uint8_t* title = body; uint8_t* content = body + h.titleLen; uint8_t* fields = content + h.contentLen;
+    Error error = Error::None;
+    if (!_log->get(k, &h, title, h.titleLen, content, h.contentLen, fields, h.fieldsLen)) error = Error::InvalidRecord;
+    if (error == Error::None) {
+        if (parsed) *parsed = true;
+        document.normal();
+        if (!fillDocument(document.document(), h, title, content, fields)) {
+            error = document.exceptional();       // too large for the normal arena
+            if (error == Error::None && !fillDocument(document.document(), h, title, content, fields)) error = Error::InvalidRecord;
+        }
+    }
+    free(body);
+    if (error != Error::None) return error;
+    header = {};
+    if (!recordHeader(document.document(), header) || header.incoming != key.incoming) return Error::InvalidRecord;
+    header.counter = key.counter;
+    return Error::None;
+}
+
+Error MessageTransactions::packedCommit(const RecordKey& key, MessageDocument& document, bool creating) {
+    StoredRecordHeader header;
+    if (!recordHeader(document.document(), header)) return Error::InvalidRecord;
+    const msglog::Key k = logKey(key);
+    const msglog::Entry* e = _log->find(k);
+    if (creating) return e ? Error::Stale : packedPut(key, document, header, true) ? Error::None : Error::Write;
+    if (!e) return Error::InvalidRecord;
+    const bool keep = document.document()["keep"] | false;
+    const uint8_t status = uint8_t(e->flags >> 5);
+    const bool read = (e->flags & kLogRead) != 0, kept = (e->flags & kLogKeep) != 0;
+    if (status == header.status && read == header.read && kept == keep && e->revision == header.revision) return Error::None;
+    // After the first write only status, read, keep and the revision ever change: a small record.
+    return _log->update(k, header.status, header.read, keep, header.revision) ? Error::None : Error::Write;
+}
+
+// The record index straight from the log's own list: nothing is read from the flash for it,
+// except the full message ids of the newest incoming messages (the protocol's duplicate guard).
+bool MessageTransactions::indexFromLog() {
+    auto& ix = recordIndex();
+    ix.clear();
+    if (!_log) return false;
+    try {
+        std::vector<std::pair<uint32_t, size_t>> withId;
+        for (size_t i = 0; i < _log->count(); ++i) {
+            const auto& e = _log->at(i);
+            const uint8_t* peer = _log->peerOf(e.peer);
+            if (!peer || e.counter > UINT32_MAX) continue;
+            const int slot = ix.peerSlot(peer, true);
+            if (slot < 0) return false;
+            const bool incoming = (e.flags & kLogIncoming) != 0;
+            ix.entries.push_back(RecordIndex::Entry{double(e.ts), uint32_t(e.counter), e.revision, e.idPrefix, uint16_t(slot),
+                uint8_t(e.flags >> 5), uint8_t((incoming ? RecordIndex::Incoming : 0) | ((e.flags & kLogRead) ? RecordIndex::Read : 0) |
+                                               ((e.flags & kLogHasId) ? RecordIndex::HasId : 0))});
+            if (incoming && (e.flags & kLogHasId)) withId.push_back({uint32_t(e.counter), i});
+        }
+        std::sort(withId.begin(), withId.end(), [](const auto& a, const auto& b) { return a.first > b.first; });
+        if (withId.size() > IndexRecentCap) withId.resize(IndexRecentCap);
+        for (const auto& w : withId) {
+            const auto& e = _log->at(w.second);
+            msglog::Key k; memcpy(k.peer, _log->peerOf(e.peer), 16); k.counter = e.counter; k.incoming = true;
+            msglog::Head h;
+            if (!_log->get(k, &h, nullptr, 0, nullptr, 0, nullptr, 0) || !h.hasId) continue;
+            RecordIndex::Id id; memcpy(id.data(), h.msgid, 32);
+            ix.recent.push_back({w.first, id});
+        }
+    } catch (const std::bad_alloc&) { ix.clear(); return false; }
+    ix.onDisk = false; ix.dirty = false;
+    return true;
+}
+
+// Room in the packed store: over its budget the oldest log file goes, after what must stay in
+// it was written again at the end. The rules are the old ones:
+//   * messages of strangers (not a saved contact or group member, and never written to) go
+//     first, all of them, so a flood from made-up senders pushes out only strangers;
+//   * of a known conversation the newest KeepPerConversation stay;
+//   * an outgoing message stays until it is finished (outgoingRemovable);
+//   * a message marked "keep" stays;
+//   * with the SD archive on, a message leaves the flash only when the card holds it.
+namespace {
+struct RoomRule {
+    MessageTransactions* self;
+    msglog::Store* log;
+    std::vector<uint8_t> known;                   // per log peer
+    std::vector<uint32_t> keepFrom;               // per log peer: counters from here on are its newest
+    bool strangersOnly = false, mirrored = false;
+    int32_t* unreadDelta = nullptr;
+    uint32_t dropped = 0;
+};
+}
+
+static bool outgoingRemovable(const StoredRecordHeader& header);
+
+bool MessageTransactions::makeRoomPacked(int32_t& unreadDelta) {
+    auto& stats = spaceStats();
+    const uint64_t budget = stats.capBytes ? stats.capBytes : PackedBudget;
+    const uint64_t used = _log->bytes();
+    stats.usedEst = used;
+    stats.usedPct = uint8_t(std::min<uint64_t>(100, used * 100 / budget));
+    stats.full = false;
+    if (used <= budget) return true;
+    RoomRule rule;
+    rule.self = this; rule.log = _log; rule.unreadDelta = &unreadDelta;
+    rule.mirrored = _external && _sd && _sd->isReady();
+    bool strangers = false;
+    try {
+        const size_t peers = _log->peerCount();
+        rule.known.assign(peers, 0); rule.keepFrom.assign(peers, 0);
+        {
+            std::lock_guard<std::mutex> lock(knownMutex());
+            for (size_t p = 0; p < peers; ++p) {
+                std::array<uint8_t, 16> hash; memcpy(hash.data(), _log->peerOf(uint16_t(p)), 16);
+                rule.known[p] = std::binary_search(knownList().begin(), knownList().end(), hash);
+            }
+        }
+        std::vector<std::vector<uint32_t>> counters(peers);
+        for (size_t i = 0; i < _log->count(); ++i) {
+            const auto& e = _log->at(i);
+            if (e.peer >= peers) continue;
+            if (!(e.flags & kLogIncoming)) rule.known[e.peer] = 1;        // the owner wrote to them
+            counters[e.peer].push_back(uint32_t(e.counter));
+        }
+        for (size_t p = 0; p < peers; ++p) {
+            auto& c = counters[p];
+            if (c.empty()) continue;
+            if (!rule.known[p]) { strangers = true; continue; }
+            if (c.size() > KeepPerConversation) {
+                std::nth_element(c.begin(), c.end() - KeepPerConversation, c.end());
+                rule.keepFrom[p] = c[c.size() - KeepPerConversation];
+            }
+        }
+    } catch (const std::bad_alloc&) {
+        Serial.printf("[MSGSTORE] flash space: no memory to list messages%c", 10);
+        return used <= budget + budget / 8;
+    }
+    const auto mustStay = [](void* ctx, const msglog::Entry& e) -> bool {
+        auto& r = *static_cast<RoomRule*>(ctx);
+        if (e.peer >= r.known.size() || !r.known[e.peer]) return false;   // a stranger's: goes
+        if (r.strangersOnly) return true;
+        const bool incoming = (e.flags & kLogIncoming) != 0;
+        if (e.counter >= r.keepFrom[e.peer]) return true;
+        if (!incoming) {
+            StoredRecordHeader h; h.status = uint8_t(e.flags >> 5); h.timestamp = double(e.ts);
+            if (!outgoingRemovable(h)) return true;
+        }
+        if (r.mirrored) {                         // only when the card holds it
+            RecordKey key; memcpy(key.peer, r.log->peerOf(e.peer), 16); key.counter = uint32_t(e.counter); key.incoming = incoming;
+            MessageDocument document; StoredRecordHeader header;
+            if (r.self->load(key, document, header) != Error::None || !r.self->retainedCopy(key, 1, document)) return true;
+        }
+        return false;
+    };
+    const auto dropped = [](void* ctx, const msglog::Entry& e) {
+        auto& r = *static_cast<RoomRule*>(ctx);
+        const uint8_t* peer = r.log->peerOf(e.peer);
+        if (!peer) return;
+        RecordKey key; memcpy(key.peer, peer, 16); key.counter = uint32_t(e.counter); key.incoming = (e.flags & kLogIncoming) != 0;
+        r.self->indexRemove(key);
+        ++spaceStats().removed; ++r.dropped;
+#if defined(SIMULATOR)
+        Serial.printf("[EVICT] #%lu %s status %u%s%c", (unsigned long)key.counter, key.incoming ? "in" : "out",
+                      (unsigned)(e.flags >> 5), e.peer < r.known.size() && r.known[e.peer] ? "" : " stranger", 10);
+#endif
+        if (!r.mirrored && key.incoming && !(e.flags & kLogRead) && *r.unreadDelta > INT32_MIN) --*r.unreadDelta;
+        r.self->invalidateSummary(key.peer);
+        r.self->dropIdIndex(key.peer);
+    };
+    const uint32_t started = millis();
+    const uint32_t goal = uint32_t(budget - budget / 8);
+    if (strangers) { rule.strangersOnly = true; _log->makeRoom(goal, mustStay, &rule, dropped); }
+    if (_log->bytes() > goal) { rule.strangersOnly = false; _log->makeRoom(goal, mustStay, &rule, dropped); }
+    if (rule.dropped) ++_mutationEpoch;
+    ++stats.passes;
+    stats.usedEst = _log->bytes();
+    stats.usedPct = uint8_t(std::min<uint64_t>(100, stats.usedEst * 100 / budget));
+    Serial.printf("[MSGSTORE] flash space: removed %lu oldest messages in %lu ms, now about %u%% used%c",
+                  (unsigned long)rule.dropped, (unsigned long)(millis() - started), (unsigned)stats.usedPct, 10);
+    // Everything left must stay and it is well over the budget: no room for another.
+    stats.full = stats.usedEst > budget + budget / 4;
+    if (stats.full) Serial.printf("[MSGSTORE] flash full (%u%%): new message refused%c", (unsigned)stats.usedPct, 10);
+    return !stats.full;
+}
+
 bool MessageTransactions::makeRoom(int32_t& unreadDelta, bool newConversation) {
     auto& stats = spaceStats();
     if (!_flash || !_flash->isReady()) return true;
+    if (_packed) return makeRoomPacked(unreadDelta);
     // The partition size never changes, and asking for it walks the file system like the
     // usage does (the driver returns both from one call): ask once.
     static uint64_t realTotal = 0;
@@ -1412,11 +1779,6 @@ static bool outgoingRemovable(const StoredRecordHeader& header) {
     if (header.status != 3) return false;
     const time_t now = time(nullptr);
     return now > 1600000000 && header.timestamp > 0 && double(now) - header.timestamp > 3600.0;
-}
-
-namespace {
-std::mutex& knownMutex() { static std::mutex m; return m; }
-std::vector<std::array<uint8_t, 16>>& knownList() { static std::vector<std::array<uint8_t, 16>> v; return v; }
 }
 
 void MessageTransactions::setKnownPeers(const uint8_t* hashes, size_t count) {
@@ -1545,6 +1907,7 @@ uint64_t MessageTransactions::evictOldest(uint64_t bytes, int32_t& unreadDelta) 
 }
 
 void MessageTransactions::trim(const Request& request, Result& result) {
+    if (_packed && !_external) { result.outcome = Outcome::Committed; return; }   // the log needs no tidying
     indexInvalidate("trim");
     if (deletedThrough(request.key.peer) == UINT32_MAX) { result.error = Error::Stale; return; }
     MessageDocument document;
@@ -1748,6 +2111,13 @@ MessageTransactions::IndexStats MessageTransactions::indexStats() {
 
 void MessageTransactions::indexInvalidate(const char* why) {
     auto& ix = recordIndex();
+    if (_packed && !_external) {                  // made again from the log's own list at once
+        const bool was = ix.valid;
+        ix.valid = indexFromLog();
+        ix.building = false;
+        if (was && !ix.valid) Serial.printf("[MSGSTORE] record index off (%s): no memory to make it again%c", why, 10);
+        return;
+    }
     if (ix.valid || ix.building) Serial.printf("[MSGSTORE] record index off until the next boot scan: %s%c", why, 10);
     ix.valid = ix.building = false; ix.clear();
 }
@@ -1797,6 +2167,7 @@ void MessageTransactions::indexDropPeer(const uint8_t peer[16]) {
 void MessageTransactions::indexBeforeMutation() {
     auto& ix = recordIndex();
     if (_external && ix.valid) indexInvalidate("SD archive on");
+    if (_packed) { ix.onDisk = false; ix.dirty = false; return; }   // no saved index: the log is the index
     if (ix.onDisk && _flash && _flash->isReady()) {
         if (_flash->exists(IndexPath)) _flash->remove(IndexPath);
         if (_flash->exists(IndexPath)) { if (ix.valid) indexInvalidate("could not remove the saved index"); }
@@ -1848,7 +2219,9 @@ bool MessageTransactions::startupFromIndex(uint32_t& conversations, int& unread,
     auto& ix = recordIndex();
     const uint32_t started = millis();
     conversations = 0; unread = 0; recentOut.clear();
-    if (_external || !ix.listedOk || !_flash || !_flash->isReady()) return false;
+    if (_external || !_flash || !_flash->isReady()) return false;
+    if (_packed) return indexFromLog() && startupTail(conversations, unread, recentOut, started);
+    if (!ix.listedOk) return false;
     std::vector<uint8_t> data;
     {
         FlashStore::RecordFile file;
@@ -1894,7 +2267,14 @@ bool MessageTransactions::startupFromIndex(uint32_t& conversations, int& unread,
         return false;
     }
     ix.peers = std::move(loaded.peers); ix.entries = std::move(loaded.entries); ix.recent = std::move(loaded.recent);
-    ix.valid = true; ix.building = false; ix.onDisk = true; ix.dirty = false; ix.used = true;
+    ix.onDisk = true; ix.dirty = false;
+    return startupTail(conversations, unread, recentOut, started);
+}
+
+// The index is in memory (from its file, or from the packed store): what a start needs from it.
+bool MessageTransactions::startupTail(uint32_t& conversations, int& unread, RecentIds& recentOut, uint32_t started) {
+    auto& ix = recordIndex();
+    ix.valid = true; ix.building = false; ix.used = true;
     // Summaries (one record read per conversation, for its preview), pending sends,
     // duplicate-ID seeds: the same results the full scan produces.
     auto& state = idIndexState();
@@ -1942,6 +2322,7 @@ bool MessageTransactions::startupFromIndex(uint32_t& conversations, int& unread,
 
 bool MessageTransactions::saveIndexIfIdle(uint32_t quietMs) {
     auto& ix = recordIndex();
+    if (_packed) return false;                    // nothing to save: the packed store is read in well under a second
     if (!ix.valid || _external || !ix.dirty || millis() - ix.lastChangeMs < quietMs) return false;
     if (!_flash || !_flash->isReady()) return false;
     // Not while the user is on the keys (the write stalls the main loop for 1-4 s) - but a

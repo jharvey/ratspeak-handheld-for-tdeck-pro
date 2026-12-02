@@ -74,7 +74,9 @@ public:
     bool open();
 
     // Stores a message: journal entry, then the message. true = on the flash.
-    bool put(const Head& h, const uint8_t* title, const uint8_t* content, const uint8_t* fields);
+    // journal = false: no journal entry first (old messages being moved in: they cannot be "lost
+    // on arrival", and it halves the writes).
+    bool put(const Head& h, const uint8_t* title, const uint8_t* content, const uint8_t* fields, bool journal = true);
     // Status, read and keep of a stored message (and its revision). false = not there / not stored.
     bool update(const Key& k, uint8_t status, bool read, bool keep, uint32_t revision);
     // Forgets a peer's messages with counter <= through.
@@ -86,6 +88,7 @@ public:
              uint8_t* fields, size_t fieldsCap);
 
     size_t count() const { return n_; }
+    size_t peerCount() const { return peers_; }
     const Entry& at(size_t i) const { return list_[i]; }          // in the order stored (oldest first)
     const uint8_t* peerOf(uint16_t index) const { return index < peers_ ? peer_[index] : nullptr; }
     int peerIndex(const uint8_t peer[16]) const;                  // -1 = no message of that peer
@@ -93,8 +96,10 @@ public:
     // Room. budget: bytes the whole log may take. mustStay: the caller's rule for an entry that
     // is not marked keep (may be null). Drops oldest segments until under budget, or until
     // nothing more can go. false = still over (everything left must stay).
+    // dropped: called for every message that goes with a dropped segment, before it is forgotten.
     using MustStay = bool (*)(void* ctx, const Entry& e);
-    bool makeRoom(uint32_t budget, MustStay mustStay, void* ctx);
+    using Dropped = void (*)(void* ctx, const Entry& e);
+    bool makeRoom(uint32_t budget, MustStay mustStay, void* ctx, Dropped dropped = nullptr);
     void setLowBattery(bool on) { lowBattery_ = on; }              // no moving of records while on
     uint32_t bytes() const { return log_.stats().bytes; }
     const packedlog::Stats& stats() const { return log_.stats(); }
