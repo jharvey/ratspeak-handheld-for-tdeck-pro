@@ -56,6 +56,11 @@ ANNOUNCEMENTS
   bottom with a chime. The unit cannot play HA's audio file (no MP3 player), so the words
   are shown, not spoken. During quiet hours (S.9, last row) there is no chime.
 
+CHARGE LIMIT FROM HA
+- With "Sensors for HA" on, HA also gets a list "Charge to": Full, Long life, Storage,
+  and "Full once, then Long life". Pick from a dashboard, an automation or by voice.
+- A unit that stays on USB as a voice satellite is best kept in Storage.
+
 NOTES
 - WiFi only: voice is too big for LoRa.
 - While HA is connected the unit does not sleep (it must answer HA), so the battery
