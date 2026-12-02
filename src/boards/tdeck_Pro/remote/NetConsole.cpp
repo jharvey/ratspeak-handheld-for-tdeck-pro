@@ -21,6 +21,7 @@
 #include <stdarg.h>
 #include <string.h>
 #include "hal/SysImage.h"
+#include <esp32s3/rom/miniz.h>        // the inflater in the ESP32-S3's ROM
 
 namespace netcon {
 namespace {
@@ -549,79 +550,153 @@ bool hasSeq(const uint8_t* h, size_t n, const char* s, size_t m) {
     return false;
 }
 
-// Receives "IMG <size> <sha>" and the image into the other app slot. false: why says why.
-bool fwReceive(Conn& c, char* why, size_t cap) {
-    char line[120];
-    if (!recvLine(c, line, sizeof(line), 15000)) { snprintf(why, cap, "relay sent no image"); return false; }
-    if (!strncmp(line, "NOIMG", 5)) { snprintf(why, cap, "relay: %s", line[5] ? line + 6 : "no image"); return false; }
-    unsigned long size = 0;
-    char want[72] = "";
-    if (sscanf(line, "IMG %lu %70s", &size, want) != 2 || strlen(want) != 64) { snprintf(why, cap, "bad IMG line"); return false; }
-    if (!sysimg::otaBegin((uint32_t)size, why, cap)) return false;
-    constexpr size_t kBuf = 4096;
-    uint8_t* b = (uint8_t*)heap_caps_malloc(kBuf, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
-    if (!b) { sysimg::otaAbort(); snprintf(why, cap, "no memory"); return false; }
+// ---- Firmware over WiFi: the download --------------------------------------------------------
+// After the key check the unit says what it wants:   WANT z <offset> <sha or ->
+//   z       it takes the image compressed (raw deflate; the inflater is in the chip's ROM)
+//   offset  bytes of the compressed image it has already (0 at the start)
+//   sha     of the image it has part of (so a changed image is not continued)
+// and the relay answers   IMGZ <size> <sha256> <compressed size> <offset>   then the compressed
+// bytes from that offset. A connection that breaks is taken up again where it stopped, up to
+// kFwResumes times: an update over a poor link (the internet relay, a phone's hotspot) no
+// longer starts from nothing. A relay that does not know WANT sends "IMG <size> <sha>" and the
+// plain image, as before.
+constexpr int kFwResumes = 10;
+struct FwRx {
+    bool begun = false, z = false, marker = false;
+    uint32_t size = 0, zsize = 0, zdone = 0, done = 0, t0 = 0;
+    char sha[72] = "";
+    int shown = 0;
     mbedtls_sha256_context sh;
-    mbedtls_sha256_init(&sh);
-    mbedtls_sha256_starts(&sh, 0);
-    const size_t ml = strlen(g_fwMarker);
     uint8_t hdr[36], edge[128];
     size_t tail = 0;
-    bool marker = ml == 0, ok = true;
-    uint32_t done = 0, last = millis(), t0 = millis();
-    int shown = 0;
-    while (ok && done < size) {
-        const size_t room = size - done < kBuf ? size - done : kBuf;
-        const int r = c.recv(b, room);
-        if (r < 0) { snprintf(why, cap, "connection lost at %lu KB", (unsigned long)(done >> 10)); ok = false; break; }
+    uint8_t* in = nullptr;                   // 4 KB from the connection
+    uint8_t* dict = nullptr;                 // 32 KB, what the inflater looks back into
+    tinfl_decompressor* inf = nullptr;
+    size_t dictAt = 0;
+    bool inflated = false;                   // the compressed stream said "end"
+};
+void fwRxFree(FwRx& x) {
+    if (x.begun) mbedtls_sha256_free(&x.sh);
+    free(x.in); free(x.dict); free(x.inf);
+    x.in = x.dict = nullptr; x.inf = nullptr;
+    x.begun = false;
+}
+// Image bytes, in order: checks, hash, flash. false: why says why.
+bool fwTake(FwRx& x, const uint8_t* b, size_t n, char* why, size_t cap) {
+    const size_t ml = strlen(g_fwMarker);
+    if (x.done + n > x.size) { snprintf(why, cap, "more than the image"); return false; }
+    // An app image: magic E9, and the app description (magic ABCD5432) at byte 32.
+    // A merged image (bootloader first) or any other file stops here.
+    if (x.done < sizeof(x.hdr)) {
+        const size_t k = sizeof(x.hdr) - x.done < n ? sizeof(x.hdr) - x.done : n;
+        memcpy(x.hdr + x.done, b, k);
+        if (x.done + k == sizeof(x.hdr) &&
+            !(x.hdr[0] == 0xE9 && x.hdr[32] == 0x32 && x.hdr[33] == 0x54 && x.hdr[34] == 0xCD && x.hdr[35] == 0xAB)) {
+            snprintf(why, cap, "not an app image");
+            return false;
+        }
+    }
+    if (!x.marker && ml) {
+        const size_t head = n < ml - 1 ? n : ml - 1;
+        memcpy(x.edge + x.tail, b, head);
+        x.marker = hasSeq(x.edge, x.tail + head, g_fwMarker, ml) || hasSeq(b, n, g_fwMarker, ml);
+        x.tail = n < ml - 1 ? n : ml - 1;
+        memcpy(x.edge, b + n - x.tail, x.tail);
+    }
+    mbedtls_sha256_update(&x.sh, b, n);
+    if (!sysimg::otaWrite(b, n)) { snprintf(why, cap, "flash write failed"); return false; }
+    x.done += (uint32_t)n;
+    const int pct = (int)((uint64_t)x.done * 100 / x.size);
+    if (pct / 10 > x.shown / 10) {
+        x.shown = pct;
+        snprintf(g_fwWhy, sizeof(g_fwWhy), "%d%%", pct);
+        Serial.printf("[FWNET] %d%% (%lu KB)\n", pct, (unsigned long)(x.done >> 10));
+    }
+    return true;
+}
+// One connection's part of the download. 1 = the image is complete and installed, 0 = failed
+// for good (why), -1 = the connection broke and what there is can be continued.
+int fwSession(Conn& c, FwRx& x, char* why, size_t cap) {
+    char line[160];
+    snprintf(line, sizeof(line), "WANT z %lu %s\n", (unsigned long)x.zdone, x.begun ? x.sha : "-");
+    if (!sendAll(c, line, strlen(line), 5000)) { snprintf(why, cap, "relay closed"); return x.begun ? -1 : 0; }
+    if (!recvLine(c, line, sizeof(line), 20000)) { snprintf(why, cap, "relay sent no image"); return x.begun ? -1 : 0; }
+    if (!strncmp(line, "NOIMG", 5)) { snprintf(why, cap, "relay: %s", line[5] ? line + 6 : "no image"); return 0; }
+    unsigned long size = 0, zsize = 0, off = 0;
+    char sha[72] = "";
+    const bool z = sscanf(line, "IMGZ %lu %70s %lu %lu", &size, sha, &zsize, &off) == 4;
+    if (!z && sscanf(line, "IMG %lu %70s", &size, sha) != 2) { snprintf(why, cap, "bad IMG line"); return 0; }
+    if (strlen(sha) != 64) { snprintf(why, cap, "bad IMG line"); return 0; }
+    if (x.begun && (!z || strcmp(sha, x.sha) || off != x.zdone)) { snprintf(why, cap, "the image changed on the way"); return 0; }
+    if (!x.begun) {
+        if (z && off != 0) { snprintf(why, cap, "bad IMGZ line"); return 0; }
+        if (!sysimg::otaBegin((uint32_t)size, why, cap)) return 0;
+        mbedtls_sha256_init(&x.sh);
+        mbedtls_sha256_starts(&x.sh, 0);
+        x.begun = true;
+        x.z = z;
+        x.size = (uint32_t)size;
+        x.zsize = z ? (uint32_t)zsize : (uint32_t)size;
+        x.marker = g_fwMarker[0] == 0;
+        strlcpy(x.sha, sha, sizeof(x.sha));
+        x.t0 = millis();
+        x.in = (uint8_t*)heap_caps_malloc(4096, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+        if (z) {
+            x.dict = (uint8_t*)heap_caps_malloc(TINFL_LZ_DICT_SIZE, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+            x.inf = (tinfl_decompressor*)heap_caps_malloc(sizeof(tinfl_decompressor), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+            if (x.inf) tinfl_init(x.inf);
+        }
+        if (!x.in || (z && (!x.dict || !x.inf))) { snprintf(why, cap, "no memory"); return 0; }
+        if (z) Serial.printf("[FWNET] compressed: %lu KB to fetch for %lu KB\n", zsize >> 10, size >> 10);
+    } else {
+        Serial.printf("[FWNET] taken up again at %lu KB of %lu\n", (unsigned long)(x.zdone >> 10), (unsigned long)(x.zsize >> 10));
+    }
+    uint32_t last = millis();
+    while (x.zdone < x.zsize) {
+        const size_t room = x.zsize - x.zdone < 4096 ? x.zsize - x.zdone : 4096;
+        const int r = c.recv(x.in, room);
+        if (r < 0) { snprintf(why, cap, "connection lost at %lu KB", (unsigned long)(x.done >> 10)); return -1; }
         if (r == 0) {
-            if (millis() - last > 30000) { snprintf(why, cap, "timed out at %lu KB", (unsigned long)(done >> 10)); ok = false; break; }
+            if (millis() - last > 30000) { snprintf(why, cap, "timed out at %lu KB", (unsigned long)(x.done >> 10)); return -1; }
             vTaskDelay(pdMS_TO_TICKS(5));
             continue;
         }
         last = millis();
         const size_t n = (size_t)r;
-        // An app image: magic E9, and the app description (magic ABCD5432) at byte 32.
-        // A merged image (bootloader first) or any other file stops here.
-        if (done < sizeof(hdr)) {
-            const size_t k = sizeof(hdr) - done < n ? sizeof(hdr) - done : n;
-            memcpy(hdr + done, b, k);
-            if (done + k == sizeof(hdr) &&
-                !(hdr[0] == 0xE9 && hdr[32] == 0x32 && hdr[33] == 0x54 && hdr[34] == 0xCD && hdr[35] == 0xAB)) {
-                snprintf(why, cap, "not an app image");
-                ok = false;
-                break;
-            }
+        x.zdone += (uint32_t)n;
+        if (!x.z) {
+            if (!fwTake(x, x.in, n, why, cap)) return 0;
+            continue;
         }
-        if (!marker) {
-            const size_t head = n < ml - 1 ? n : ml - 1;
-            memcpy(edge + tail, b, head);
-            marker = hasSeq(edge, tail + head, g_fwMarker, ml) || hasSeq(b, n, g_fwMarker, ml);
-            tail = n < ml - 1 ? n : ml - 1;
-            memcpy(edge, b + n - tail, tail);
+        const uint8_t* p = x.in;
+        size_t left = n;
+        for (;;) {                               // inflate what came, as far as it goes
+            size_t inBytes = left, outBytes = TINFL_LZ_DICT_SIZE - x.dictAt;
+            const tinfl_status st = tinfl_decompress(x.inf, p, &inBytes, x.dict, x.dict + x.dictAt, &outBytes,
+                                                     x.zdone < x.zsize ? TINFL_FLAG_HAS_MORE_INPUT : 0);
+            p += inBytes;
+            left -= inBytes;
+            if (outBytes && !fwTake(x, x.dict + x.dictAt, outBytes, why, cap)) return 0;
+            x.dictAt = (x.dictAt + outBytes) & (TINFL_LZ_DICT_SIZE - 1);
+            if (st == TINFL_STATUS_DONE) { x.inflated = true; break; }
+            if (st < TINFL_STATUS_DONE) { snprintf(why, cap, "compressed image damaged"); return 0; }
+            if (st == TINFL_STATUS_NEEDS_MORE_INPUT && !left) break;
         }
-        mbedtls_sha256_update(&sh, b, n);
-        if (!sysimg::otaWrite(b, n)) { snprintf(why, cap, "flash write failed"); ok = false; break; }
-        done += n;
-        const int pct = (int)((uint64_t)done * 100 / size);
-        if (pct / 10 > shown / 10) {
-            shown = pct;
-            snprintf(g_fwWhy, sizeof(g_fwWhy), "%d%%", pct);
-            Serial.printf("[FWNET] %d%% (%lu KB)\n", pct, (unsigned long)(done >> 10));
-        }
+        if (x.inflated && x.zdone < x.zsize) { snprintf(why, cap, "compressed image damaged"); return 0; }
     }
+    if (x.z && !x.inflated) { snprintf(why, cap, "compressed image cut off"); return 0; }
+    if (x.done != x.size) { snprintf(why, cap, "image is %lu bytes, not %lu", (unsigned long)x.done, (unsigned long)x.size); return 0; }
     uint8_t got[32];
-    mbedtls_sha256_finish(&sh, got);
-    mbedtls_sha256_free(&sh);
-    free(b);
+    mbedtls_sha256_finish(&x.sh, got);
     char gotHex[65];
     hexOf(got, 32, gotHex);
-    if (ok && strcasecmp(gotHex, want) != 0) { snprintf(why, cap, "SHA-256 does not match"); ok = false; }
-    if (ok && !marker) { snprintf(why, cap, "not T-Deck Pro firmware"); ok = false; }
-    if (ok) ok = sysimg::otaEnd(why, cap);
-    else sysimg::otaAbort();
-    if (ok) Serial.printf("[FWNET] %lu bytes in %lu s, SHA-256 ok\n", size, (unsigned long)((millis() - t0) / 1000));
-    return ok;
+    if (strcasecmp(gotHex, x.sha) != 0) { snprintf(why, cap, "SHA-256 does not match"); return 0; }
+    if (!x.marker) { snprintf(why, cap, "not T-Deck Pro firmware"); return 0; }
+    mbedtls_sha256_free(&x.sh);
+    x.begun = false;                             // (the OTA handle goes to otaEnd)
+    if (!sysimg::otaEnd(why, cap)) return 0;
+    Serial.printf("[FWNET] %lu bytes in %lu s, SHA-256 ok\n", (unsigned long)x.size, (unsigned long)((millis() - x.t0) / 1000));
+    return 1;
 }
 
 void fwTask(void*) {
@@ -630,20 +705,34 @@ void fwTask(void*) {
     c = g_cfg;
     portEXIT_CRITICAL(&g_cfgMux);
     char why[72] = "";
-    Conn conn;
-    if (c.host[0]) conn.s = dialPlain(c);
-    if (!conn.open() && c.pub[0]) dialTls(conn, c.pub);
-    bool ok = false;
-    if (!conn.open()) snprintf(why, sizeof(why), "%s", g_err[0] ? g_err : "relay not reachable");
-    else if (!handshake(conn, c, "RSFW2")) snprintf(why, sizeof(why), "%s", g_err);
-    else {
-        ok = fwReceive(conn, why, sizeof(why));
-        char l[100];
-        snprintf(l, sizeof(l), "%s %s\n", ok ? "DONE" : "FAIL", ok ? "ok" : why);
-        sendAll(conn, l, strlen(l), 3000);
-        vTaskDelay(pdMS_TO_TICKS(200));
+    FwRx* x = new FwRx();
+    int res = 0;
+    for (int attempt = 0; attempt <= kFwResumes; attempt++) {
+        if (attempt) {
+            Serial.printf("[FWNET] %s: trying again (%d of %d)\n", why, attempt, kFwResumes);
+            vTaskDelay(pdMS_TO_TICKS(3000));
+        }
+        Conn conn;
+        if (c.host[0]) conn.s = dialPlain(c);
+        if (!conn.open() && c.pub[0]) dialTls(conn, c.pub);
+        if (!conn.open()) { snprintf(why, sizeof(why), "%s", g_err[0] ? g_err : "relay not reachable"); res = x->begun ? -1 : 0; }
+        else if (!handshake(conn, c, "RSFW2")) { snprintf(why, sizeof(why), "%s", g_err); res = x->begun ? -1 : 0; }
+        else {
+            res = fwSession(conn, *x, why, sizeof(why));
+            if (res >= 0) {
+                char l[100];
+                snprintf(l, sizeof(l), "%s %s\n", res ? "DONE" : "FAIL", res ? "ok" : why);
+                sendAll(conn, l, strlen(l), 3000);
+                vTaskDelay(pdMS_TO_TICKS(200));
+            }
+        }
+        conn.close();
+        if (res >= 0) break;
     }
-    conn.close();
+    const bool ok = res == 1;
+    if (!ok && x->begun) sysimg::otaAbort();
+    fwRxFree(*x);
+    delete x;
     strlcpy(g_fwWhy, ok ? "installed" : why, sizeof(g_fwWhy));
     Serial.printf("[FWNET] %s\n", ok ? "installed: restarting into it" : why);
     g_fwTask = nullptr;

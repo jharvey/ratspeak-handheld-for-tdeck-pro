@@ -40,9 +40,12 @@ def stage(host, image):
 
 def update_one(host, name, want):
     print("== %s: sending fwnet" % name, flush=True)
-    p = subprocess.Popen(["ssh", "-o", "BatchMode=yes", host, "python3 rscon/rscon.py run %s 240 fwnet" % name],
+    # A broken download is taken up again by the unit itself (up to 10 times), so this can take
+    # a while over a poor link; the unit's console connection may break and come back meanwhile.
+    p = subprocess.Popen(["ssh", "-o", "BatchMode=yes", host, "python3 rscon/rscon.py run %s 900 fwnet" % name],
                          stdout=subprocess.PIPE, text=True, errors="replace")
     result = None
+    installed = False
     for line in p.stdout:
         line = line.rstrip()
         if "[FWNET]" in line or "[OTA]" in line:
@@ -50,9 +53,11 @@ def update_one(host, name, want):
         if "[FWNET] refused" in line:
             result = line.split("refused:", 1)[-1].strip()
         elif "[FWNET] installed" in line or "### unit disconnected" in line:
+            installed = installed or "[FWNET] installed" in line
             result = result or "restarting"
         elif "[FWNET]" in line and "installed" not in line and "%" not in line and "downloading" not in line \
-                and "SHA-256 ok" not in line:
+                and "SHA-256 ok" not in line and "compressed:" not in line and "trying again" not in line \
+                and "taken up again" not in line:
             result = line.split("[FWNET]", 1)[-1].strip()         # a failure reason
         if result:
             p.terminate()
@@ -64,7 +69,8 @@ def update_one(host, name, want):
         print("   FAILED: %s" % result, flush=True)
         return False
     t0 = time.time()
-    while time.time() - t0 < 180:                   # back on the relay with the new build?
+    # (the console connection broke before "installed" was seen: the download may still be going)
+    while time.time() - t0 < (180 if installed else 900):   # back on the relay with the new build?
         time.sleep(5)
         units, _ = relay_units(host)
         for u in units.values():

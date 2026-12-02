@@ -29,6 +29,7 @@ import collections
 import ctypes
 import ctypes.util
 import hashlib
+import zlib
 import hmac
 import os
 import secrets
@@ -271,10 +272,38 @@ class Relay:
             print(ts(), "fw", name, "asked, no image staged", flush=True)
             return
         sha = hashlib.sha256(data).hexdigest()
-        print(ts(), "fw", name, ip, "from", build, "sending", len(data), "bytes", sha[:12], flush=True)
-        note("firmware download started (%d bytes, sha %s)" % (len(data), sha[:12]))
-        writer.write(("IMG %d %s\n" % (len(data), sha)).encode())
+        # A unit that takes the image compressed, and can take up a broken download again, says
+        # so first: "WANT z <offset in the compressed image> <sha of what it has, or ->".
+        # An older unit says nothing: it gets the plain image.
+        want = None
+        try:
+            first = (await asyncio.wait_for(reader.readline(), 2.5)).decode(errors="replace").split()
+            if len(first) == 4 and first[0] == "WANT" and first[1] == "z" and first[2].isdigit():
+                want = first
+        except asyncio.TimeoutError:
+            pass
         t0 = time.time()
+        if want:
+            cached = getattr(self, "_fwz", None)
+            if not cached or cached[0] != sha:
+                c = zlib.compressobj(9, zlib.DEFLATED, -15)
+                cached = self._fwz = (sha, c.compress(data) + c.flush())
+            z, off = cached[1], int(want[2])
+            if (want[3] != "-" and want[3] != sha) or off > len(z) or (off and want[3] == "-"):
+                writer.write(b"NOIMG the image on the relay changed: start again\n")
+                await writer.drain()
+                print(ts(), "fw", name, "wanted", want[2:], "but the image is", sha[:12], flush=True)
+                return
+            print(ts(), "fw", name, ip, "from", build, "sending", len(z) - off, "of", len(z), "compressed bytes for", len(data),
+                  sha[:12], "(taken up again)" if off else "", flush=True)
+            note("firmware download %s (%d bytes, %d compressed, from %d, sha %s)" % (
+                "taken up again" if off else "started", len(data), len(z), off, sha[:12]))
+            writer.write(("IMGZ %d %s %d %d\n" % (len(data), sha, len(z), off)).encode())
+            data = z[off:]
+        else:
+            print(ts(), "fw", name, ip, "from", build, "sending", len(data), "bytes", sha[:12], flush=True)
+            note("firmware download started (%d bytes, sha %s)" % (len(data), sha[:12]))
+            writer.write(("IMG %d %s\n" % (len(data), sha)).encode())
         for i in range(0, len(data), 16384):
             writer.write(data[i:i + 16384])
             await writer.drain()
