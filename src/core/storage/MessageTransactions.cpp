@@ -1433,7 +1433,19 @@ bool MessageTransactions::peerInLog(const uint8_t peer[16]) const {
     return false;
 }
 
+// RS_PACKED_MSGS: the packed store is used. On in the simulator; on a radio only from the build
+// that has passed the storage and power-cut tests with it (until then the radio keeps its
+// one-file-per-message store exactly as before).
+#if !defined(RS_PACKED_MSGS)
+#if defined(SIMULATOR)
+#define RS_PACKED_MSGS 1
+#else
+#define RS_PACKED_MSGS 0
+#endif
+#endif
+
 bool MessageTransactions::packedBegin() {
+    if (!RS_PACKED_MSGS) return true;
     if (!_segFs) _segFs = new (std::nothrow) msglog::FlashSegFs(*_flash);
     if (_segFs && !_log) _log = new (std::nothrow) msglog::Store(*_segFs);
     if (!_segFs || !_log) return false;

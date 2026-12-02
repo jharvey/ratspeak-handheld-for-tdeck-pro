@@ -662,6 +662,13 @@ constexpr uint32_t kChargeFullEveryS[3] = {0, 90UL * 86400UL, 180UL * 86400UL};
 constexpr int kChargeDrainTo[3] = {100, 80, 55};             // % at which the run-down ends
 uint8_t g_chargeLimit = kChargeLimitDefault;
 bool g_chargeOnce = false;
+// Charging speed (owner, 2026-12-02): the charger chip's own default lets about 1.5 A into
+// this 1450 mAh battery, more than its capacity per hour, which ages it. The radio now charges
+// gently, at about half the capacity per hour (704 mA), unless "Fast charge" is switched on
+// (Battery page, the row after the full charge; NVS "chgFast"): then about 1.5 A until that
+// charge is done, and gentle again by itself. Storage always charges gently.
+constexpr uint8_t kChgGentle = 11, kChgFast = 24;            // REG04 ICHG, x 64 mA: 704 mA, 1536 mA
+bool g_chargeFast = false;
 bool g_chargeAuto = false;                   // the full charge under way was started by the calendar
 bool g_chargeDrain = false;                  // running from the battery down to the level
 uint32_t g_chargeFullAt = 0;                 // clock time of the last full charge, 0 = not known yet
@@ -671,6 +678,7 @@ constexpr const char* kChgShort[3] = {"Full 100%", "Long life ~80%", "Storage ~5
 void chargeLimitSet(uint8_t v);
 void chargeOnceSet(bool on, bool byCalendar);
 void chargeLeaveOrOnce();
+void chargeFastSet(bool on);
 void chargeLimitTick();
 
 void loadBatteryCal() {
@@ -684,6 +692,7 @@ void loadBatteryCal() {
         g_chargeOnce = p.getUChar("chgOnce", 0) != 0;
         g_chargeFullAt = p.getULong("chgFullAt", 0);
         g_chargeAuto = p.getUChar("chgAuto", 0) != 0;
+        g_chargeFast = p.getUChar("chgFast", 0) != 0;
         g_chargeDrain = p.getUChar("chgDrain", 0) != 0;
         p.end();
     }
@@ -5763,6 +5772,8 @@ void buildSettingsRows(Page p) {
                                                                                                     : "Enter = to 100% once, then Long life");
             else srow(RK_TOGGLE, "Full charge once", "%s", !g_chargeLimit ? "-" : g_chargeOnce ? "ON: to 100%, then the limit again" : t);
         }
+        srow(RK_TOGGLE, "Fast charge", "%s", g_chargeLimit == 2 ? "- (Storage charges gently)"
+                                            : g_chargeFast ? "ON: about 1.5 A, until this charge is done" : "OFF: gentle, about 0.7 A");
         break;
 
     case PG_OFF: {
@@ -6554,6 +6565,7 @@ void activateSetting(int idx) {
         else if (idx == 9 && g_fullSoc < 100) { saveBatteryCal(100); readBattery(); toast("Calibration reset"); }
         else if (idx == 13) { chargeLimitSet((uint8_t)((g_chargeLimit + 1) % 3)); requestRedraw(); }
         else if (idx == 14 && g_chargeLimit) { chargeLeaveOrOnce(); requestRedraw(); }
+        else if (idx == 15 && g_chargeLimit != 2) { chargeFastSet(!g_chargeFast); requestRedraw(); }
         break;
 
     case PG_BATLOG:
@@ -17608,7 +17620,8 @@ bool chargerUpdateReg(uint8_t reg, uint8_t mask, uint8_t value) {
 // expires, which happens while the ESP32 light-sleeps, so it is off during a bench run and
 // restored (40 s) when the run ends and at every boot.
 bool chargerSetHiz(bool on) {
-    chargerUpdateReg(0x07, 0x30, (on || chargeLimitNow()) ? 0x00 : 0x10);
+    chargerUpdateReg(0x07, 0x30, 0x00);          // (off for good: see chargeLimitApply)
+    (void)on;
     return chargerUpdateReg(0x00, 0x80, on ? 0x80 : 0x00);
 }
 
@@ -17617,10 +17630,13 @@ bool chargerSetHiz(bool on) {
 // after 40 s without a word from the ESP32, which happens in light sleep: with a limit set it
 // is switched off, so the limit also holds while the radio sleeps or is switched off.
 constexpr uint8_t kChgVreg[3] = {23, 13, 1};
+uint8_t chargeCurrentNow() { return g_chargeFast && g_chargeLimit != 2 ? kChgFast : kChgGentle; }
 bool chargeLimitApply() {
     const uint8_t n = kChgVreg[chargeLimitNow()];
-    const bool wd = chargerUpdateReg(0x07, 0x30, (chargeLimitNow() || g_benchUntil) ? 0x00 : 0x10);
-    return chargerUpdateReg(0x06, 0xFC, (uint8_t)(n << 2)) && wd;
+    // Watchdog off for good: its reset would also put the charge current back to the chip's 2 A.
+    const bool wd = chargerUpdateReg(0x07, 0x30, 0x00);
+    const bool cur = chargerUpdateReg(0x04, 0x7F, chargeCurrentNow());
+    return chargerUpdateReg(0x06, 0xFC, (uint8_t)(n << 2)) && wd && cur;
 }
 void chargeLimitSay() {
     const int r = chargerReadReg(0x06);
@@ -17628,6 +17644,9 @@ void chargeLimitSay() {
                   g_chargeDrain ? " (running down)" : "",
                   3.840 + 0.016 * kChgVreg[chargeLimitNow()],
                   r < 0 ? " (charger does not answer)" : (r >> 2) == kChgVreg[chargeLimitNow()] ? "" : " (NOT set in the charger)");
+    const int r4 = chargerReadReg(0x04);
+    Serial.printf("[BAT] charging speed: %s, up to %.2f A%s\n", chargeCurrentNow() == kChgFast ? "fast" : "gentle", 0.064 * chargeCurrentNow(),
+                  r4 < 0 ? "" : (r4 & 0x7F) == chargeCurrentNow() ? "" : " (NOT set in the charger)");
     Serial.printf("[BAT] now %d%%, %.3f V, %+d mA, %s\n", g_bat.pct, g_bat.volts, (int)g_bat.avgMa, g_bat.usb ? "USB power" : "no USB power seen");
 }
 void chargeLimitSet(uint8_t v) {
@@ -17650,6 +17669,14 @@ void chargeFullNote(uint32_t when) {         // a full charge happened (or: star
     g_chargeFullAt = when;
     Preferences p;
     if (p.begin("rs_bat", false)) { p.putULong("chgFullAt", when); p.end(); }
+}
+void chargeFastSet(bool on) {
+    g_chargeFast = on && g_chargeLimit != 2;
+    Preferences p;
+    if (p.begin("rs_bat", false)) { p.putUChar("chgFast", g_chargeFast ? 1 : 0); p.end(); }
+    chargeLimitApply();
+    chargeLimitSay();
+    toast(g_chargeFast ? "Fast charge: until full" : "Charging gently");
 }
 void chargeDrainSet(bool on) {
     g_chargeDrain = on;
@@ -17683,15 +17710,20 @@ void chargeLeaveOrOnce() {
 // Home Assistant's "Charge to" list (voice/HaVoice.h): the three limits, and leaving storage.
 const char* const kHaCharge[4] = {"Full (100%)", "Long life (about 80%)", "Storage (about 50%)", "Full once, then Long life"};
 void haChargePick(int i) {
-    if (i >= 0 && i < 3) chargeLimitSet((uint8_t)i);
+    if (i >= 0 && i < 3) { chargeLimitSet((uint8_t)i); if (i == 2 && g_chargeFast) chargeFastSet(false); }
     else if (i == 3) { if (g_chargeLimit != 1) chargeLimitSet(1); chargeOnceSet(true, false); }
     requestRedraw();
 }
 // Every 15 s: the charger still has it (it forgets after its own reset, e.g. a flat battery).
 void chargeLimitTick() {
-    static uint32_t at = 0, fullSince = 0;
+    static uint32_t at = 0, fullSince = 0, fastDoneSince = 0;
     if (at && millis() - at < 15000UL) return;
     at = millis() | 1;
+    // Fast charge is for one charge: done (the charger said so for a minute), gentle again.
+    if (g_chargeFast && g_bat.valid && g_bat.full) {
+        if (!fastDoneSince) fastDoneSince = millis() | 1;
+        else if (millis() - fastDoneSince >= 60000UL) { fastDoneSince = 0; Serial.println("[BAT] fast charge done: gentle again"); chargeFastSet(false); }
+    } else fastDoneSince = 0;
     // The one full charge is done (the charger said so for a minute): the limit again.
     if (g_chargeOnce && g_bat.valid && g_bat.full) {
         if (!fullSince) fullSince = millis() | 1;
@@ -17725,9 +17757,9 @@ void chargeLimitTick() {
             return;
         }
     }
-    const int r = chargerReadReg(0x06);
-    if (r < 0 || (r >> 2) == kChgVreg[chargeLimitNow()]) return;
-    if (chargeLimitApply() && chargeLimitNow()) Serial.println("[BAT] charge limit set in the charger again");
+    const int r = chargerReadReg(0x06), r4 = chargerReadReg(0x04);
+    if (r < 0 || r4 < 0 || ((r >> 2) == kChgVreg[chargeLimitNow()] && (r4 & 0x7F) == chargeCurrentNow())) return;
+    if (chargeLimitApply()) Serial.println("[BAT] charge limit and speed set in the charger again");
 }
 
 bool powerUsbPowered() { return (g_bat.usb || g_chargeDrain) && !g_benchUntil; }   // (run-down: USB is there, only switched off)
@@ -19991,6 +20023,8 @@ void handleSerialLine(char* p) {
     if (!strcmp(p, "chglimit") || !strncmp(p, "chglimit ", 9)) {   // chglimit [0 full | 1 about 80 % | 2 storage]
         if (p[8] && p[9] >= '0' && p[9] <= '2') chargeLimitSet((uint8_t)(p[9] - '0'));
         else if (!strcmp(p, "chglimit once")) chargeOnceSet(true, false);
+        else if (!strcmp(p, "chglimit fast")) chargeFastSet(true);
+        else if (!strcmp(p, "chglimit gentle")) chargeFastSet(false);
         else if (!strcmp(p, "chglimit drain")) chargeDrainSet(!g_chargeDrain);   // test: the run-down, on / off
         else if (!strcmp(p, "chglimit leave")) chargeLeaveOrOnce();
         else if (!strcmp(p, "chglimit due")) {       // test: as if the last full charge was 91 days ago
