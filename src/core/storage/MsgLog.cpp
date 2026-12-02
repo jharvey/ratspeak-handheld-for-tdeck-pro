@@ -60,7 +60,7 @@ struct Parsed {
     uint8_t flags = 0;
     uint32_t revision = 0;
     double ts = 0;
-    uint64_t peer = 0, counter = 0, titleLen = 0, contentLen = 0, fieldsLen = 0, textLen = 0;
+    uint64_t peer = 0, self = 0, counter = 0, titleLen = 0, contentLen = 0, fieldsLen = 0, textLen = 0;
     const uint8_t* id = nullptr;
     const uint8_t* text = nullptr;
     const uint8_t* fields = nullptr;
@@ -71,7 +71,7 @@ bool parseMsg(const uint8_t* p, size_t n, Parsed& m) {
     m.revision = get32(p + 1);
     memcpy(&m.ts, p + 5, 8);
     size_t at = kFixed;
-    if (!getVar(p, n, at, m.peer) || !getVar(p, n, at, m.counter)) return false;
+    if (!getVar(p, n, at, m.peer) || !getVar(p, n, at, m.self) || !getVar(p, n, at, m.counter)) return false;
     if (m.flags & fHasId) {
         if (at + 32 > n) return false;
         m.id = p + at;
@@ -80,7 +80,7 @@ bool parseMsg(const uint8_t* p, size_t n, Parsed& m) {
     if (!getVar(p, n, at, m.titleLen) || !getVar(p, n, at, m.contentLen) || !getVar(p, n, at, m.fieldsLen) ||
         !getVar(p, n, at, m.textLen))
         return false;
-    if (m.peer > 0xffff || m.titleLen > kWork || m.contentLen > kWork || m.fieldsLen > kWork || m.textLen > kWork) return false;
+    if (m.peer > 0xffff || m.self > 0xffff || m.titleLen > kWork || m.contentLen > kWork || m.fieldsLen > kWork || m.textLen > kWork) return false;
     if (at + m.textLen + m.fieldsLen != n) return false;      // exactly this long, nothing over
     if (!(m.flags & fPacked) && m.textLen != m.titleLen + m.contentLen) return false;
     m.text = p + at;
@@ -274,8 +274,8 @@ void Store::lostReported() {
     lost_ = Lost{};
 }
 
-bool Store::appendMsg(const Head& h, uint16_t peer, const uint8_t* title, const uint8_t* content, const uint8_t* fields,
-                      packedlog::Loc* loc) {
+bool Store::appendMsg(const Head& h, uint16_t peer, uint16_t self, const uint8_t* title, const uint8_t* content,
+                      const uint8_t* fields, packedlog::Loc* loc) {
     const size_t textLen = (size_t)h.titleLen + h.contentLen;
     if (textLen > kWork / 2 || h.fieldsLen > kWork / 2) return false;
     uint8_t* p = work_;
@@ -287,6 +287,7 @@ bool Store::appendMsg(const Head& h, uint16_t peer, const uint8_t* title, const 
     memcpy(p + 5, &h.ts, 8);
     size_t at = kFixed;
     at += putVar(p + at, peer);
+    at += putVar(p + at, self);
     at += putVar(p + at, h.key.counter);
     if (h.hasId) { memcpy(p + at, h.msgid, 32); at += 32; }
     at += putVar(p + at, h.titleLen);
@@ -312,16 +313,20 @@ bool Store::put(const Head& h, const uint8_t* title, const uint8_t* content, con
     const int slot = peerSlot(h.key.peer, true);
     if (slot < 0) return false;
     const uint16_t peer = (uint16_t)slot;
-    if (!declare(peer)) return false;
+    const int selfSlot = peerSlot(h.self, true);
+    if (selfSlot < 0) return false;
+    const uint16_t self = (uint16_t)selfSlot;
+    if (!declare(peer) || !declare(self)) return false;
     uint8_t j[1 + 3 + 10];                   // the journal entry
     j[0] = h.key.incoming ? fIncoming : 0;
     size_t jn = 1 + putVar(j + 1, peer);
     jn += putVar(j + jn, h.key.counter);
     if (busy) busy(&h.key);
-    bool ok = log_.append(kIntent, j, jn) && declare(peer);
+    bool ok = log_.append(kIntent, j, jn) && declare(peer) && declare(self);
     packedlog::Loc loc;
-    ok = ok && appendMsg(h, peer, title, content, fields, &loc);
-    if (ok && declaredIn_[peer] != (uint16_t)((loc.seg & 0x7fff) + 1)) ok = declare(peer);   // it opened a new segment
+    ok = ok && appendMsg(h, peer, self, title, content, fields, &loc);
+    if (ok && (declaredIn_[peer] != (uint16_t)((loc.seg & 0x7fff) + 1) || declaredIn_[self] != (uint16_t)((loc.seg & 0x7fff) + 1)))
+        ok = declare(peer) && declare(self);                 // it opened a new segment
     if (ok) {
         Entry e;
         e.counter = h.key.counter;
@@ -387,6 +392,7 @@ bool Store::get(const Key& k, Head* h, uint8_t* title, size_t titleCap, uint8_t*
     if (!parseMsg(work_, n, m) || m.counter != k.counter) return false;
     if (h) {
         h->key = k;
+        if (m.self < peers_) memcpy(h->self, peer_[m.self], 16); else memset(h->self, 0, 16);
         h->ts = m.ts;
         h->status = (uint8_t)(e->flags >> 5);                // as changed since: the list knows
         h->read = (e->flags & fRead) != 0;
@@ -435,10 +441,13 @@ bool Store::makeRoom(uint32_t budget, MustStay mustStay, void* ctx) {
             if (!log_.read(loc, &kind, work_, kWork, &n) || kind != kMsg || n < kFixed) { e.seg = (uint16_t)(old16 - 1); continue; }   // damaged: goes
             work_[0] = (uint8_t)((work_[0] & (fPacked | fHasId)) | (e.flags & (fIncoming | fRead | fKeep | 0xE0)));
             put32(work_ + 1, e.revision);
-            if (!declare(e.peer)) return false;
+            Parsed pm;                                       // (its own address has to be said in that segment too)
+            const uint16_t self = parseMsg(work_, n, pm) && pm.self < peers_ ? (uint16_t)pm.self : e.peer;
+            if (!declare(e.peer) || !declare(self)) return false;
             packedlog::Loc to;
             if (!log_.append(kMsg, work_, n, &to)) return false;
-            if (declaredIn_[e.peer] != (uint16_t)((to.seg & 0x7fff) + 1) && !declare(e.peer)) return false;
+            const uint16_t mark = (uint16_t)((to.seg & 0x7fff) + 1);
+            if ((declaredIn_[e.peer] != mark || declaredIn_[self] != mark) && !(declare(e.peer) && declare(self))) return false;
             e.seg = (uint16_t)to.seg;
             e.off = to.off;
         }

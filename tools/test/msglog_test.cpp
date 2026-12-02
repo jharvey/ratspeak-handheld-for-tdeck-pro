@@ -154,6 +154,7 @@ int main(int argc, char** argv) {
                 MUST(h.titleLen == m.title.size() && h.contentLen == m.content.size() && h.fieldsLen == m.fields.size());
                 MUST(!memcmp(t.data(), m.title.data(), m.title.size()) && !memcmp(c.data(), m.content.data(), m.content.size()) &&
                      !memcmp(f.data(), m.fields.data(), m.fields.size()));
+                MUST(!memcmp(h.self, m.h.self, 16));
                 MUST(h.ts == m.h.ts && h.hasId == m.h.hasId && (!h.hasId || !memcmp(h.msgid, m.h.msgid, 32)));
                 const bool asNow = h.status == m.h.status && h.read == m.h.read && h.keep == m.h.keep;
                 const bool asAlt = m.maybe && h.status == m.altStatus && h.read == m.altRead && h.keep == m.altKeep;
@@ -179,6 +180,7 @@ int main(int argc, char** argv) {
                     Msg m;
                     const int peer = (int)rnd(8);
                     peerOf(peer, m.h.key.peer);
+                    peerOf(100 + (int)rnd(2), m.h.self);     // one of this radio's own addresses
                     m.h.key.counter = counter++;
                     m.h.key.incoming = rnd(2) != 0;
                     m.h.ts = 1796200000.0 + (double)rnd(1000000) + rnd(1000) / 1000.0;

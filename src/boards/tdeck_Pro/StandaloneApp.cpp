@@ -15320,20 +15320,25 @@ uint8_t idleState() {
 //   NAME OF THIS RADIO               3 NEW      the name in bold; new messages (bold when any)
 // It is redrawn when the minute, the battery % or the new-message count changes (updateIdle),
 // as the three text lines before it were: no more panel refreshes than before.
+bool g_batEmptyShown = false;                // the idle screen being drawn is the empty-battery one
 void drawIdleTop() {
     char t[12], line[40], bat[16] = "--%", left[10] = "", md[12] = "--/--/----", unr[12];
     fmtTime(t, sizeof(t));
     struct tm lt;
     if (localNow(lt)) snprintf(md, sizeof(md), "%d/%d/%d", lt.tm_mon + 1, lt.tm_mday, lt.tm_year + 1900);
-    const int pct = g_bat.valid ? g_bat.pct : -1;
+    // The last picture of a radio that switches itself off with an empty battery says 0 % and
+    // 0h: it stays on the panel for days, and "10 %, about 1 h" on a dead radio misleads
+    // (owner, 2026-12-02; the gauge still read 10 and 12 % on two radios that had just died).
+    const int pct = g_batEmptyShown ? 0 : g_bat.valid ? g_bat.pct : -1;
     const int unread = g_storeReady ? g_msgStore.totalUnreadCount() : 0;
     box(0, 0, W, kIdleMapTop, 1);
     // Left: the battery.
     drawBatteryIcon(5, 3, 16, 31, pct);
-    if (pct >= 0) snprintf(bat, sizeof(bat), "%d%%%s", pct, g_bat.charging ? "+" : "");
+    if (pct >= 0) snprintf(bat, sizeof(bat), "%d%%%s", pct, g_bat.charging && !g_batEmptyShown ? "+" : "");
     text(26, 1, bat, true);
     const int h10 = g_bat.usb ? -1 : batHoursLeft10(nullptr);
-    if (h10 >= 0) snprintf(left, sizeof(left), h10 < 480 ? "~%dh" : "~%dd", h10 < 480 ? (h10 + 5) / 10 : (h10 + 120) / 240);
+    if (g_batEmptyShown) snprintf(left, sizeof(left), "0h");
+    else if (h10 >= 0) snprintf(left, sizeof(left), h10 < 480 ? "~%dh" : "~%dd", h10 < 480 ? (h10 + 5) / 10 : (h10 + 120) / 240);
     else if (g_bat.usb) snprintf(left, sizeof(left), "USB");
     text(26, 18, left);
     // Right: the time (with the zone when it fits beside the battery) and the date.
@@ -15837,6 +15842,7 @@ void drawBootSplash() {
     Serial.flush();
     bootNvsSetU8("empty", 1);
     if (redraw) {
+        g_batEmptyShown = true;
         if (early) paintIdleEarly(); else paintIdle();
         idleBanner("BATTERY EMPTY", "PLUG IN A USB CHARGER");
         g_display.fullRefresh();
@@ -19349,6 +19355,51 @@ void msgLogSelfTest(int n) {
     Serial.println(stored == n && !bad ? "[MSGLOG] PASS" : "[MSGLOG] FAILED");
 }
 
+// "codectest": the voice codec in each bitrate the radio uses (3200, 1600, 700): one second of a
+// made-up voiced sound is coded and decoded. Prints a checksum of the coded bits, which must be
+// the same on every build of the same source (it shows that leaving unused bitrates out of the
+// firmware changed nothing), and how loud the decoded sound is (silence = broken).
+void codecSelfTest() {
+#if !defined(SIMULATOR) || defined(SIM_HAS_CODEC2)
+    static const int kModes[3] = {3200, 1600, 700};
+    bool allOk = true;
+    for (int mode : kModes) {
+        if (!voicecodec::begin(mode)) { Serial.printf("[CODEC] %d: FAILED to start\n", mode); allOk = false; continue; }
+        const int n = voicecodec::frameSamples16k(), fb = voicecodec::frameBytes(), frames = 1000 / voicecodec::frameMs();
+        int16_t* pcm = (int16_t*)heap_caps_malloc(2 * (size_t)n * sizeof(int16_t), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+        if (!pcm) { Serial.println("[CODEC] no memory"); voicecodec::end(); return; }
+        int16_t* out = pcm + n;
+        uint32_t sum = 2166136261u;
+        double energy = 0;
+        long t = 0;
+        const uint32_t t0 = millis();
+        for (int f = 0; f < frames; f++) {
+            for (int i = 0; i < n; i++, t++) {               // 140 Hz with harmonics, swelling and fading
+                const float w = 2.0f * 3.14159265f * 140.0f * (float)t / 16000.0f;
+                const float env = 0.5f - 0.5f * cosf(2.0f * 3.14159265f * (float)t / 8000.0f);
+                pcm[i] = (int16_t)(env * (6000.0f * sinf(w) + 3000.0f * sinf(2 * w) + 2000.0f * sinf(3 * w) + 1000.0f * sinf(5 * w)));
+            }
+            uint8_t bits[16] = {};
+            voicecodec::encode(pcm, bits);
+            for (int i = 0; i < fb && i < 16; i++) sum = (sum ^ bits[i]) * 16777619u;
+            voicecodec::decode(bits, out);
+            if (f >= frames / 2) for (int i = 0; i < n; i++) energy += (double)out[i] * out[i];
+            if ((f & 7) == 7) yield();
+        }
+        const int rms = (int)sqrt(energy / ((double)n * (frames - frames / 2)));
+        const bool ok = rms > 200;
+        allOk = allOk && ok;
+        Serial.printf("[CODEC] %d: %d B / %d ms, %d frames in %lu ms, bits %08lx, decoded level %d%s\n", mode, fb, voicecodec::frameMs(),
+                      frames, (unsigned long)(millis() - t0), (unsigned long)sum, rms, ok ? "" : " (SILENT)");
+        free(pcm);
+        voicecodec::end();
+    }
+    Serial.println(allOk ? "[CODEC] PASS" : "[CODEC] FAILED");
+#else
+    Serial.println("[CODEC] not in this build");
+#endif
+}
+
 // "intmap": map packs into the radio's own storage (see kIntMapRoot). One file at a time:
 //   intmap begin </packs/z/X/Y.rmp> <bytes> <crc32 hex>     then
 //   intmap d <offset> <hex bytes>                            in order, each answered "[INTMAP] at <n>"
@@ -19930,6 +19981,7 @@ void handleSerialLine(char* p) {
         return;
     }
     if (!strcmp(p, "intmap") || !strncmp(p, "intmap ", 7)) { intMapCommand(p + 6); return; }
+    if (!strcmp(p, "codectest")) { codecSelfTest(); return; }
     if (!strcmp(p, "buildline") || !strncmp(p, "buildline ", 10)) {   // buildline [7 hex digits: shown instead, for tests]
         if (p[9]) { g_buildLine = (uint32_t)strtoul(p + 10, nullptr, 16) & 0x0FFFFFFFUL; g_buildLineSet = true; g_fullRefreshReq = true; requestRedraw(); }
         Serial.printf("[VER] build line %07lx (%s)\n", (unsigned long)buildLineBits(), rsBuildId());
@@ -21166,7 +21218,9 @@ void handleSerialLine(char* p) {
                           v[i].active ? " (active)" : "");
         Serial.printf("[ID] %u identities, tcp %s\n", (unsigned)v.size(), tcpStatus());
     } else if (!strcmp(p, "batempty")) {     // preview the empty-battery screen (does not switch off)
+        g_batEmptyShown = true;
         paintIdle();
+        g_batEmptyShown = false;
         idleBanner("BATTERY EMPTY", "PLUG IN A USB CHARGER");
         g_display.fullRefresh();
         Serial.println("[BAT] empty screen shown (preview; a key wakes)");

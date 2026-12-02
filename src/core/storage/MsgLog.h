@@ -7,8 +7,9 @@
 //   INTENT  the journal: "about to store message <counter> of peer <index>". Written before the
 //           message itself. If the next start finds an intent without its message, that message
 //           was lost in a power cut or reset: lost() reports it once, for a notice to the owner.
-//   MSG     peer index, counter, flags (incoming, read, keep, has id, text packed, status),
-//           revision, time (8 bytes), [message id 32 bytes], title / content / fields lengths,
+//   MSG     peer index, own-address index, counter, flags (incoming, read, keep, has id, text
+//           packed, status), revision, time (8 bytes), [message id 32 bytes], title / content /
+//           fields lengths,
 //           the text (title + content) packed with TextPack or as it is, the fields as they are.
 //   UPD     a change of status / read / keep of a stored message: peer, counter, flags, revision.
 //           The message itself is never rewritten.
@@ -36,6 +37,7 @@ struct Key {
 
 struct Head {
     Key key;
+    uint8_t self[16] = {};                   // this radio's own address in the message (it has several identities)
     double ts = 0;
     uint8_t status = 0;                      // 0..7
     bool read = false, keep = false, hasId = false;
@@ -111,8 +113,8 @@ private:
     bool declare(uint16_t index);
     Entry* findEntry(uint16_t peer, uint64_t counter, bool incoming);
     bool addEntry(const Entry& e);
-    bool appendMsg(const Head& h, uint16_t peer, const uint8_t* title, const uint8_t* content, const uint8_t* fields,
-                   packedlog::Loc* loc);
+    bool appendMsg(const Head& h, uint16_t peer, uint16_t self, const uint8_t* title, const uint8_t* content,
+                   const uint8_t* fields, packedlog::Loc* loc);
 
     packedlog::Log log_;
     Entry* list_ = nullptr;
