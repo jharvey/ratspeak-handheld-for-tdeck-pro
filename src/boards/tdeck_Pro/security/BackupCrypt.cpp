@@ -10,6 +10,11 @@
 #include "mbedtls/md.h"
 #include "mbedtls/pkcs5.h"
 #include "mbedtls/platform_util.h"
+#if defined(SIMULATOR)
+#include "miniz.h"                    // sim/third_party/miniz (MIT)
+#else
+#include <esp32s3/rom/miniz.h>        // deflate and inflate from the ESP32-S3's ROM
+#endif
 
 namespace backupcrypt {
 namespace {
@@ -17,6 +22,8 @@ namespace {
 constexpr uint32_t kIter = 40000;
 constexpr char kMagic[4] = {'R', 'S', 'B', '1'};
 constexpr size_t kHeader = 4 + 16 + 4 + 16;
+constexpr size_t kBuf = 3 * kChunk + 19;     // plain, packed, sealed
+constexpr uint8_t kLast = 1, kPacked = 2;
 
 uint8_t* alloc(size_t n) {
     void* p = heap_caps_malloc(n, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
@@ -62,8 +69,9 @@ bool Writer::begin(File* f, const char* pw) {
     f_ = f;
     n_ = 0;
     have_ = 0;
-    buf_ = alloc(2 * kChunk + 19);
+    buf_ = alloc(kBuf);
     if (!buf_) return false;
+    z_ = alloc(sizeof(tdefl_compressor));        // without it the backup is simply not packed
     uint8_t h[kHeader];
     memcpy(h, kMagic, 4);
     esp_fill_random(h + 4, 16);
@@ -75,14 +83,28 @@ bool Writer::begin(File* f, const char* pw) {
 }
 
 bool Writer::flush(bool last) {
-    uint8_t* out = buf_ + kChunk;
-    out[0] = (uint8_t)(have_ >> 8);
-    out[1] = (uint8_t)have_;
-    out[2] = last ? 1 : 0;
+    uint8_t* out = buf_ + 2 * kChunk;
+    const uint8_t* data = buf_;
+    size_t len = have_;
+    uint8_t flags = last ? kLast : 0;
+    if (z_ && have_ >= 64) {                     // packed, if that is smaller
+        tdefl_compressor* z = (tdefl_compressor*)z_;
+        uint8_t* packed = buf_ + kChunk;
+        size_t in = have_, got = have_ - 1;
+        if (tdefl_init(z, nullptr, nullptr, 128) == TDEFL_STATUS_OKAY &&
+            tdefl_compress(z, buf_, &in, packed, &got, TDEFL_FINISH) == TDEFL_STATUS_DONE && in == have_ && got < have_) {
+            data = packed;
+            len = got;
+            flags |= kPacked;
+        }
+    }
+    out[0] = (uint8_t)(len >> 8);
+    out[1] = (uint8_t)len;
+    out[2] = flags;
     uint8_t nonce[12];
     chachapoly::noiseNonce(n_++, nonce);
-    chachapoly::seal(key_, nonce, out, 3, buf_, have_, out + 3);
-    const size_t n = 3 + have_ + 16;
+    chachapoly::seal(key_, nonce, out, 3, data, len, out + 3);
+    const size_t n = 3 + len + 16;
     have_ = 0;
     return writeAll(f_, out, n);
 }
@@ -104,8 +126,10 @@ bool Writer::end() { return flush(true); }
 
 Writer::~Writer() {
     mbedtls_platform_zeroize(key_, sizeof(key_));
-    if (buf_) mbedtls_platform_zeroize(buf_, 2 * kChunk + 19);
+    if (buf_) mbedtls_platform_zeroize(buf_, kBuf);
+    if (z_) mbedtls_platform_zeroize(z_, sizeof(tdefl_compressor));
     free(buf_);
+    free(z_);
 }
 
 // ---- Reader -------------------------------------------------------------------------------------
@@ -117,8 +141,9 @@ bool Reader::begin(File* f) {
     memcpy(&iter_, h + 20, 4);
     memcpy(check_, h + 24, 16);
     if (iter_ < 1000 || iter_ > 1000000) return false;       // a made-up header must not hang the radio
-    buf_ = alloc(2 * kChunk + 19);
-    return buf_ != nullptr;
+    buf_ = alloc(kBuf);
+    z_ = alloc(sizeof(tinfl_decompressor));
+    return buf_ != nullptr && z_ != nullptr;
 }
 
 bool Reader::checkKey(const uint8_t key[32]) const {
@@ -148,17 +173,29 @@ void Reader::useKey(const uint8_t key[32]) {
 bool Reader::next() {
     if (last_) return false;
     uint8_t h[3];
-    uint8_t* sealed = buf_ + kChunk;
+    uint8_t* sealed = buf_ + 2 * kChunk;
     if (!readAll(f_, h, 3)) return false;
     const size_t n = (size_t)h[0] << 8 | h[1];
-    if (n > kChunk || h[2] > 1 || (!n && !h[2])) return false;
+    if (n > kChunk || h[2] > (kLast | kPacked) || (!n && !(h[2] & kLast))) return false;
     if (!readAll(f_, sealed, n + 16)) return false;
     uint8_t nonce[12];
     chachapoly::noiseNonce(n_++, nonce);
-    if (!chachapoly::open(key_, nonce, h, 3, sealed, n, buf_)) return false;
-    have_ = n;
+    const bool packed = (h[2] & kPacked) != 0;
+    uint8_t* opened = packed ? buf_ + kChunk : buf_;
+    if (!chachapoly::open(key_, nonce, h, 3, sealed, n, opened)) return false;
+    size_t len = n;
+    if (packed) {                                // (after the tag checked out: these bytes are the writer's)
+        tinfl_decompressor* z = (tinfl_decompressor*)z_;
+        tinfl_init(z);
+        size_t in = n, out = kChunk;
+        if (tinfl_decompress(z, opened, &in, buf_, buf_, &out, TINFL_FLAG_USING_NON_WRAPPING_OUTPUT_BUF) != TINFL_STATUS_DONE ||
+            in != n || !out)
+            return false;
+        len = out;
+    }
+    have_ = len;
     at_ = 0;
-    last_ = h[2] == 1;
+    last_ = (h[2] & kLast) != 0;
     return true;
 }
 
@@ -190,8 +227,10 @@ bool Reader::verify() {
 
 Reader::~Reader() {
     mbedtls_platform_zeroize(key_, sizeof(key_));
-    if (buf_) mbedtls_platform_zeroize(buf_, 2 * kChunk + 19);
+    if (buf_) mbedtls_platform_zeroize(buf_, kBuf);
+    if (z_) mbedtls_platform_zeroize(z_, sizeof(tinfl_decompressor));
     free(buf_);
+    free(z_);
 }
 
 }  // namespace backupcrypt
