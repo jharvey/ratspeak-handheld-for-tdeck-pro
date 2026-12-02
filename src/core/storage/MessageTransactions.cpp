@@ -1463,7 +1463,7 @@ bool MessageTransactions::packedBegin() {
 
 // A record as the caller's document has it, into the log.
 bool MessageTransactions::packedPut(const RecordKey& key, MessageDocument& document, const StoredRecordHeader& header, bool journal) {
-    auto doc = document.document();
+    JsonDocument& doc = document.document();    // (not a copy: a copy would have to fit the same small arena again)
     msglog::Head h;
     h.key = logKey(key);
     memcpy(h.self, key.incoming ? header.destination : header.source, 16);

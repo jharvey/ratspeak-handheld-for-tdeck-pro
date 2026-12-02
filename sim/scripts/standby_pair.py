@@ -53,6 +53,8 @@ class Sim:
                 d = self.s.recv(65536)
                 if d:
                     self.buf += d.decode("utf-8", "replace")
+                    if os.environ.get("RS_SIM_SERIALLOG"):       # every radio's console, for finding a failure
+                        open(os.path.join(os.environ["RS_SIM_SERIALLOG"], self.name + ".txt"), "ab").write(d)
             except socket.timeout:
                 pass
         raise RuntimeError("%s: not seen within %ds: %s" % (self.name, timeout, pattern))
