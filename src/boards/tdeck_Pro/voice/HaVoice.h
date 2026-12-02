@@ -77,6 +77,9 @@ void setWakeWord(bool on);
 // latitude / longitude. A change drops the connection so HA lists them again.
 void setSensors(uint8_t mode);
 void setSensorValues(float batPct, bool havePos, double lat, double lon);   // call each loop
+// With the sensors, HA also gets a list to pick from, "Charge to" (the charge limit): the choices,
+// the one in force, and what to call when HA picks one. Call each loop.
+void setChargeSelect(const char* const* options, int count, int now, void (*pick)(int));
 // Quiet hours: an HA announcement still shows its text, without the chime.
 void setQuiet(bool on);
 uint32_t announcedAt();     // millis() of the last announcement (0 none); its text is answer()
@@ -102,6 +105,7 @@ inline void stopTalk(const char*) {}
 inline void setWakeWord(bool) {}
 inline void setSensors(uint8_t) {}
 inline void setSensorValues(float, bool, double, double) {}
+inline void setChargeSelect(const char* const*, int, int, void (*)(int)) {}
 inline void setQuiet(bool) {}
 inline uint32_t announcedAt() { return 0; }
 inline bool wakeListening() { return false; }

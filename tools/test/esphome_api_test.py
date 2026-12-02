@@ -409,11 +409,17 @@ def main():
         info.get(2), info.get(3), info.get(6), info.get(13), info.get(17), info.get(19)))
     send(11)                                                          # ListEntitiesRequest
     sensors = []
+    selects = []
     while True:
         mt, d = recv()
         if mt == 16:                                                  # ListEntitiesSensorResponse
             f = dict(pb_fields(d))
             sensors.append((f.get(1, b"").decode(), f.get(6, b"").decode(errors="replace")))
+            continue
+        if mt == 52:                                                  # ListEntitiesSelectResponse
+            fl = pb_fields(d)
+            f = dict(fl)
+            selects.append((f.get(1, b"").decode(), struct.unpack("<I", f[2])[0], [v.decode() for k, v in fl if k == 6]))
             continue
         assert mt == 19, mt
         break
@@ -429,12 +435,15 @@ def main():
         print(("ok   " if ok else "FAIL ") + "1 three sensor entities listed: %r" % sensors)
         send(20)                                                      # SubscribeStatesRequest
         states = {}
+        picked = []
         end = time.time() + 6
-        while time.time() < end and len(states) < 3:
+        while time.time() < end and (len(states) < 3 or not picked):
             try:
                 mt, d = recv(timeout=1.0)
             except TimeoutError:
                 continue
+            if mt == 53:                                              # SelectStateResponse
+                picked.append(dict(pb_fields(d)).get(2, b"").decode())
             if mt == 25:
                 f = dict(pb_fields(d))
                 val = struct.unpack("<f", f[2])[0] if 2 in f else None
@@ -445,9 +454,31 @@ def main():
         mt, d = recv()
         ok3 = mt == 120 and dict(pb_fields(d)).get(1) == 1
         print(("ok   " if ok3 else "FAIL ") + "3 announcement acknowledged: message %d %r" % (mt, pb_fields(d)))
+        # The "Charge to" list: listed with its choices, its state sent, and a pick from HA taken.
+        ok4 = len(selects) == 1 and selects[0][0] == "charge_to" and len(selects[0][2]) == 4 and bool(picked)
+        print(("ok   " if ok4 else "FAIL ") + "4 charge limit list: %r, now %r" % (selects, picked[-1:] ))
+        ok5 = False
+        if ok4:
+            before = picked[-1]
+            want = [o for o in selects[0][2][:3] if o != before][-1]
+            def pick(text):
+                send(54, b"" + struct.pack("<I", selects[0][1]) + b"" + varint(len(text)) + text.encode())
+                end = time.time() + 8
+                while time.time() < end:
+                    try:
+                        mt, d = recv(timeout=1.0)
+                    except TimeoutError:
+                        continue
+                    if mt == 53:
+                        return dict(pb_fields(d)).get(2, b"").decode()
+                return None
+            got = pick(want)
+            back = pick(before)
+            ok5 = got == want and back == before
+            print(("ok   " if ok5 else "FAIL ") + "5 HA picks %r: unit says %r; back to %r: %r" % (want, got, before, back))
         t.cmd("hasensors 0")
         t.cmd("apitunnel off")
-        allok = ok and ok2 and ok3
+        allok = ok and ok2 and ok3 and ok4 and ok5
         print("PASS" if allok else "FAIL")
         return 0 if allok else 1
 

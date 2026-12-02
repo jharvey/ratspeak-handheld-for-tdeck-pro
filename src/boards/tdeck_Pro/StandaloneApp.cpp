@@ -649,18 +649,26 @@ uint8_t g_fullSoc = 100;          // raw gauge SOC that means "full" (30..100)
 // "Full charge once" (the row below it; NVS "chgOnce"): the next charge goes to 100 %, for a trip
 // or to let the gauge see a full battery again (its calibration is learned there), then the
 // limit is back by itself.
-// With Long life, one full charge happens by itself every 90 days (owner, 2026-12-02): the day
-// of the last full charge is kept (NVS "chgFullAt", clock time), and when 90 days have passed
-// "Full charge once" switches itself on. Needs a set clock; without one nothing happens.
+// Calibration by itself (owner, 2026-12-02): with Long life every 90 days, with Storage every
+// 180 days, the radio charges to 100 % once (the gauge learns what "full" is only there). The
+// day of the last full charge is kept (NVS "chgFullAt", clock time); without a set clock
+// nothing happens. A radio that stays on USB would then sit at 100 % for months, since it runs
+// from USB and the battery is not used: so after such a charge it runs from its battery (the
+// charger's input switched off, "chgDrain") until it is back at its level, 80 % or 55 %. That
+// also gives the learned capacity a long discharge to measure. A full charge asked for by hand
+// (a trip, "Leave storage") is not run down again.
 constexpr uint8_t kChargeLimitDefault = 1;
-constexpr uint32_t kChargeFullEveryS = 90UL * 86400UL;
+constexpr uint32_t kChargeFullEveryS[3] = {0, 90UL * 86400UL, 180UL * 86400UL};
+constexpr int kChargeDrainTo[3] = {100, 80, 55};             // % at which the run-down ends
 uint8_t g_chargeLimit = kChargeLimitDefault;
 bool g_chargeOnce = false;
+bool g_chargeAuto = false;                   // the full charge under way was started by the calendar
+bool g_chargeDrain = false;                  // running from the battery down to the level
 uint32_t g_chargeFullAt = 0;                 // clock time of the last full charge, 0 = not known yet
 uint8_t chargeLimitNow() { return g_chargeOnce ? 0 : g_chargeLimit; }   // what the charger is told
 constexpr const char* kChgName[3] = {"Full (100%)", "Long life (about 80%)", "Storage (about 50%)"};
 void chargeLimitSet(uint8_t v);
-void chargeOnceSet(bool on);
+void chargeOnceSet(bool on, bool byCalendar);
 void chargeLeaveOrOnce();
 void chargeLimitTick();
 
@@ -674,6 +682,8 @@ void loadBatteryCal() {
         g_chargeLimit = p.getUChar("chgLim", kChargeLimitDefault);
         g_chargeOnce = p.getUChar("chgOnce", 0) != 0;
         g_chargeFullAt = p.getULong("chgFullAt", 0);
+        g_chargeAuto = p.getUChar("chgAuto", 0) != 0;
+        g_chargeDrain = p.getUChar("chgDrain", 0) != 0;
         p.end();
     }
     if (g_chargeLimit > 2) g_chargeLimit = kChargeLimitDefault;
@@ -5717,7 +5727,7 @@ void buildSettingsRows(Page p) {
         if (g_bat.valid) srow(RK_INFO, "Charge", "%d%%  (gauge %d%%)", g_bat.pct, g_bat.rawSoc);
         else             srow(RK_INFO, "Charge", "n/a");
         srow(RK_INFO, "Avg current", "%+d mA", (int)g_bat.avgMa);
-        srow(RK_INFO, "Status", "%s", g_bat.full ? (chargeLimitNow() ? "charged to the limit" : "full (charge done)")
+        srow(RK_INFO, "Status", "%s", g_chargeDrain ? "calibrating: on battery to the level" : g_bat.full ? (chargeLimitNow() ? "charged to the limit" : "full (charge done)")
                                     : g_bat.charging ? "charging"
                                     : g_bat.usb ? "USB, not charging" : "discharging");
         srow(RK_INFO, "USB power", "%s%s", g_bat.usb ? "yes" : "no",
@@ -5741,11 +5751,15 @@ void buildSettingsRows(Page p) {
         {
             char t[48] = "OFF";
             const uint32_t now = (uint32_t)time(nullptr);
-            if (g_chargeLimit == 1 && g_chargeFullAt && now > 1750000000UL && now >= g_chargeFullAt) {
+            const uint32_t every = kChargeFullEveryS[g_chargeLimit] / 86400UL;
+            uint32_t left = every;
+            if (every && g_chargeFullAt && now > 1750000000UL && now >= g_chargeFullAt) {
                 const uint32_t days = (now - g_chargeFullAt) / 86400UL;
-                snprintf(t, sizeof(t), "OFF (by itself in %lu days)", (unsigned long)(days < 90 ? 90 - days : 0));
+                left = days < every ? every - days : 0;
+                snprintf(t, sizeof(t), "OFF (by itself in %lu days)", (unsigned long)left);
             }
-            if (g_chargeLimit == 2) srow(RK_ACTION, "Leave storage", "Enter = to 100% once, then Long life");
+            if (g_chargeLimit == 2) srow(RK_ACTION, "Leave storage", g_chargeOnce || g_chargeDrain ? "calibrating now; Enter = leave storage"
+                                                                                                    : "Enter = to 100% once, then Long life");
             else srow(RK_TOGGLE, "Full charge once", "%s", !g_chargeLimit ? "-" : g_chargeOnce ? "ON: to 100%, then the limit again" : t);
         }
         break;
@@ -17555,15 +17569,23 @@ bool chargeLimitApply() {
 }
 void chargeLimitSay() {
     const int r = chargerReadReg(0x06);
-    Serial.printf("[BAT] charge limit: %s%s, %.3f V%s\n", kChgName[g_chargeLimit], g_chargeOnce ? " (full once)" : "",
+    Serial.printf("[BAT] charge limit: %s%s%s, %.3f V%s\n", kChgName[g_chargeLimit], g_chargeOnce ? " (full once)" : "",
+                  g_chargeDrain ? " (running down)" : "",
                   3.840 + 0.016 * kChgVreg[chargeLimitNow()],
                   r < 0 ? " (charger does not answer)" : (r >> 2) == kChgVreg[chargeLimitNow()] ? "" : " (NOT set in the charger)");
 }
 void chargeLimitSet(uint8_t v) {
     g_chargeLimit = v < 3 ? v : kChargeLimitDefault;
     g_chargeOnce = false;
+    g_chargeAuto = false;
+    const bool wasDrain = g_chargeDrain;
+    g_chargeDrain = false;
     Preferences p;
-    if (p.begin("rs_bat", false)) { p.putUChar("chgLim", g_chargeLimit); p.putUChar("chgOnce", 0); p.end(); }
+    if (p.begin("rs_bat", false)) {
+        p.putUChar("chgLim", g_chargeLimit); p.putUChar("chgOnce", 0); p.putUChar("chgAuto", 0); p.putUChar("chgDrain", 0);
+        p.end();
+    }
+    if (wasDrain && !g_benchUntil) chargerSetHiz(false);
     chargeLimitApply();
     chargeLimitSay();
     toast("Charge to: %s", kChgName[g_chargeLimit]);
@@ -17573,10 +17595,22 @@ void chargeFullNote(uint32_t when) {         // a full charge happened (or: star
     Preferences p;
     if (p.begin("rs_bat", false)) { p.putULong("chgFullAt", when); p.end(); }
 }
-void chargeOnceSet(bool on) {
-    g_chargeOnce = on && g_chargeLimit;
+void chargeDrainSet(bool on) {
+    g_chargeDrain = on;
+    g_chargeAuto = false;
     Preferences p;
-    if (p.begin("rs_bat", false)) { p.putUChar("chgOnce", g_chargeOnce ? 1 : 0); p.end(); }
+    if (p.begin("rs_bat", false)) { p.putUChar("chgDrain", on ? 1 : 0); p.putUChar("chgAuto", 0); p.end(); }
+    if (!g_benchUntil) chargerSetHiz(on);
+    chargeLimitApply();
+    Serial.printf(on ? "[BAT] calibration: running from the battery down to %d%%\n" : "[BAT] calibration done: back on USB power at %d%%\n",
+                  on ? kChargeDrainTo[g_chargeLimit] : g_bat.pct);
+}
+void chargeOnceSet(bool on, bool byCalendar = false) {
+    g_chargeOnce = on && g_chargeLimit;
+    g_chargeAuto = g_chargeOnce && byCalendar;
+    if (g_chargeOnce && g_chargeDrain) chargeDrainSet(false);
+    Preferences p;
+    if (p.begin("rs_bat", false)) { p.putUChar("chgOnce", g_chargeOnce ? 1 : 0); p.putUChar("chgAuto", g_chargeAuto ? 1 : 0); p.end(); }
     chargeLimitApply();
     chargeLimitSay();
     toast(g_chargeOnce ? "Next charge goes to 100%" : "Charge to: %s", kChgName[g_chargeLimit]);
@@ -17586,9 +17620,16 @@ void chargeOnceSet(bool on) {
 void chargeLeaveOrOnce() {
     if (g_chargeLimit == 2) {
         chargeLimitSet(1);
-        chargeOnceSet(true);
+        chargeOnceSet(true, false);
         Serial.println("[BAT] out of storage: to 100% once, then Long life");
-    } else chargeOnceSet(!g_chargeOnce);
+    } else chargeOnceSet(!g_chargeOnce, false);
+}
+// Home Assistant's "Charge to" list (voice/HaVoice.h): the three limits, and leaving storage.
+const char* const kHaCharge[4] = {"Full (100%)", "Long life (about 80%)", "Storage (about 50%)", "Full once, then Long life"};
+void haChargePick(int i) {
+    if (i >= 0 && i < 3) chargeLimitSet((uint8_t)i);
+    else if (i == 3) { if (g_chargeLimit != 1) chargeLimitSet(1); chargeOnceSet(true, false); }
+    requestRedraw();
 }
 // Every 15 s: the charger still has it (it forgets after its own reset, e.g. a flat battery).
 void chargeLimitTick() {
@@ -17602,17 +17643,29 @@ void chargeLimitTick() {
             fullSince = 0;
             Serial.println("[BAT] full charge done: the limit again");
             if ((uint32_t)time(nullptr) > 1750000000UL) chargeFullNote((uint32_t)time(nullptr));
-            chargeOnceSet(false);
+            const bool runDown = g_chargeAuto;   // the calendar's charge: back down to the level
+            chargeOnceSet(false, false);
+            if (runDown) chargeDrainSet(true);
             return;
         }
     } else fullSince = 0;
-    // Long life: a full charge every 90 days, by itself.
+    // The run-down after a calibration charge: until the level, or the battery says enough.
+    if (g_chargeDrain) {
+        static uint32_t since = 0;
+        if (!since) since = millis() | 1;
+        const bool reached = g_bat.valid && (g_bat.pct <= kChargeDrainTo[g_chargeLimit] || g_bat.volts <= 3.75f);
+        if (reached || millis() - since > 24UL * 3600000UL) { since = 0; chargeDrainSet(false); return; }
+        const int r0 = chargerReadReg(0x00);
+        if (!g_benchUntil && r0 >= 0 && !(r0 & 0x80)) chargerSetHiz(true);       // (the charger was reset: again)
+    }
+    // Long life every 90 days, Storage every 180: a full charge by itself.
     const uint32_t now = (uint32_t)time(nullptr);
-    if (g_chargeLimit == 1 && !g_chargeOnce && now > 1750000000UL) {
+    if (kChargeFullEveryS[g_chargeLimit] && !g_chargeOnce && !g_chargeDrain && now > 1750000000UL) {
         if (!g_chargeFullAt || g_chargeFullAt > now) chargeFullNote(now);        // start counting
-        else if (now - g_chargeFullAt >= kChargeFullEveryS) {
-            Serial.println("[BAT] 90 days since the last full charge: the next charge goes to 100%");
-            chargeOnceSet(true);
+        else if (now - g_chargeFullAt >= kChargeFullEveryS[g_chargeLimit]) {
+            Serial.printf("[BAT] %lu days since the last full charge: the next charge goes to 100%%\n",
+                          (unsigned long)(kChargeFullEveryS[g_chargeLimit] / 86400UL));
+            chargeOnceSet(true, true);
             return;
         }
     }
@@ -17621,7 +17674,7 @@ void chargeLimitTick() {
     if (chargeLimitApply() && chargeLimitNow()) Serial.println("[BAT] charge limit set in the charger again");
 }
 
-bool powerUsbPowered() { return g_bat.usb && !g_benchUntil; }
+bool powerUsbPowered() { return (g_bat.usb || g_chargeDrain) && !g_benchUntil; }   // (run-down: USB is there, only switched off)
 
 void powerApply(bool force) {
     const bool usb = powerUsbPowered();
@@ -19830,11 +19883,12 @@ void handleSerialLine(char* p) {
     if (!strcmp(p, "msglogtest") || !strncmp(p, "msglogtest ", 11)) { msgLogSelfTest(p[10] ? atoi(p + 11) : 0); return; }
     if (!strcmp(p, "chglimit") || !strncmp(p, "chglimit ", 9)) {   // chglimit [0 full | 1 about 80 % | 2 storage]
         if (p[8] && p[9] >= '0' && p[9] <= '2') chargeLimitSet((uint8_t)(p[9] - '0'));
-        else if (!strcmp(p, "chglimit once")) chargeOnceSet(true);
+        else if (!strcmp(p, "chglimit once")) chargeOnceSet(true, false);
+        else if (!strcmp(p, "chglimit drain")) chargeDrainSet(!g_chargeDrain);   // test: the run-down, on / off
         else if (!strcmp(p, "chglimit leave")) chargeLeaveOrOnce();
         else if (!strcmp(p, "chglimit due")) {       // test: as if the last full charge was 91 days ago
             const uint32_t now = (uint32_t)time(nullptr);
-            if (now > 1750000000UL) chargeFullNote(now - 91UL * 86400UL);
+            if (now > 1750000000UL) chargeFullNote(now - 181UL * 86400UL);
             Serial.printf("[BAT] last full charge: %lu days ago\n", (unsigned long)(g_chargeFullAt ? (now - g_chargeFullAt) / 86400UL : 0));
         }
         else chargeLimitSay();
@@ -22065,6 +22119,7 @@ void haVoiceTick() {
     double la = 0, lo = 0;
     const bool pos = g_cfg.haSensors >= 2 && ownPosition(la, lo);
     havoice::setSensorValues((float)g_bat.pct, pos, la, lo);
+    havoice::setChargeSelect(kHaCharge, 4, g_chargeLimit, haChargePick);
     havoice::setQuiet(quietNow());
     havoice::tick(wifiConnected() && g_pwEff.wifi, g_cfg.haVoice && feature(F_HAVOICE), g_selfName, g_cfg.haKey);
     static uint32_t shown = 0;

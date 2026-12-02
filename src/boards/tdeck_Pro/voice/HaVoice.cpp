@@ -34,9 +34,15 @@ enum : uint16_t {
     VA_RESPONSE = 91, VA_EVENT = 92, VA_AUDIO = 106, VA_ANNOUNCE_REQ = 119, VA_ANNOUNCE_DONE = 120,
     VA_CONFIG_REQ = 121, VA_CONFIG_RESP = 122,
     LIST_ENTITIES_SENSOR = 16, SENSOR_STATE = 25,
+    LIST_ENTITIES_SELECT = 52, SELECT_STATE = 53, SELECT_COMMAND = 54,
 };
 // Sensor entities offered to HA (opt-in): keys are fixed per entity.
 constexpr uint32_t kKeyBattery = 0x52535001, kKeyLat = 0x52535002, kKeyLon = 0x52535003;
+// A select entity (a list to pick from in HA), offered with the sensors: the charge limit.
+constexpr uint32_t kKeyCharge = 0x52535010;
+const char* const* g_selOptions = nullptr;
+int g_selCount = 0, g_selNow = -1, g_selSent = -2;
+void (*g_selPick)(int) = nullptr;
 // VoiceAssistantFeature (aioesphomeapi): VOICE_ASSISTANT | SPEAKER | API_AUDIO | ANNOUNCE.
 // Announcements: the unit shows the text (it cannot play HA's media URL: no MP3 decoder).
 constexpr uint32_t kVaFeatures = 1 | 2 | 4 | 16;
@@ -410,7 +416,25 @@ void handleMessage(uint16_t type, const uint8_t* d, size_t n) {
         case PING_REQ: sendEmpty(PING_RESP); break;
         case DEVICE_INFO_REQ: sendDeviceInfo(); break;
         case LIST_ENTITIES_REQ: listSensors(); sendEmpty(LIST_ENTITIES_DONE); break;
-        case SUBSCRIBE_STATES: g_statesSubscribed = true; g_statesAt = 0; g_sentBat = -2; g_sentLat = 999; break;
+        case SUBSCRIBE_STATES: g_statesSubscribed = true; g_statesAt = 0; g_sentBat = -2; g_sentLat = 999; g_selSent = -2; break;
+        case SELECT_COMMAND: {                   // HA picked from a list: key (fixed32), state (string)
+            PbIn in(d, n);
+            int f, wt; uint64_t v = 0; const uint8_t* s = nullptr; size_t len = 0;
+            uint32_t key = 0; char want[48] = "";
+            while (in.next(f, wt, v, s, len)) {
+                if (f == 1 && wt == 5) key = (uint32_t)v;
+                else if (f == 2 && wt == 2 && len < sizeof(want)) { memcpy(want, s, len); want[len] = 0; }
+            }
+            if (key != kKeyCharge || !g_sensors || !g_selPick) break;
+            for (int i = 0; i < g_selCount; i++)
+                if (!strcmp(want, g_selOptions[i])) {
+                    Serial.printf("[HAV] HA set the charge limit: %s\n", want);
+                    g_selSent = -2;              // say what it is afterwards, whatever came of it
+                    g_selPick(i);
+                    break;
+                }
+            break;
+        }
         case SUBSCRIBE_LOGS: case SUBSCRIBE_HA_SERVICES: case SUBSCRIBE_HA_STATES:
         case GET_TIME_RESP: break;
         case VA_SUBSCRIBE: {
@@ -616,6 +640,19 @@ void listSensor(uint32_t key, const char* id, const char* name, const char* unit
 
 void listSensors() {
     if (g_sensors >= 1) listSensor(kKeyBattery, "battery", "Battery", "%", 0, "battery", "");
+    if (g_sensors >= 1 && g_selCount) {          // ListEntitiesSelectResponse
+        PbOut o;
+        o.str(1, "charge_to");
+        o.fixed32(2, kKeyCharge);
+        o.str(3, "Charge to");
+        char uid[64];
+        snprintf(uid, sizeof(uid), "%scharge_to", g_node);
+        o.str(4, uid);
+        o.str(5, "mdi:battery-charging-80");
+        for (int i = 0; i < g_selCount; i++) o.str(6, g_selOptions[i]);
+        o.u32(8, 1);                             // entity_category: config
+        sendMessage(LIST_ENTITIES_SELECT, o.b, o.n);
+    }
     if (g_sensors >= 2) {
         listSensor(kKeyLat, "latitude", "Latitude", "\xc2\xb0", 5, "", "mdi:latitude");
         listSensor(kKeyLon, "longitude", "Longitude", "\xc2\xb0", 5, "", "mdi:longitude");
@@ -633,6 +670,14 @@ void sendState(uint32_t key, float v, bool missing) {
 // States: when HA subscribes, then on a change (1 point battery, ~20 m) or every 5 minutes.
 void sendStates() {
     if (!g_sensors || !g_statesSubscribed) return;
+    if (g_selCount && g_selNow >= 0 && g_selNow < g_selCount && g_selNow != g_selSent) {   // SelectStateResponse
+        PbOut o;
+        o.fixed32(1, kKeyCharge);
+        o.str(2, g_selOptions[g_selNow]);
+        sendMessage(SELECT_STATE, o.b, o.n);
+        g_selSent = g_selNow;
+        Serial.printf("[HAV] charge limit sent: %s\n", g_selOptions[g_selNow]);
+    }
     const bool pos = g_sensors >= 2 && (g_encrypted || g_tunnel);   // never a position without a key
     const bool due = !g_statesAt || millis() - g_statesAt > 300000;
     const bool batCh = g_batPct >= 0 && (g_sentBat < -1 || fabsf(g_batPct - g_sentBat) >= 1.0f);
@@ -897,6 +942,13 @@ bool startTalk() {
     }
     if (g_runActive) { setStatus("busy: HA is still answering"); return false; }   // one run at a time
     return beginTalk();
+}
+
+void setChargeSelect(const char* const* options, int count, int now, void (*pick)(int)) {
+    g_selOptions = options;
+    g_selCount = count;
+    g_selNow = now;
+    g_selPick = pick;
 }
 
 void setSensors(uint8_t mode) {
