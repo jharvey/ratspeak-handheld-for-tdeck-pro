@@ -81,6 +81,10 @@ public:
     uint32_t newest() const { return n_ ? segs_[n_ - 1] : 0; }
     const Stats& stats() const { return st_; }
 
+    // The segment the next record will go into.
+    uint32_t nextSeg() const { return (full_ || tail_ >= kSegTarget || !n_) ? (n_ ? segs_[n_ - 1] + 1 : 1) : segs_[n_ - 1]; }
+    size_t segmentSize(uint32_t seq) { return fs_.size(seq); }
+
     static uint32_t crc32(uint32_t crc, const uint8_t* d, size_t n);
 
 private:
