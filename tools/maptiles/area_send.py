@@ -10,6 +10,7 @@ The area is your own: nothing of it goes into the firmware or into this reposito
 
     area_send.py cut --src <.../ratdeckpro/packs3> --out <folder> \
         --box 7-8:<north>,<east>,<south>,<west> [--box 9:<n>,<e>,<s>,<w> ...] [--layers base,contours]
+        [--dense 10:<n>,<e>,<s>,<w>:<KB>]     towns only: the busiest tiles of that box, up to KB
 
    Only the tiles inside a box are kept, so the files are small. Prints the size per zoom.
 
@@ -66,10 +67,66 @@ def cut_pack(data, keep, layers):
     return bytes(head + index + body) if kept else None, kept
 
 
+def pack_sizes(data):
+    """(x, y, base bytes, bytes per layer name, head bytes) for every tile of an RMP3 pack that has a base."""
+    L, mask = data[6], data[7]
+    x0, y0 = struct.unpack_from("<II", data, 8)
+    names = [data[16 + 8 * i:24 + 8 * i].rstrip(b"\0").decode("ascii", "replace") for i in range(L)]
+    idx_at = 16 + 8 * L + 2048 * bin(mask).count("1")
+    for i in range(N * N):
+        per = [struct.unpack_from("<I", data, idx_at + (i * L + l) * 8 + 4)[0] & 0x7FFFFFFF for l in range(L)]
+        if per[0]:
+            yield x0 + i % N, y0 + i // N, per[0], dict(zip(names, per)), idx_at + N * N * L * 8
+
+
 def cmd_cut(a):
     layers = set(a.layers.split(",")) if a.layers else None
     total = 0
-    for spec in a.box:
+    for spec in a.dense or []:
+        # The busiest tiles of the box (most ink in the base map: towns, road nets), as many as fit.
+        zs, box, kb = spec.split(":")
+        z = int(zs)
+        north, east, south, west = (float(v) for v in box.split(","))
+        xa, ya = tile_xy(north, west, z)
+        xb, yb = tile_xy(south, east, z)
+        cand = []
+        heads = {}
+        for px in range(xa // N, xb // N + 1):
+            for py in range(ya // N, yb // N + 1):
+                src = os.path.join(a.src, str(z), str(px), "%d.rmp" % py)
+                if not os.path.exists(src):
+                    continue
+                for x, y, base, per, head in pack_sizes(open(src, "rb").read()):
+                    if xa <= x <= xb and ya <= y <= yb:
+                        cand.append((base, sum(n for nm, n in per.items() if not layers or nm in layers), x, y, (px, py)))
+                        heads[(px, py)] = head
+        cand.sort(reverse=True)
+        budget = int(float(kb) * 1024)
+        keep, used, packs = set(), 0, set()
+        for base, size, x, y, pk in cand:
+            extra = size + (heads[pk] if pk not in packs else 0)
+            if used + extra > budget:
+                continue
+            used += extra
+            packs.add(pk)
+            keep.add((x, y))
+        zbytes = 0
+        for px, py in sorted(packs):
+            src = os.path.join(a.src, str(z), str(px), "%d.rmp" % py)
+            out, kept = cut_pack(open(src, "rb").read(), lambda x, y: (x, y) in keep, layers)
+            dst = os.path.join(a.out, "packs", str(z), str(px), "%d.rmp" % py)
+            os.makedirs(os.path.dirname(dst), exist_ok=True)
+            open(dst, "wb").write(out)
+            zbytes += len(out)
+        print("zoom %2d: %4d of %d tiles (the busiest), %7.1f KB" % (z, len(keep), len(cand), zbytes / 1024.0))
+        if a.show:
+            n = 2 ** z
+            for x, y in sorted(keep):
+                lon = (x + 0.5) / n * 360 - 180
+                lat = math.degrees(math.atan(math.sinh(math.pi * (1 - 2 * (y + 0.5) / n))))
+                print("    %.2f, %.2f" % (lat, lon))
+        total += zbytes
+    for spec in a.box or []:
         zs, _, box = spec.partition(":")
         z0, _, z1 = zs.partition("-")
         north, east, south, west = (float(v) for v in box.split(","))
@@ -166,20 +223,56 @@ def cmd_send(a):
     total = sum(os.path.getsize(f) for _, f in files)
     done = 0
     t0 = time.time()
+    have = {}                                    # what the radio has already: name -> bytes
+    if not a.all:
+        r.send("intmap")
+        while True:
+            line = r.wait(6)
+            if not line or "allowed" in line:
+                break
+            w = line.split()
+            if len(w) == 3 and w[1].startswith("/packs/") and w[2].isdigit():
+                have[w[1]] = int(w[2])
     for rel, full in files:
         data = open(full, "rb").read()
+        if have.get(rel) == len(data):
+            done += len(data)
+            print("%s  %s  already there" % (a.unit, rel), flush=True)
+            continue
         ans = r.ask("intmap begin %s %d %08x" % (rel, len(data), zlib.crc32(data) & 0xFFFFFFFF))
         if "at 0 of" not in ans:
             sys.exit("%s refused %s: %s" % (a.unit, rel, ans))
         at = 0
+        stuck = 0
         while at < len(data):
-            piece = data[at:at + a.chunk]
-            ans = r.ask("intmap d %d %s" % (at, piece.hex()))
-            # "[INTMAP] at <n>" (taken) or "[INTMAP] err at <n>" (where it really is: carry on from there)
-            words = ans.split()
-            if "at" not in words or not words[-1].isdigit():
-                sys.exit("%s: %s" % (rel, ans))
-            at = int(words[-1])
+            # A few pieces at once (the radio's input buffer holds 2 KB), then their answers:
+            # "[INTMAP] at <n>" (taken) or "[INTMAP] err at <n>" (where it really is). The last
+            # answer says where to carry on, whatever got lost on the way.
+            sent = 0
+            p = at
+            while sent < a.window and p < len(data):
+                piece = data[p:p + a.chunk]
+                r.send("intmap d %d %s" % (p, piece.hex()))
+                p += len(piece)
+                sent += 1
+            now = None
+            for _ in range(sent):
+                ans = r.wait(6 if now is None else 1.5)
+                if not ans:
+                    break
+                words = ans.split()
+                if "at" not in words or not words[-1].isdigit():
+                    sys.exit("%s: %s" % (rel, ans))
+                now = int(words[-1])
+                if now == p:
+                    break
+            if now is None:
+                stuck += 1
+                if stuck > 5:
+                    sys.exit("no answer from %s while sending %s" % (a.unit, rel))
+                continue
+            stuck = 0
+            at = now
         ans = r.ask("intmap end", secs=20)
         if "stored" not in ans:
             sys.exit("%s: %s" % (rel, ans))
@@ -206,12 +299,16 @@ def main():
     c = sub.add_parser("cut")
     c.add_argument("--src", required=True)
     c.add_argument("--out", required=True)
-    c.add_argument("--box", action="append", required=True, help="zoom[-zoom]:north,east,south,west (degrees)")
+    c.add_argument("--box", action="append", help="zoom[-zoom]:north,east,south,west (degrees)")
+    c.add_argument("--dense", action="append", help="zoom:north,east,south,west:KB  only the busiest tiles of the box, up to KB")
+    c.add_argument("--show", action="store_true", help="with --dense: print the centre of every tile kept")
     c.add_argument("--layers", default="", help="only these layers, e.g. base,contours (default: all)")
     s = sub.add_parser("send")
     s.add_argument("folder")
     s.add_argument("unit")
     s.add_argument("--chunk", type=int, default=192)
+    s.add_argument("--window", type=int, default=4, help="pieces sent before waiting for the answers")
+    s.add_argument("--all", action="store_true", help="send every file, also those the radio has with the same size")
     for name in ("list", "remove"):
         x = sub.add_parser(name)
         x.add_argument("unit")
