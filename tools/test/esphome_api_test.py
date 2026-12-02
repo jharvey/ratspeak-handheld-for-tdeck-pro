@@ -462,7 +462,7 @@ def main():
             before = picked[-1]
             want = [o for o in selects[0][2][:3] if o != before][-1]
             def pick(text):
-                send(54, b"" + struct.pack("<I", selects[0][1]) + b"" + varint(len(text)) + text.encode())
+                send(54, bytes([0x0d]) + struct.pack("<I", selects[0][1]) + bytes([0x12]) + varint(len(text)) + text.encode())
                 end = time.time() + 8
                 while time.time() < end:
                     try:
