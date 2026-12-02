@@ -413,6 +413,9 @@ by itself. With Long life the radio does this by itself every 90 days (the row s
 days): the battery gauge learns what "full" is only from a full charge. Running the battery
 empty is never needed for that.
 
+In **Storage**, row 15 reads **Leave storage**: one **Enter** charges the radio to 100 % now and
+sets Long life from then on, for a radio you take out of the drawer.
+
 ### 4.7 SOS
 
 1. Hold the **top side button** for 3 seconds.

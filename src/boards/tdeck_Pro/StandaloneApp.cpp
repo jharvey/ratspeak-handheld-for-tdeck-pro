@@ -661,6 +661,7 @@ uint8_t chargeLimitNow() { return g_chargeOnce ? 0 : g_chargeLimit; }   // what 
 constexpr const char* kChgName[3] = {"Full (100%)", "Long life (about 80%)", "Storage (about 50%)"};
 void chargeLimitSet(uint8_t v);
 void chargeOnceSet(bool on);
+void chargeLeaveOrOnce();
 void chargeLimitTick();
 
 void loadBatteryCal() {
@@ -5744,7 +5745,8 @@ void buildSettingsRows(Page p) {
                 const uint32_t days = (now - g_chargeFullAt) / 86400UL;
                 snprintf(t, sizeof(t), "OFF (by itself in %lu days)", (unsigned long)(days < 90 ? 90 - days : 0));
             }
-            srow(RK_TOGGLE, "Full charge once", "%s", !g_chargeLimit ? "-" : g_chargeOnce ? "ON: to 100%, then the limit again" : t);
+            if (g_chargeLimit == 2) srow(RK_ACTION, "Leave storage", "Enter = to 100% once, then Long life");
+            else srow(RK_TOGGLE, "Full charge once", "%s", !g_chargeLimit ? "-" : g_chargeOnce ? "ON: to 100%, then the limit again" : t);
         }
         break;
 
@@ -6536,7 +6538,7 @@ void activateSetting(int idx) {
         else if (idx == 7) pushPage(PG_BATLOG);
         else if (idx == 9 && g_fullSoc < 100) { saveBatteryCal(100); readBattery(); toast("Calibration reset"); }
         else if (idx == 13) { chargeLimitSet((uint8_t)((g_chargeLimit + 1) % 3)); requestRedraw(); }
-        else if (idx == 14 && g_chargeLimit) { chargeOnceSet(!g_chargeOnce); requestRedraw(); }
+        else if (idx == 14 && g_chargeLimit) { chargeLeaveOrOnce(); requestRedraw(); }
         break;
 
     case PG_BATLOG:
@@ -17579,6 +17581,15 @@ void chargeOnceSet(bool on) {
     chargeLimitSay();
     toast(g_chargeOnce ? "Next charge goes to 100%" : "Charge to: %s", kChgName[g_chargeLimit]);
 }
+// Row 15 of the Battery page. In Storage: out of storage in one step, a full charge now and
+// Long life from then on (a radio taken out of the drawer). Otherwise: the one full charge on / off.
+void chargeLeaveOrOnce() {
+    if (g_chargeLimit == 2) {
+        chargeLimitSet(1);
+        chargeOnceSet(true);
+        Serial.println("[BAT] out of storage: to 100% once, then Long life");
+    } else chargeOnceSet(!g_chargeOnce);
+}
 // Every 15 s: the charger still has it (it forgets after its own reset, e.g. a flat battery).
 void chargeLimitTick() {
     static uint32_t at = 0, fullSince = 0;
@@ -19820,6 +19831,7 @@ void handleSerialLine(char* p) {
     if (!strcmp(p, "chglimit") || !strncmp(p, "chglimit ", 9)) {   // chglimit [0 full | 1 about 80 % | 2 storage]
         if (p[8] && p[9] >= '0' && p[9] <= '2') chargeLimitSet((uint8_t)(p[9] - '0'));
         else if (!strcmp(p, "chglimit once")) chargeOnceSet(true);
+        else if (!strcmp(p, "chglimit leave")) chargeLeaveOrOnce();
         else if (!strcmp(p, "chglimit due")) {       // test: as if the last full charge was 91 days ago
             const uint32_t now = (uint32_t)time(nullptr);
             if (now > 1750000000UL) chargeFullNote(now - 91UL * 86400UL);
