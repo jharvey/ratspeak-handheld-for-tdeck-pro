@@ -6788,6 +6788,46 @@ void loadRows(ScreenId s) {
 int      g_digitPend = -1;           // Settings: first digit waiting for a second one (-1: none)
 uint32_t g_digitPendAt = 0;          // since when (0 = not on the screen yet)
 
+// ---- The build, written into the bottom edge of every screen ---------------------------------
+// The lowest two pixel rows of the panel carry the build's source commit (the 7 hex digits after
+// "_" in rsBuildId()), so a photo of any screen says which firmware the radio runs:
+//   a 6 px bar (start), then 28 marks of 8 px each, most significant bit first:
+//   a long mark (6 px) = 1, a short mark (2 px) = 0; then an 8 px bar (end).
+// A build without a commit (simulator, a local build) is 28 short marks. Read with
+// tools/build_line.py from a screenshot, or by eye: four marks are one hex digit.
+uint32_t g_buildLine = 0;
+bool g_buildLineSet = false;
+uint32_t buildLineBits() {
+    if (g_buildLineSet) return g_buildLine;
+    const char* id = rsBuildId();
+    const char* u = strrchr(id, '_');
+    uint32_t v = 0;
+    int n = 0;
+    for (const char* p = u ? u + 1 : ""; *p && n < 7; p++, n++) {
+        const char c = *p;
+        const int d = c >= '0' && c <= '9' ? c - '0' : c >= 'a' && c <= 'f' ? c - 'a' + 10 : c >= 'A' && c <= 'F' ? c - 'A' + 10 : -1;
+        if (d < 0) break;
+        v = v << 4 | (uint32_t)d;
+    }
+    g_buildLine = n == 7 ? v : 0;
+    g_buildLineSet = true;
+    return g_buildLine;
+}
+void stampBuildLine() {
+    const uint32_t bits = buildLineBits();
+    for (int x = 0; x < W; x++) {
+        bool ink;
+        if (x < 8) ink = x < 6;                              // start
+        else if (x >= 232) ink = true;                       // end
+        else {
+            const int i = (x - 8) / 8, o = (x - 8) % 8;
+            ink = o < ((bits >> (27 - i)) & 1 ? 6 : 2);
+        }
+        g_display.setPixel((uint16_t)x, (uint16_t)(H - 1), ink != g_cfg.dark);
+        g_display.setPixel((uint16_t)x, (uint16_t)(H - 2), ink != g_cfg.dark);
+    }
+}
+
 // Storage charge mode (Battery page, "Charge to"): the battery is held near half charge, so the
 // radio will not last long away from USB. Said where messages are read and written, with the
 // way out: M, S, 6, row 15 "Leave storage" (to 100 % once, then Long life).
@@ -19890,6 +19930,11 @@ void handleSerialLine(char* p) {
         return;
     }
     if (!strcmp(p, "intmap") || !strncmp(p, "intmap ", 7)) { intMapCommand(p + 6); return; }
+    if (!strcmp(p, "buildline") || !strncmp(p, "buildline ", 10)) {   // buildline [7 hex digits: shown instead, for tests]
+        if (p[9]) { g_buildLine = (uint32_t)strtoul(p + 10, nullptr, 16) & 0x0FFFFFFFUL; g_buildLineSet = true; g_fullRefreshReq = true; requestRedraw(); }
+        Serial.printf("[VER] build line %07lx (%s)\n", (unsigned long)buildLineBits(), rsBuildId());
+        return;
+    }
     if (!strcmp(p, "msglogtest") || !strncmp(p, "msglogtest ", 11)) { msgLogSelfTest(p[10] ? atoi(p + 11) : 0); return; }
     if (!strcmp(p, "chglimit") || !strncmp(p, "chglimit ", 9)) {   // chglimit [0 full | 1 about 80 % | 2 storage]
         if (p[8] && p[9] >= '0' && p[9] <= '2') chargeLimitSet((uint8_t)(p[9] - '0'));
@@ -21986,6 +22031,7 @@ bool begin() {
     SPI.begin(SPI_SCK, SPI_MISO, SPI_MOSI);
     if (!batOk && panelShowsEmpty) batteryShutdown(false, true);   // the panel already says it
     if (!g_display.begin()) { Serial.println("[BOOT] display failed"); return false; }
+    g_display.setPreRefresh(stampBuildLine);     // the build, in the bottom edge of every screen
     if (!LvglPort::begin(g_display)) { Serial.println("[BOOT] LVGL failed"); return false; }
     if (!batOk) batteryShutdown(true, true);
     if (stayOff) { offDrawScreen(); offSleep(); }

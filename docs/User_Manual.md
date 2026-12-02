@@ -216,6 +216,11 @@ While you type, letter keys type letters. Press **^** first to use them as keys 
   keys card), Inbox.
 - **e-ink:** pictures are drawn with quick partial refreshes. A faint shadow of the last
   screen ("ghosting") can stay. **MIC** or the refresh button clears it with a full refresh.
+- **The dashed line along the bottom edge** is the firmware build, so a photo of any screen says
+  which firmware the radio runs. After a start bar come 28 marks, long = 1 and short = 0; four
+  marks are one hex digit of the build's commit (short short short long = 1, long short short
+  short = 8). `python tools/build_line.py <screenshot>` reads it; `--draw <commit>` shows what
+  a commit looks like. The console command `ver` says the same in words.
 
 ### 3.3 Idle screen and waking up
 

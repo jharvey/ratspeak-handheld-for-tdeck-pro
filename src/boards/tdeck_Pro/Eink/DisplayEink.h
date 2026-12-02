@@ -45,6 +45,9 @@ public:
     // After LVGL batch: partial update of the changed rows. Full only via fullRefresh().
     void refreshIfDirty(int maxBands = 1);
     void markDirty() { dirty_ = true; }
+    // Called at the start of every full and partial refresh, for something that belongs on
+    // every screen whatever drew it (the build line at the bottom edge). It may set pixels.
+    void setPreRefresh(void (*cb)()) { preRefresh_ = cb; }
 
     // Switch the panel's charge pump off (the image stays). GxEPD2 leaves it on after a
     // refresh; the next refresh turns it back on (~50 ms). Called before light sleep.
@@ -75,5 +78,6 @@ private:
     bool     dirty_;
     uint8_t  partialCount_;
     uint8_t  partialMode_ = 2;
+    void (*preRefresh_)() = nullptr;
     static constexpr uint8_t kMaxPartialsBeforeFull = 5;
 };

@@ -80,6 +80,7 @@ void DisplayEink::hibernate() {}
 
 void DisplayEink::fullRefresh() {
     if (!ready_ || !framebuffer_) return;
+    if (preRefresh_) preRefresh_();
     const uint32_t t0 = millis();
     panelBusy(1600);
     memcpy(shadow_, framebuffer_, kFbBytes);
@@ -93,6 +94,7 @@ void DisplayEink::fullRefresh() {
 
 void DisplayEink::partialRefresh(uint16_t x, uint16_t y, uint16_t w, uint16_t h, int) {
     if (!ready_ || !framebuffer_) return;
+    if (preRefresh_) preRefresh_();
     if (w == 0 || h == 0 || x >= EPD_WIDTH || y >= EPD_HEIGHT) return;
     if (y + h > EPD_HEIGHT) h = EPD_HEIGHT - y;
     int first = -1, last = -1;

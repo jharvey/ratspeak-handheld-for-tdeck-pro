@@ -1,0 +1,20 @@
+# The build in the bottom edge of every screen (28 long / short marks): shown for a made-up
+# commit, on the inbox, the idle screen and the dark theme. Read back with tools/build_line.py.
+#   run-script.bat scripts/build_line.txt bl fresh
+expect 60000 [BOOT] ready
+serial wiz skip
+wait 2000
+serial buildline
+expect 3000 [VER] build line 0000000
+serial buildline 9b63b0e
+expect 3000 [VER] build line 9b63b0e
+key SPACE
+wait 800
+key I
+wait 2500
+shot bl-01-inbox.png
+serial idle now
+expect 5000 [IDLE] enter
+wait 2500
+shot bl-02-idle.png
+quit

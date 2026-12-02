@@ -117,6 +117,7 @@ void DisplayEink::setBusyCallback(void (*cb)(const void*), const void* param) {
 
 void DisplayEink::fullRefresh() {
     if (!ready_ || !framebuffer_) return;
+    if (preRefresh_) preRefresh_();
     const uint32_t t0 = millis();
     SharedSPILock bus;   // recursive: the busy callback may service the radio on this task
     parkSpiCs();
@@ -132,6 +133,7 @@ void DisplayEink::fullRefresh() {
 
 void DisplayEink::partialRefresh(uint16_t x, uint16_t y, uint16_t w, uint16_t h, int maxBands) {
     if (!ready_ || !framebuffer_) return;
+    if (preRefresh_) preRefresh_();
     if (w == 0 || h == 0 || x >= EPD_WIDTH || y >= EPD_HEIGHT) return;
     if (y + h > EPD_HEIGHT) h = EPD_HEIGHT - y;
     (void)x; (void)w;   // window is widened to full rows (byte-aligned, cheap)
