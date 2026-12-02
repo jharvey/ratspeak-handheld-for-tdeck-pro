@@ -15484,6 +15484,20 @@ bool paintIdleMap() {
 }
 
 uint32_t g_idleFullMs = 0;                       // last full refresh of the idle screen
+// Every panel update of the idle screen goes through idleRefresh(): whatever asks (the minute, a
+// mark of the banner, a new message, standby ...), the panel is updated at most once in
+// kIdlePanelGapMs. A request that comes sooner waits and is drawn, with whatever else changed
+// meanwhile, when the time is up (updateIdle). Each partial update takes a little black out of
+// everything on the panel, so several causes close together greyed the text (owner, 2026-12-01).
+constexpr uint32_t kIdlePanelGapMs = 20000;
+uint32_t g_idlePanelAt = 0;
+bool g_idlePanelWait = false;
+void idleRefresh(int bands) {
+    if (g_idlePanelAt && millis() - g_idlePanelAt < kIdlePanelGapMs) { g_idlePanelWait = true; return; }
+    g_idlePanelWait = false;
+    g_idlePanelAt = millis() | 1;
+    g_display.refreshIfDirty(bands);
+}
 constexpr uint32_t kIdleFullEveryMs = 30UL * 60UL * 1000UL;
 
 void enterIdle() {
@@ -15495,6 +15509,8 @@ void enterIdle() {
     paintIdle();
     g_display.fullRefresh();
     g_idleFullMs = millis();
+    g_idlePanelAt = millis() | 1;
+    g_idlePanelWait = false;
     Serial.println("[IDLE] enter");
 }
 
@@ -15503,6 +15519,11 @@ void updateIdle() {
     const int unread = g_storeReady ? g_msgStore.totalUnreadCount() : 0;
     const bool minute = millis() / 60000UL != g_idleShownMin;
     const bool state = idleState() != g_idleShownState && millis() - g_idleStateAt > 20000UL;
+    if (g_idlePanelWait && millis() - g_idlePanelAt >= kIdlePanelGapMs) {    // what waited: now, as it is now
+        paintIdle();
+        idleRefresh(3);
+        return;
+    }
     // The battery % is shown anew only with the minute. Every partial update of the panel takes a
     // little black out of everything on it, and TDP-179C, whose gauge jumps between 30 and 41 %,
     // redrew its banner ten times a minute: all its text went grey within a minute (2026-12-01).
@@ -15522,8 +15543,7 @@ void updateIdle() {
     // TDP-17CC (grey battery picture, old digits left under new ones), so that is not used.
     // Plain partial updates in separate bands again, now with a pause between two bands:
     // two panel updates straight after each other are the suspect for the greying.
-    if (swapped) g_display.refreshIfDirty();     // a new screen: one window
-    else g_display.refreshIfDirty(3);
+    idleRefresh(swapped ? 1 : 3);                // a new screen: one window
 }
 
 // ---- Boot screen and empty battery ---------------------------------------------------
@@ -17590,7 +17610,7 @@ void standbyEnter(const char* why) {
         if (lockOnIdle() && !g_locked) lockNow(); else enterIdle();
     } else {                                     // already on the idle screen: show the standby line
         paintIdle();
-        g_display.refreshIfDirty();
+        idleRefresh(1);
     }
 }
 
@@ -17602,7 +17622,7 @@ void standbyLeave(const char* why) {
     powerApply(true);                            // GPS visit now, WiFi auto-join, key light
     powerGpsTick();
     // A key is waiting: it wakes the idle screen with its own full refresh, no repaint here.
-    if (g_idleActive && g_keyqTail == g_keyqHead) { paintIdle(); g_display.refreshIfDirty(); }
+    if (g_idleActive && g_keyqTail == g_keyqHead) { paintIdle(); idleRefresh(1); }
     else if (!g_idleActive) requestRedraw();
 }
 
