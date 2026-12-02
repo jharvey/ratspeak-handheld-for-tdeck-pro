@@ -90,6 +90,12 @@ public:
     // 0 = open, ENOENT = no such file, other errno = failure.
     int openRecord(const char* path, RecordFile& file);
 
+    // For the packed message log (PackedLog.h). appendSync: the bytes at the end of the file
+    // (made if it is not there), on the flash when it returns true. truncateTo: the file cut to
+    // `size` bytes (it is at least that long).
+    bool appendSync(const char* path, const uint8_t* data, size_t length);
+    bool truncateTo(const char* path, size_t size);
+
     // String overloads (avoid .c_str() at every call site)
     bool remove(const String& p) { return remove(p.c_str()); }
     bool removeDir(const String& p) { return removeDir(p.c_str()); }

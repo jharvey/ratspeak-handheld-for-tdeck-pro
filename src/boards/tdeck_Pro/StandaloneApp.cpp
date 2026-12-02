@@ -77,6 +77,9 @@ __attribute__((weak)) const char* rsBuildId() { return "local build"; }
 #include "storage/StorageLease.h"
 #include "storage/MessageStore.h"
 #include "storage/MessageTransactions.h"
+#include "storage/MsgLogFlash.h"
+#include "storage/MsgLog.h"
+#include "storage/TextPack.h"
 #include "storage/ConversationView.h"
 #include "reticulum/IdentityManager.h"
 #include "reticulum/AnnounceManager.h"
@@ -19131,6 +19134,107 @@ void mirrorTick() {
 }
 
 // ---- sdput: file upload to the SD card over USB (tools/maptiles/push_tiles.py) ---------
+// "msglogtest [n]": the packed message storage (storage/MsgLog.h) tried on this radio's own
+// flash, in a folder of its own (/msglogt, removed again): n messages stored, a third of them
+// changed, everything read again after a fresh start of the store and compared. Says how long
+// it takes and how much flash a message costs. Touches no real message.
+void msgLogSelfTest(int n) {
+    static const char* const kT[8] = {"On my way, be there in ten minutes", "Where are you? Call me when you can",
+                                      "Loc: 29.42412, -98.48611 14:32 Bat 84%", "OK", "The road past the second gate is closed, go around",
+                                      "Did you get my message?", "Marker: water at 31.96860, -99.90181 (stock tank)", "home safe"};
+    if (!g_storeReady) { Serial.println("[MSGLOG] storage not ready"); return; }
+    if (n < 1) n = 200;
+    if (n > 5000) n = 5000;
+    static const char* const kDir = "/msglogt";
+    msglog::FlashSegFs fs(g_flash, kDir);
+    auto wipe = [&]() {
+        uint32_t seqs[256];
+        fs.close();
+        for (size_t k = fs.list(seqs, 256); k-- > 0;) fs.remove(seqs[k]);
+        g_flash.removeDir(kDir);
+    };
+    wipe();
+    uint32_t sum = 2166136261u;                              // the compressor's bits: the same on every build
+    for (const char* x : kT) {
+        uint8_t b[160];
+        const size_t k = textpack::pack((const uint8_t*)x, strlen(x), b, sizeof(b));
+        for (size_t i = 0; i < k; i++) sum = (sum ^ b[i]) * 16777619u;
+    }
+    Serial.printf("[MSGLOG] text compressor check %08lx\n", (unsigned long)sum);
+    const uint32_t used0 = (uint32_t)g_flash.usedBytes();
+    int stored = 0, changed = 0, good = 0, bad = 0;
+    size_t chars = 0;
+    uint32_t tPut = 0, tOpen = 0, tGet = 0, logBytes = 0;
+    auto text = [&](int i, char* out, size_t cap) { snprintf(out, cap, "%s (%d)", kT[i % 8], i); };
+    {
+        msglog::Store st(fs);
+        if (!st.open()) { Serial.println("[MSGLOG] FAILED: open"); wipe(); return; }
+        tPut = millis();
+        for (int i = 0; i < n; i++) {
+            msglog::Head h;
+            memset(h.key.peer, 0x40 + i % 5, 16);
+            h.key.counter = 1000 + (uint64_t)i;
+            h.key.incoming = (i & 1) != 0;
+            h.ts = 1796200000.0 + i * 61.0;
+            h.status = h.key.incoming ? 4 : 1;
+            h.hasId = h.key.incoming;
+            for (int k = 0; k < 32; k++) h.msgid[k] = (uint8_t)(i * 7 + k);
+            char c[96];
+            text(i, c, sizeof(c));
+            h.contentLen = (uint32_t)strlen(c);
+            chars += h.contentLen;
+            if (!st.put(h, nullptr, (const uint8_t*)c, nullptr)) break;
+            stored++;
+            if ((i & 31) == 31) yield();
+        }
+        tPut = millis() - tPut;
+        for (int i = 0; i < stored; i += 3) {
+            msglog::Key k;
+            memset(k.peer, 0x40 + i % 5, 16);
+            k.counter = 1000 + (uint64_t)i;
+            k.incoming = (i & 1) != 0;
+            if (st.update(k, 3, true, i % 9 == 0, 2)) changed++;
+        }
+        logBytes = st.bytes();
+    }
+    fs.close();
+    const uint32_t used1 = (uint32_t)g_flash.usedBytes();
+    {
+        msglog::Store st(fs);
+        tOpen = millis();
+        const bool ok = st.open();
+        tOpen = millis() - tOpen;
+        tGet = millis();
+        for (int i = 0; ok && i < stored; i++) {
+            msglog::Key k;
+            memset(k.peer, 0x40 + i % 5, 16);
+            k.counter = 1000 + (uint64_t)i;
+            k.incoming = (i & 1) != 0;
+            msglog::Head h;
+            char want[96], got[96] = "";
+            text(i, want, sizeof(want));
+            const bool there = st.get(k, &h, nullptr, 0, (uint8_t*)got, sizeof(got) - 1, nullptr, 0);
+            const bool wasChanged = i % 3 == 0;
+            if (there && h.contentLen == strlen(want) && !memcmp(got, want, h.contentLen) && h.read == wasChanged &&
+                h.status == (wasChanged ? 3 : k.incoming ? 4 : 1) && h.keep == (wasChanged && i % 9 == 0) && h.hasId == k.incoming)
+                good++;
+            else bad++;
+            if ((i & 31) == 31) yield();
+        }
+        tGet = millis() - tGet;
+        Serial.printf("[MSGLOG] %d of %d stored in %lu ms (%lu ms each), %d changed; store opened again in %lu ms (%lu records, %lu torn bytes, lost notice %d)\n",
+                      stored, n, (unsigned long)tPut, (unsigned long)(stored ? tPut / stored : 0), changed, (unsigned long)tOpen,
+                      (unsigned long)st.stats().records, (unsigned long)st.stats().tornBytes, st.lost().any ? 1 : 0);
+        Serial.printf("[MSGLOG] read back: %d right, %d wrong, in %lu ms (%lu ms each)\n", good, bad, (unsigned long)tGet,
+                      (unsigned long)(stored ? tGet / stored : 0));
+    }
+    Serial.printf("[MSGLOG] %lu bytes in the log = %lu per message (texts of %lu characters on average); flash used +%lu KB\n",
+                  (unsigned long)logBytes, (unsigned long)(stored ? logBytes / stored : 0), (unsigned long)(stored ? chars / stored : 0),
+                  (unsigned long)((used1 - used0) >> 10));
+    wipe();
+    Serial.println(stored == n && !bad ? "[MSGLOG] PASS" : "[MSGLOG] FAILED");
+}
+
 // "intmap": map packs into the radio's own storage (see kIntMapRoot). One file at a time:
 //   intmap begin </packs/z/X/Y.rmp> <bytes> <crc32 hex>     then
 //   intmap d <offset> <hex bytes>                            in order, each answered "[INTMAP] at <n>"
@@ -19712,6 +19816,7 @@ void handleSerialLine(char* p) {
         return;
     }
     if (!strcmp(p, "intmap") || !strncmp(p, "intmap ", 7)) { intMapCommand(p + 6); return; }
+    if (!strcmp(p, "msglogtest") || !strncmp(p, "msglogtest ", 11)) { msgLogSelfTest(p[10] ? atoi(p + 11) : 0); return; }
     if (!strcmp(p, "chglimit") || !strncmp(p, "chglimit ", 9)) {   // chglimit [0 full | 1 about 80 % | 2 storage]
         if (p[8] && p[9] >= '0' && p[9] <= '2') chargeLimitSet((uint8_t)(p[9] - '0'));
         else if (!strcmp(p, "chglimit once")) chargeOnceSet(true);

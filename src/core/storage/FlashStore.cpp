@@ -10,10 +10,12 @@
 #include <errno.h>
 #include <stdio.h>
 #include <sys/stat.h>
+#include <unistd.h>
 #ifdef SIMULATOR
 #include <stdlib.h>
 #include <string.h>
 #include <string>
+#include <filesystem>
 namespace sim { std::string vfsHostPath(const char* path); }
 #endif
 
@@ -346,6 +348,44 @@ bool FlashStore::RecordFile::seek(uint32_t position) {
     if (!_f) return false;
     FSLock lock;
     return fseek(static_cast<FILE*>(_f), long(position), SEEK_SET) == 0;
+}
+
+bool FlashStore::appendSync(const char* path, const uint8_t* data, size_t length) {
+    handheld::storage::assertOwner();
+    handheld::storage::StorageLease lease;
+    if (!lease.held() || !_ready) return false;
+    char full[192];
+    if (snprintf(full, sizeof(full), "%s%s", FLASH_BASE_PATH, path) >= int(sizeof(full))) return false;
+    FSLock lock;
+#ifdef SIMULATOR
+    FILE* f = fopen(sim::vfsHostPath(full).c_str(), "ab");
+#else
+    FILE* f = fopen(full, "a");
+#endif
+    if (!f) return false;
+    bool ok = !length || fwrite(data, 1, length, f) == length;
+    ok = fflush(f) == 0 && ok;
+#ifndef SIMULATOR
+    ok = fsync(fileno(f)) == 0 && ok;
+#endif
+    return fclose(f) == 0 && ok;             // (LittleFS writes the file's new end when it is closed)
+}
+
+bool FlashStore::truncateTo(const char* path, size_t size) {
+    handheld::storage::assertOwner();
+    handheld::storage::StorageLease lease;
+    if (!lease.held() || !_ready) return false;
+    char full[192];
+    if (snprintf(full, sizeof(full), "%s%s", FLASH_BASE_PATH, path) >= int(sizeof(full))) return false;
+    FSLock lock;
+#ifdef SIMULATOR
+    const std::string host = sim::vfsHostPath(full);
+    std::error_code ec;
+    std::filesystem::resize_file(host, size, ec);
+    return !ec;
+#else
+    return ::truncate(full, (off_t)size) == 0;
+#endif
 }
 
 int FlashStore::openRecord(const char* path, RecordFile& file) {
