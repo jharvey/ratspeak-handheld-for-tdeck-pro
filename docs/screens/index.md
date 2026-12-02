@@ -1,6 +1,6 @@
 # Screen catalog
 
-Every screen, as of 28 Nov 2026, from the simulator (`tools/howto/make_catalog.py`). Keys are from the Home screen; `@...` is a console command.
+Every screen, as of 02 Dec 2026, from the simulator (`tools/howto/make_catalog.py`). Keys are from the Home screen; `@...` is a console command.
 
 | # | Screen | Keys | Picture |
 |---|---|---|---|
