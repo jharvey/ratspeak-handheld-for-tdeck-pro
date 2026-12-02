@@ -409,12 +409,23 @@ while the radio sleeps or is switched off. With a limit set, the Battery page sa
 limit", and the % stays below 100.
 
 Row 15 **Full charge once**: the next charge goes to 100 % (before a trip), then the limit is back
-by itself. With Long life the radio does this by itself every 90 days (the row says in how many
-days): the battery gauge learns what "full" is only from a full charge. Running the battery
-empty is never needed for that.
+by itself.
+
+**Calibration by itself:** the battery gauge learns what "full" is only from a full charge, so the
+radio makes one by itself: with Long life every 90 days, with Storage every 180 days (the row says
+in how many days). A radio that stays on USB would then sit full for months, because it runs from
+USB and does not use its battery. So after that charge it runs from its own battery, with USB
+still plugged in, until it is back at its level (80 % or 55 %); the Battery page says
+"calibrating: on battery to the level". That takes a few hours and the radio works as usual.
+A full charge you ask for yourself is not run down again. Running the battery empty is never
+needed.
 
 In **Storage**, row 15 reads **Leave storage**: one **Enter** charges the radio to 100 % now and
 sets Long life from then on, for a radio you take out of the drawer.
+
+**From Home Assistant:** with "Sensors for HA" on (**M**, **S**, **3**, the Home Assistant rows), the
+radio also offers a list **Charge to** in Home Assistant: Full, Long life, Storage, and "Full once,
+then Long life". Pick from a dashboard, an automation or by voice.
 
 ### 4.7 SOS
 
