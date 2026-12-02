@@ -28,11 +28,11 @@ import sys
 import tarfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-HOST = os.environ.get("RS_VM_HOST", "debian-build")
+HOST = os.environ.get("RS_VM_HOST", "kicad-vm")       # VM105; VM100 (debian-build) is for the map jobs only
 REMOTE = "ratspeak"                      # under the VM user's home
 PIO = "~/.platformio/penv/bin/pio"
 STATE = os.path.join(os.environ.get("LOCALAPPDATA", os.path.expanduser("~")), "ratspeak_vm_sync.json")
-OUT = os.environ.get("RS_VM_OUT", "C:/Users/MyPC/pio-build/vm")
+OUT = os.environ.get("RS_VM_OUT", "C:/Users/MyPC/pio-build/vm105")
 UNTRACKED_DIRS = ("src/", "lib/", "include/", "partitions/", "tools/", "protocol/")
 
 
