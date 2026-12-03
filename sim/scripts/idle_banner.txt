@@ -106,10 +106,10 @@ key 2
 wait 800
 key 3
 wait 600
-type FIRST1
+type FIRST123
 key ENTER
 wait 600
-type FIRST1
+type FIRST123
 key ENTER
 expect 5000 [LOCK] password set
 serial idlescr 0
@@ -120,7 +120,7 @@ devshot idleb-12-locked-splash.png
 key A
 expect 3000 [IDLE] wake (locked)
 wait 800
-type FIRST1
+type FIRST123
 key ENTER
 wait 1500
 serial lock
@@ -133,7 +133,7 @@ devshot idleb-13-locked-found.png
 key A
 expect 3000 [IDLE] wake (locked)
 wait 800
-type FIRST1
+type FIRST123
 key ENTER
 wait 1500
 serial lock

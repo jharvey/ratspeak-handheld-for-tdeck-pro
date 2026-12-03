@@ -66,10 +66,10 @@ key 2
 wait 800
 key 3
 wait 600
-type Btn123
+type Btn12345
 key ENTER
 wait 600
-type Btn123
+type Btn12345
 key ENTER
 expect 5000 [LOCK] password set
 wait 800
@@ -93,7 +93,7 @@ key ENTER
 expect 5000 [LOCK] wrong password (1 in a row
 serial lock
 expect 3000 locked=1
-type Btn123
+type Btn12345
 key ENTER
 expect 5000 [LOCK] unlocked
 wait 800
@@ -124,7 +124,7 @@ expect 3000 [BTN] top button (console): locked already
 key A
 expect 3000 [IDLE] wake (locked)
 wait 800
-type Btn123
+type Btn12345
 key ENTER
 expect 5000 [LOCK] unlocked
 wait 800
@@ -140,7 +140,7 @@ wait 1200
 key A
 expect 3000 [IDLE] wake (locked)
 wait 800
-type Btn123
+type Btn12345
 key ENTER
 expect 5000 [LOCK] unlocked
 wait 800
@@ -161,7 +161,7 @@ key A
 expect 3000 [STANDBY] leave (key)
 expect 3000 [IDLE] wake (locked)
 wait 800
-type Btn123
+type Btn12345
 key ENTER
 expect 5000 [LOCK] unlocked
 quit

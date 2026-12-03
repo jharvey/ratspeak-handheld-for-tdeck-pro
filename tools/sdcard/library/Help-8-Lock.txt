@@ -1,7 +1,7 @@
 HELP: PASSWORD LOCK
 
 M, S, 4 (Screen & I/O), 2 (Idle splash), then:
-3 On + password: type a new password (4-32 characters), Enter, then the same again. The lock turns on only when both match.
+3 On + password: type a new password (8-32 characters), Enter, then the same again. The lock turns on only when both match.
 5 Set / Change password
 6 Remove password
 7 Lock now

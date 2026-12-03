@@ -5077,7 +5077,7 @@ uint8_t  g_lockFails = 0;
 uint32_t g_lockUntil = 0;           // millis(): no tries before this (0 = none)
 constexpr uint8_t  kLockFreeTries = 3;
 constexpr uint32_t kLockPromptMs = 30000;   // prompt without keys -> back to the splash
-constexpr size_t   kLockPassMin = 4, kLockPassMax = 32;
+constexpr size_t   kLockPassMin = 8, kLockPassMax = 32;   // (8: hardening 2026-12; older shorter ones still open the lock)
 
 bool lockHasPassword() { return !vault::usingDefaultPassword(); }
 bool lockOnIdle()      { return g_cfg.idleMode == 2 && lockHasPassword(); }
@@ -5747,7 +5747,7 @@ void buildSettingsRows(Page p) {
         else   srow(RK_ENTRY, "Timeout (10-99999 s)", "%u s", (unsigned)g_cfg.idleSecs);
         if (passEntry(g_entry)) {
             const char* t = g_entry == Entry::PassOld ? "Current password"
-                          : g_entry == Entry::PassNew ? "New pw (4-32)" : g_entry == Entry::PassEnc ? "Lock password" : "Repeat new pw";
+                          : g_entry == Entry::PassNew ? "New pw (8-32)" : g_entry == Entry::PassEnc ? "Lock password" : "Repeat new pw";
             srow(RK_ENTRY, t, "%s", editingSub(g_entry));
         } else {
             srow(RK_ENTRY, pw ? "Change password" : "Set password", "%s",
@@ -17165,7 +17165,7 @@ void commitEntry() {
         return;
     }
     case Entry::PassNew: {                       // arg 0 = set/change, 2 = then lock on idle
-        if (g_bufLen < kLockPassMin) { toast("Password: 4+ chars"); return; }
+        if (g_bufLen < kLockPassMin) { toast("Password: 8+ chars"); return; }
         if (vault::encState() != vault::ENC_OFF && g_bufLen < vault::kEncPassMin) { toast("Encrypted data: 8+ chars"); return; }
         char keep[33];
         strlcpy(keep, g_buf, sizeof(keep));

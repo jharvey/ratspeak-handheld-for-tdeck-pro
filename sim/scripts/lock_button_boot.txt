@@ -16,7 +16,7 @@ wait 800
 type wrong1
 key ENTER
 expect 5000 [LOCK] wrong password (1 in a row
-type Btn123
+type Btn12345
 key ENTER
 expect 5000 [LOCK] unlocked
 wait 800
@@ -30,7 +30,7 @@ wait 800
 key 2
 wait 800
 key 6
-type Btn123
+type Btn12345
 key ENTER
 expect 5000 [LOCK] password removed
 serial lock

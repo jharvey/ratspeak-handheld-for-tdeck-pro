@@ -542,7 +542,7 @@ Video: [typical_checkup.mp4](videos/typical_checkup.mp4)
 Video: [Password_lock_and_unlock.mp4](videos/Password_lock_and_unlock.mp4)
 
 1. **M**, **S**, **4** (Screen & I/O), **2** (Idle splash).
-2. **3** (On + password): type a new password (4 to 32 characters), **Enter**; type it
+2. **3** (On + password): type a new password (8 to 32 characters), **Enter**; type it
    again, **Enter**. **MIC** shows or hides it while you type.
 3. **7** (Lock now) locks at once. The radio also locks when it goes to sleep, and asks for
    the password at every start.

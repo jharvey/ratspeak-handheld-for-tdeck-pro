@@ -24,22 +24,22 @@ expect 3000 password=0
 # Again: a repeat that does not match asks again; a match turns the lock on.
 key 3
 wait 600
-type FIRST1
+type FIRST123
 key MIC
 wait 400
 shot lock-00-new.png
 key ENTER
 wait 600
-type OTHER1
+type OTHER123
 key ENTER
 wait 800
 shot lock-00b-nomatch.png
 serial lock
 expect 3000 password=0
-type FIRST1
+type FIRST123
 key ENTER
 wait 600
-type FIRST1
+type FIRST123
 key ENTER
 expect 5000 [LOCK] password set
 serial lock
@@ -47,17 +47,17 @@ expect 3000 password=1 idleMode=2
 shot lock-01-idle-page.png
 # Row 5: change it (current, new, repeat).
 key 5
-type FIRST1
+type FIRST123
 key MIC
 wait 400
 shot lock-01b-shown.png
 key ENTER
 wait 600
-type Secret9
+type Secret99
 key ENTER
 wait 400
 shot lock-02-repeat.png
-type Secret9
+type Secret99
 key ENTER
 expect 5000 [LOCK] password set
 # Lock now, wake: the prompt, not the app.
@@ -81,10 +81,10 @@ expect 3000 [CMD] locked
 serial pw
 wait 500
 # The old password no longer works; the new one does.
-type FIRST1
+type FIRST123
 key ENTER
 expect 5000 [LOCK] wrong password (2 in a row
-type Secret9
+type Secret99
 key ENTER
 expect 5000 [LOCK] unlocked
 shot lock-05-unlocked.png
@@ -104,7 +104,7 @@ key ENTER
 expect 5000 wrong password (3 in a row, wait 30 s)
 wait 800
 shot lock-06-lockout.png
-type Secret9
+type Secret99
 key ENTER
 wait 2000
 serial lock
@@ -113,7 +113,7 @@ expect 3000 [LOCK] locked=1
 wait 15000
 key BKSP
 wait 14000
-type Secret9
+type Secret99
 key ENTER
 expect 5000 [LOCK] unlocked
 # Idle timeout 10 s locks by itself.

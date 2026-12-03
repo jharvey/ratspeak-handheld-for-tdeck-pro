@@ -252,7 +252,7 @@ drawn: it is redrawn every minute. Pick which screen: **M**, **S**, **4** (Scree
 
 **M**, **S**, **4**, **2**, then:
 
-- **3** On + password: type a new password (4 to 32 characters), **Enter**, the same again,
+- **3** On + password: type a new password (8 to 32 characters), **Enter**, the same again,
   **Enter**. **MIC** shows or hides what you type.
 - **5** Change password, **6** Remove password, **7** Lock now (or the top side button).
 
@@ -1052,7 +1052,7 @@ Slow (SF12, 125 kHz), Medium (SF10, 250 kHz), Fast Short (SF7, 500 kHz). Transmi
 | Breadcrumb track | 1,000 points in memory; export as GPX |
 | Voice message | 20 s |
 | Home Assistant command | 15 s |
-| Password | 4 to 32 characters |
+| Password | 8 to 32 characters (a shorter one set before December 2026 still works) |
 
 ---
 

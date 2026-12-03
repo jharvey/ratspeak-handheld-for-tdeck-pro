@@ -10,7 +10,7 @@ expect 3000 [CMD] locked
 # A boot ends on the idle screen (locked): this key only wakes it to the prompt.
 key BACK
 wait 800
-type Secret9
+type Secret99
 key ENTER
 expect 5000 [LOCK] unlocked
 # Settings > Screen > Idle splash > Remove password (needs the current one).
@@ -23,7 +23,7 @@ wait 800
 key 2
 wait 800
 key 6
-type Secret9
+type Secret99
 key ENTER
 expect 5000 [LOCK] password removed
 serial lock
