@@ -22,7 +22,10 @@ constexpr bool operator!=(Ticket a, Ticket b) { return !(a == b); }
 
 enum class Operation : uint8_t {
     CreateIncoming, CreateOutgoing, UpdateStatus, MarkRead, DeleteConversation,
-    ReadRecord, ReadHistoryPage, ReadPending, ReadConversationPage, ReadConversation, Trim
+    ReadRecord, ReadHistoryPage, ReadPending, ReadConversationPage, ReadConversation, Trim,
+    // Packed store only (2026-12): "keep forever" marks, the list of kept messages, and one
+    // message deleted (from the kept list).
+    SetKeep, ReadKept, DeleteRecord
 };
 enum class Rejection : uint8_t {
     None, Busy, Invalid, TooLarge, NoMemory, Unavailable, Fenced, Exhausted
@@ -124,6 +127,15 @@ struct HistoryEntry {
 };
 static_assert(sizeof(HistoryEntry) == 8, "History page entry budget changed");
 
+// A ReadKept page: kept messages, newest first.
+struct KeptEntry {
+    uint8_t peer[16] = {};
+    uint32_t counter = 0;
+    uint32_t ts = 0;                         // whole seconds
+    uint8_t incoming = 0, read = 0, spare[2] = {};
+};
+static_assert(sizeof(KeptEntry) == 28, "Kept page entry budget changed");
+
 // Every ReadRecord response starts with this fixed header, followed by the
 // requested slice of title||content (title||content||fields with withFields).
 // Lengths and offsets count bytes, including embedded NUL. No JSON or full
@@ -134,6 +146,7 @@ struct StoredRecordHeader {
     uint32_t counter = 0, revision = 0, titleLength = 0, contentLength = 0, fieldsLength = 0;
     uint8_t status = 0;
     bool incoming = false, read = false, hasMessageId = false;
+    bool keep = false;                       // "keep forever" (packed store)
 };
 static_assert(sizeof(StoredRecordHeader) <= 104, "Stored record response metadata grew");
 

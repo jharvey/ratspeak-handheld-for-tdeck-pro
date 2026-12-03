@@ -15,6 +15,7 @@
 //           The message itself is never rewritten.
 //   DEL     a conversation deleted: peer, "everything up to counter N".
 //   ACK     the lost message of an INTENT was reported: do not report it again.
+//   DEL1    one message deleted: flags (incoming), peer, counter.
 //
 // Room: when the log is over its budget the oldest segment goes. First everything in it that
 // must stay is appended again at the end: messages marked keep, and those the caller's rule
@@ -27,7 +28,7 @@
 
 namespace msglog {
 
-constexpr uint8_t kPeer = 1, kIntent = 2, kMsg = 3, kUpd = 4, kDel = 5, kAck = 6;
+constexpr uint8_t kPeer = 1, kIntent = 2, kMsg = 3, kUpd = 4, kDel = 5, kAck = 6, kDelOne = 7;
 
 struct Key {
     uint8_t peer[16];
@@ -81,8 +82,12 @@ public:
     bool update(const Key& k, uint8_t status, bool read, bool keep, uint32_t revision);
     // Forgets a peer's messages with counter <= through.
     bool erasePeer(const uint8_t peer[16], uint64_t through);
+    // Forgets one message.
+    bool eraseOne(const Key& k);
 
     const Entry* find(const Key& k) const;
+    // Bytes a stored message takes on the flash (its MSG record). 0 = not readable.
+    size_t sizeOf(const Entry& e);
     // Head and bodies of a stored message. Buffers may be null (only the head); caps in bytes.
     bool get(const Key& k, Head* h, uint8_t* title, size_t titleCap, uint8_t* content, size_t contentCap,
              uint8_t* fields, size_t fieldsCap);

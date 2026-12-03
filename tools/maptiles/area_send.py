@@ -149,7 +149,7 @@ def cmd_cut(a):
                     ztiles += kept
             print("zoom %2d: %4d tiles, %7.1f KB" % (z, ztiles, zbytes / 1024.0))
             total += zbytes
-    print("together %.1f KB (the radio takes at most 2048 KB)" % (total / 1024.0))
+    print("together %.1f KB (the radio takes at most 6144 KB, and only while 1.5 MB of its flash stays free)" % (total / 1024.0))
 
 
 # ---- the relay's control socket (tools/netcon/relay.py, as rscon.py uses it) ----

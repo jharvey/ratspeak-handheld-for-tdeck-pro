@@ -57,6 +57,7 @@ inline bool recordHeader(JsonVariantConst document, StoredRecordHeader& header) 
     if (!std::isfinite(header.timestamp)) return false;
     header.incoming = document["incoming"] | false;
     header.read = document["read"] | false;
+    header.keep = document["keep"] | false;
     header.titleLength = document["title"].as<JsonString>().size();
     header.contentLength = document["content"].as<JsonString>().size();
     header.fieldsLength = document["fields"].as<JsonString>().size();

@@ -1,0 +1,61 @@
+# Keep forever: one message kept from the chat's MIC menu (K, a digit), then the whole chat
+# (A: its new messages are kept too); Inbox K lists them; there one is deleted for good (D, then
+# Q, then M: in the simulator always these two) and one is kept no longer (U twice). A wrong key
+# in the middle of a delete keeps the message.
+#   run-script.bat scripts\keep.txt keep fresh
+expect 60000 [BOOT] ready
+serial wiz skip
+wait 2000
+serial msgfill 8 1 40 1
+wait 3000
+key I
+wait 1500
+key ENTER
+expect 5000 [HIST]
+wait 1500
+key MIC
+wait 1000
+key K
+wait 1000
+shot keep-01-page.png
+key 1
+expect 5000 keep: outcome 0 error 0, 1 kept
+wait 1000
+key A
+expect 15000 [KEEP] whole chat: outcome 0 error 0, 8 kept
+wait 1000
+shot keep-02-whole-chat.png
+key BACK
+wait 800
+key BACK
+wait 800
+key BACK
+wait 1500
+serial msgfill 2 1 40 1
+wait 3000
+key I
+wait 1500
+key K
+expect 5000 [KEEP] list: 10 kept
+wait 1000
+shot keep-03-kept-list.png
+key D
+expect 2000 [KEEP] delete asked: Q then M
+key W
+wait 800
+key D
+wait 500
+key Q
+wait 800
+shot keep-04-delete-step2.png
+key M
+expect 5000 [KEEP] delete #
+expect 3000 [KEEP] list: 9 kept
+wait 1000
+key U
+wait 500
+key U
+expect 5000 [KEEP] list: 8 kept
+wait 1000
+shot keep-05-after.png
+quit

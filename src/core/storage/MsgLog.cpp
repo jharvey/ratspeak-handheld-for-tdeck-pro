@@ -236,6 +236,17 @@ void Store::apply(uint8_t kind, const uint8_t* p, size_t n, packedlog::Loc loc) 
         }
         return;
     }
+    if (kind == kDelOne) {
+        if (n < 1) return;
+        at = 1;
+        if (!getVar(p, n, at, a) || !getVar(p, n, at, b) || at != n || a > 0xffff) return;
+        if (Entry* e = findEntry((uint16_t)a, b, (p[0] & fIncoming) != 0)) {
+            const size_t i = (size_t)(e - list_);
+            memmove(list_ + i, list_ + i + 1, (n_ - i - 1) * sizeof(Entry));
+            n_--;
+        }
+        return;
+    }
     if (kind == kDel) {
         if (!getVar(p, n, at, a) || !getVar(p, n, at, b) || at != n) return;
         size_t w = 0;
@@ -374,6 +385,33 @@ bool Store::erasePeer(const uint8_t peer[16], uint64_t through) {
     for (size_t i = 0; i < n_; i++)
         if (!(list_[i].peer == (uint16_t)slot && list_[i].counter <= through)) list_[w++] = list_[i];
     n_ = w;
+    return true;
+}
+
+size_t Store::sizeOf(const Entry& e) {
+    const uint32_t newest = log_.newest();
+    packedlog::Loc loc;
+    loc.seg = newest - ((newest - e.seg) & 0xffff);
+    loc.off = e.off;
+    return log_.length(loc);
+}
+
+bool Store::eraseOne(const Key& k) {
+    const int slot = peerIndex(k.peer);
+    Entry* e = slot < 0 ? nullptr : findEntry((uint16_t)slot, k.counter, k.incoming);
+    if (!e) return true;
+    if (!declare((uint16_t)slot)) return false;
+    uint8_t p[1 + 3 + 10];
+    p[0] = k.incoming ? fIncoming : 0;
+    size_t n = 1 + putVar(p + 1, (uint64_t)slot);
+    n += putVar(p + n, k.counter);
+    if (!log_.append(kDelOne, p, n)) return false;
+    e = findEntry((uint16_t)slot, k.counter, k.incoming);    // (declare may not move the list, but be sure)
+    if (e) {
+        const size_t i = (size_t)(e - list_);
+        memmove(list_ + i, list_ + i + 1, (n_ - i - 1) * sizeof(Entry));
+        n_--;
+    }
     return true;
 }
 

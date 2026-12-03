@@ -15,9 +15,10 @@
 namespace websetup {
 namespace {
 
-const char kPage[] =
-#include "WebPage.inc"
-    ;
+// The page, gzipped (tools/web_gzip.py makes WebPageGz.inc from WebPage.inc, the file to edit).
+const uint8_t kPageGz[] = {
+#include "WebPageGz.inc"
+};
 
 constexpr int kConns = 4;                    // a browser opens two or three at once, some just in case
 constexpr size_t kReqCap = 3072;             // a request: headers ~1 KB, body < 600 bytes
@@ -92,13 +93,13 @@ bool header(const char* req, size_t headLen, const char* name, char* out, size_t
     return false;
 }
 
-size_t makeHead(char* head, size_t cap, const char* status, const char* type, size_t len) {
+size_t makeHead(char* head, size_t cap, const char* status, const char* type, size_t len, bool gz = false) {
     const int n = snprintf(head, cap,
-        "HTTP/1.1 %s\r\nContent-Type: %s\r\nContent-Length: %u\r\nConnection: close\r\n"
+        "HTTP/1.1 %s\r\nContent-Type: %s\r\n%sContent-Length: %u\r\nConnection: close\r\n"
         "Cache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\nReferrer-Policy: no-referrer\r\n"
         "Content-Security-Policy: default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; "
         "connect-src 'self'; img-src data:; frame-ancestors 'none'; base-uri 'none'; form-action 'none'\r\n\r\n",
-        status, type, (unsigned)len);
+        status, type, gz ? "Content-Encoding: gzip\r\n" : "", (unsigned)len);
     return n > 0 && (size_t)n < cap ? (size_t)n : 0;
 }
 
@@ -154,7 +155,11 @@ size_t answer(const char* req, size_t n, char* head, size_t headCap, const char*
     char v[48];
     if (!header(req, hl, "Host:", v, sizeof(v)) || strcasecmp(v, g_host)) return plain("421 Misdirected Request", "wrong address");
     if (isGet) {
-        if (!strcmp(path, "/")) return reply("200 OK", "text/html; charset=utf-8", kPage, sizeof(kPage) - 1);
+        if (!strcmp(path, "/")) {                            // every browser takes gzip
+            *body = (const char*)kPageGz;
+            *bodyLen = sizeof(kPageGz);
+            return makeHead(head, headCap, "200 OK", "text/html; charset=utf-8", sizeof(kPageGz), true);
+        }
         return plain("404 Not Found", "not here");
     }
     size_t cl = 0;

@@ -35,6 +35,8 @@ uint64_t keyMix(uint32_t counter, bool incoming) {
 template <typename T> void put(std::vector<uint8_t>& out, const T& value) {
     const auto* bytes = reinterpret_cast<const uint8_t*>(&value); out.insert(out.end(), bytes, bytes + sizeof(T));
 }
+uint32_t s_keptBytes = 0;             // MessageTransactions::keptBytes()
+bool s_keptBytesKnown = false;
 msglog::Key logKey(const RecordKey& key) {       // a record's name in the packed store
     msglog::Key k;
     memcpy(k.peer, key.peer, 16);
@@ -885,6 +887,11 @@ void MessageTransactions::create(const Request& request, uint8_t* bytes, Result&
     evtrace::mark(scanned ? "dup-scan" : "dup-idx", int32_t(millis() - started));
     document.normal();
     if (!createRecord(document.document(), request, bytes)) { result.error = Error::Allocation; return; }
+    if (_packed && keepPeer && keepPeer(request.key.peer) && keptCount() < KeepMax &&
+        keptBytes() + 64 + request.titleLength + request.contentLength + request.fieldsLength <= KeepMaxBytes) {
+        document.document()["keep"] = true;
+        s_keptBytesKnown = false;                 // (its real size is counted next time)
+    }
     _nextCounter = std::max(_nextCounter, cutoff + 1);
     int32_t evictedUnread = 0;
     if (!makeRoom(evictedUnread, !conversationExists)) { result.error = Error::Write; return; }   // flash full
@@ -968,6 +975,135 @@ void MessageTransactions::markRead(const Request& request, Result& result) {
     if (cursor.error != Error::None) failure = cursor.error;
     result.error = failure;
     if (failure == Error::None || result.total) result.outcome = Outcome::Committed;
+}
+
+bool (*MessageTransactions::keepPeer)(const uint8_t peer[16]) = nullptr;
+
+void MessageTransactions::setLowBattery(bool on) { if (_log) _log->setLowBattery(on); }
+
+// Kept bytes: worked out again (a small read per kept message) after anything that changes
+// what is kept; a message kept as it arrives adds its own size.
+uint32_t MessageTransactions::keptBytes() {
+    if (!_log) return 0;
+    if (!s_keptBytesKnown) {
+        uint32_t b = 0;
+        for (size_t i = 0; i < _log->count(); ++i) if (_log->at(i).flags & 4) b += uint32_t(_log->sizeOf(_log->at(i)));
+        s_keptBytes = b; s_keptBytesKnown = true;
+    }
+    return s_keptBytes;
+}
+
+uint32_t MessageTransactions::keptCount() {
+    uint32_t n = 0;
+    if (_log) for (size_t i = 0; i < _log->count(); ++i) if (_log->at(i).flags & 4) ++n;
+    return n;
+}
+
+// "Keep forever": the keep mark of one message, or of every message of a conversation. A kept
+// message stays when room is made (MsgLog makeRoom); at most KeepMax of them.
+void MessageTransactions::setKeep(const Request& request, Result& result) {
+    if (!_packed || !_log) { result.error = Error::Unavailable; return; }
+    const bool keep = request.read;
+    std::vector<RecordKey> keys;
+    uint32_t kept = 0;
+    const int slot = _log->peerIndex(request.key.peer);
+    try {
+        for (size_t i = 0; i < _log->count(); ++i) {
+            const auto& e = _log->at(i);
+            if (e.flags & 4) ++kept;
+            if (slot < 0 || e.peer != uint16_t(slot) || e.counter > UINT32_MAX) continue;
+            const bool incoming = (e.flags & 1) != 0;
+            if (request.key.counter && (e.counter != request.key.counter || incoming != request.key.incoming)) continue;
+            if (bool(e.flags & 4) == keep) continue;
+            RecordKey k; memcpy(k.peer, request.key.peer, 16); k.counter = uint32_t(e.counter); k.incoming = incoming;
+            keys.push_back(k);
+        }
+    } catch (const std::bad_alloc&) { result.error = Error::Allocation; return; }
+    result.total = kept;
+    if (keep && kept + keys.size() > KeepMax) { result.error = Error::CounterExhausted; return; }
+    if (keep) {                                   // and the bytes they would take
+        uint32_t more = 0;
+        for (const auto& key : keys) if (const auto* e = _log->find(logKey(key))) more += uint32_t(_log->sizeOf(*e));
+        if (keptBytes() + more > KeepMaxBytes) { result.error = Error::CounterExhausted; return; }
+    }
+    s_keptBytesKnown = false;
+    if (request.key.counter && keys.empty() && slot >= 0 && !_log->find(logKey(request.key))) {
+        result.error = Error::InvalidRecord; return;
+    }
+    MessageDocument document; StoredRecordHeader header; Error failure = Error::None;
+    uint32_t done = 0;
+    for (const auto& key : keys) {
+        if (request.offset && done >= request.offset) { result.more = true; break; }
+        const auto error = load(key, document, header);
+        if (error != Error::None) { failure = error; continue; }
+        if (header.revision == UINT32_MAX) { failure = Error::RevisionExhausted; continue; }
+        document.document()["keep"] = keep; document.document()["store_revision"] = header.revision + 1;
+        Result changed;
+        const auto saved = commit(key, document, false, changed);
+        if (saved != Error::None) { failure = saved; continue; }
+        ++done;
+    }
+    result.total = keep ? kept + done : kept - std::min(kept, done);
+    result.countDelta = 0;
+    result.error = failure;
+    if (failure == Error::None || done) result.outcome = Outcome::Committed;
+}
+
+void MessageTransactions::kept(const Request& request, uint8_t* bytes, size_t capacity, Result& result) {
+    capacity = std::min(capacity, size_t(request.readCapacity));
+    const size_t limit = capacity / sizeof(KeptEntry);
+    if (!limit) { result.error = Error::InvalidRecord; return; }
+    if (!_packed || !_log) { result.error = Error::Unavailable; return; }
+    std::vector<uint32_t> at;                     // list positions of kept messages
+    try {
+        for (size_t i = 0; i < _log->count(); ++i) if (_log->at(i).flags & 4) at.push_back(uint32_t(i));
+    } catch (const std::bad_alloc&) { result.error = Error::Allocation; return; }
+    std::sort(at.begin(), at.end(), [this](uint32_t a, uint32_t b) {
+        const auto &x = _log->at(a), &y = _log->at(b);
+        return x.ts != y.ts ? x.ts > y.ts : a > b;    // newest first; the later stored on a tie
+    });
+    result.total = uint32_t(at.size());
+    size_t n = 0;
+    for (size_t i = request.offset; i < at.size() && n < limit; ++i, ++n) {
+        const auto& e = _log->at(at[i]);
+        KeptEntry k;
+        const uint8_t* peer = _log->peerOf(e.peer);
+        if (peer) memcpy(k.peer, peer, 16);
+        k.counter = uint32_t(e.counter); k.ts = e.ts;
+        k.incoming = (e.flags & 1) ? 1 : 0; k.read = (e.flags & 2) ? 1 : 0;
+        memcpy(bytes + n * sizeof(KeptEntry), &k, sizeof(k));
+    }
+    result.more = request.offset + n < at.size();
+    result.length = uint16_t(n * sizeof(KeptEntry));
+    result.outcome = Outcome::Committed;
+}
+
+// One message gone for good: from the packed store (a small "deleted" record) and from the SD
+// archive if it has a copy.
+void MessageTransactions::deleteRecord(const Request& request, Result& result) {
+    if (!_packed || !_log) { result.error = Error::Unavailable; return; }
+    const auto k = logKey(request.key);
+    const auto* e = _log->find(k);
+    if (!e) { result.error = Error::InvalidRecord; return; }
+    const bool unread = (e->flags & 1) && !(e->flags & 2);
+    result.flash.attempted = true;
+    if (!_log->eraseOne(k)) { result.flash.error = result.error = Error::Write; return; }
+    s_keptBytesKnown = false;
+    result.flash.committed = true;
+    indexRemove(request.key);
+    if (_external) {
+        auto sd = medium(1);
+        result.sd.attempted = true;
+        if (sd.isReady()) {
+            char filePath[128], backup[128]; path(request.key, 1, filePath); path(request.key, 1, backup, ".bak");
+            if (sd.exists(filePath)) sd.remove(filePath);
+            if (sd.exists(backup)) sd.remove(backup);
+            result.sd.committed = true;
+        } else result.sd.error = Error::Unavailable;
+    }
+    result.countDelta = -1; result.unreadDelta = unread ? -1 : 0;
+    result.conversationDelta = peerInLog(request.key.peer) ? 0 : -1;
+    result.outcome = Outcome::Committed;
 }
 
 void MessageTransactions::erase(const Request& request, Result& result) {
@@ -1455,6 +1591,14 @@ bool MessageTransactions::packedBegin() {
     Serial.printf("[MSGSTORE] packed store: %u messages, %lu bytes in %lu files, read in %lu ms%s%c", (unsigned)_log->count(),
                   (unsigned long)st.bytes, (unsigned long)st.segments, (unsigned long)(millis() - started),
                   st.tornBytes ? " (an unfinished end was cut off)" : "", 10);
+    if (_log->lost().any) {                       // the journal: a message lost in a power cut / reset
+        auto& ps = packedStats(); const auto& l = _log->lost();
+        ps.lost = true; ps.lostKnown = l.known; ps.lostIncoming = l.key.incoming;
+        memcpy(ps.lostPeer, l.key.peer, 16); ps.lostCounter = uint32_t(l.key.counter);
+        Serial.printf("[MSGSTORE] a message was lost when the power went (%s, #%lu)%c", l.known ? "known" : "unknown",
+                      (unsigned long)l.key.counter, 10);
+        _log->lostReported();                     // the app shows it this session (packedStats)
+    }
     _packed = false;                              // the old files are read the old way while they are moved
     convertLegacy();
     _packed = true;
@@ -2069,7 +2213,7 @@ void MessageTransactions::execute(const Request& request, uint8_t* bytes, size_t
     checkSummaryMedia();
     if (request.operation != Operation::ReadRecord && request.operation != Operation::ReadPending &&
         request.operation != Operation::ReadHistoryPage && request.operation != Operation::ReadConversationPage &&
-        request.operation != Operation::ReadConversation) {
+        request.operation != Operation::ReadConversation && request.operation != Operation::ReadKept) {
         if (_mutationEpoch == UINT64_MAX) { result.error = Error::RevisionExhausted; return; }
         ++_mutationEpoch;
         indexBeforeMutation();
@@ -2078,9 +2222,11 @@ void MessageTransactions::execute(const Request& request, uint8_t* bytes, size_t
         invalidateSummary(request.key.peer);
         // Status and read-flag rewrites keep every record and its message ID; creates
         // maintain the index themselves. Anything that removes records drops it.
-        if (request.operation == Operation::DeleteConversation) dropIdIndex(request.key.peer);
+        if (request.operation == Operation::DeleteConversation || request.operation == Operation::DeleteRecord)
+            dropIdIndex(request.key.peer);
         else if (request.operation != Operation::CreateIncoming && request.operation != Operation::CreateOutgoing &&
-                 request.operation != Operation::UpdateStatus && request.operation != Operation::MarkRead)
+                 request.operation != Operation::UpdateStatus && request.operation != Operation::MarkRead &&
+                 request.operation != Operation::SetKeep)
             dropIdIndex(nullptr);
     }
     switch (request.operation) {
@@ -2105,6 +2251,9 @@ void MessageTransactions::execute(const Request& request, uint8_t* bytes, size_t
     case Operation::ReadConversationPage: conversationPage(request, bytes, capacity, result); break;
     case Operation::ReadConversation: conversation(request, bytes, capacity, result); break;
     case Operation::Trim: trim(request, result); break;
+    case Operation::SetKeep: setKeep(request, result); break;
+    case Operation::ReadKept: kept(request, bytes, capacity, result); break;
+    case Operation::DeleteRecord: deleteRecord(request, result); break;
     default: result.error = Error::InvalidRecord;
     }
     // Pending cache upkeep. Committed outgoing creates and status updates move one key
@@ -2113,7 +2262,8 @@ void MessageTransactions::execute(const Request& request, uint8_t* bytes, size_t
     switch (request.operation) {
     case Operation::CreateIncoming: case Operation::MarkRead:
     case Operation::ReadRecord: case Operation::ReadPending: case Operation::ReadHistoryPage:
-    case Operation::ReadConversationPage: case Operation::ReadConversation: break;
+    case Operation::ReadConversationPage: case Operation::ReadConversation:
+    case Operation::SetKeep: case Operation::ReadKept: break;
     case Operation::CreateOutgoing: case Operation::UpdateStatus:
         if (result.outcome == Outcome::Committed && result.error == Error::None)
             notePending(result.key, result.newStatus == 1 || result.newStatus == 2);

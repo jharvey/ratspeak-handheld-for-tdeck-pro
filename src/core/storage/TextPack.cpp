@@ -5,6 +5,7 @@
 
 #include <stdlib.h>
 #include <string.h>
+#include <mutex>
 
 #if defined(ESP_PLATFORM) && !defined(SIMULATOR)
 #include <esp_heap_caps.h>
@@ -12,6 +13,7 @@
 
 namespace textpack {
 namespace {
+std::mutex& lockOf() { static std::mutex m; return m; }   // the store task and the main loop share the model
 
 const char kPrime[] =
 #include "TextPackPrime.inc"
@@ -165,6 +167,7 @@ void end() {
 }
 
 size_t pack(const uint8_t* in, size_t n, uint8_t* out, size_t cap) {
+    std::lock_guard<std::mutex> hold(lockOf());
     if (!n || !begin()) return 0;
     memcpy(g_cur, g_base, sizeof(State));
     Model m(g_cur);
@@ -190,6 +193,7 @@ size_t pack(const uint8_t* in, size_t n, uint8_t* out, size_t cap) {
 }
 
 bool unpack(const uint8_t* in, size_t n, uint8_t* out, size_t outLen) {
+    std::lock_guard<std::mutex> hold(lockOf());
     if (!begin()) return false;
     memcpy(g_cur, g_base, sizeof(State));
     Model m(g_cur);

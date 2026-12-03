@@ -210,6 +210,12 @@ int main(int argc, char** argv) {
                     if (ok || fs.dead) { const uint8_t os = m.h.status; const bool orr = m.h.read, ok2 = m.h.keep; m.h.status = s; m.h.read = rd; m.h.keep = kp;
                                          m.altStatus = os; m.altRead = orr; m.altKeep = ok2; if (ok) { m.maybe = false; m.h.revision++; } }
                     else m.maybe = false;
+                } else if (op < 88) {                        // one message deleted (the kept list's delete)
+                    auto it = g_model.begin();
+                    std::advance(it, rnd((uint32_t)g_model.size()));
+                    const bool ok = st.eraseOne(it->second.h.key);
+                    if (ok) g_model.erase(it);
+                    else if (fs.dead) it->second.maybeGone = true;   // may or may not have happened
                 } else if (op < 90) {                        // a conversation deleted
                     const int peer = (int)rnd(8);
                     uint8_t a[16]; peerOf(peer, a);

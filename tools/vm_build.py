@@ -86,6 +86,8 @@ def main():
     ap.add_argument("--sync-only", action="store_true")
     ap.add_argument("--commit", action="store_true", help="commit firmware/<env>.bin + .txt and push")
     a = ap.parse_args()
+    # The setup page as served (gzip): made again here when WebPage.inc changed.
+    subprocess.run([sys.executable, os.path.join(ROOT, "tools", "web_gzip.py")], check=True)
     sync(a.full)
     if a.sync_only:
         return

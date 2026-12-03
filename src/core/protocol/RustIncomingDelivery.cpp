@@ -2,6 +2,7 @@
 #include "RustClock.h"
 #include "RustInterfacePump.h"
 #include "RustLinkManager.h"
+#include "WireText.h"
 #include "runtime/TaskOwner.h"
 #include <algorithm>
 #include <cmath>
@@ -195,10 +196,18 @@ RustIncomingDelivery::ReceiveResult RustIncomingDelivery::accept(const MessageVi
     memcpy(request.key.peer, message.source, 16); memcpy(request.source, message.source, 16);
     memcpy(request.destination, _d.ourDestHash, 16); memcpy(request.messageId, message.messageId, 32);
     request.hasMessageId = true; request.timestamp = message.timestamp; request.status = uint8_t(LXMFStatus::DELIVERED);
-    request.titleLength = uint16_t(message.titleLength); request.contentLength = uint16_t(message.contentLength);
+    // Text compressed on the air (WireText.h): stored as the plain text, whatever this radio's option.
+    static uint8_t s_text[wiretext::kMaxText];
+    const uint8_t* content = message.content;
+    size_t contentLength = message.contentLength;
+    if (wiretext::isPacked(content, contentLength)) {
+        const size_t n = wiretext::unpack(content, contentLength, s_text, sizeof(s_text));
+        if (n) { content = s_text; contentLength = n; }
+    }
+    request.titleLength = uint16_t(message.titleLength); request.contentLength = uint16_t(contentLength);
     request.fieldsLength = uint16_t(message.fields.total());
     request.identityGeneration = incoming->identityGeneration; request.peerGeneration = incoming->visibilityGeneration;
-    const auto admitted = _d.store->requestSave(request, message.title, message.content,
+    const auto admitted = _d.store->requestSave(request, message.title, content,
         message.fields.head, message.fields.headLength, message.fields.audio);
     if (!admitted.accepted()) {
         retireReceipt(proof); releaseRow(ref);

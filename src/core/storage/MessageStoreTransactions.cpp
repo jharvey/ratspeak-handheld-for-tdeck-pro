@@ -122,6 +122,24 @@ MessageStore::Submission MessageStore::requestHistoryPage(const std::string& pee
     return submit(request, nullptr, 0, size_t(limit) * sizeof(HistoryEntry));
 }
 
+MessageStore::Submission MessageStore::requestKeep(const RecordKey& key, bool keep, uint32_t maxRecords) {
+    Request request; request.operation = Operation::SetKeep; request.key = key; request.read = keep;
+    request.offset = maxRecords;
+    return submit(request);
+}
+
+MessageStore::Submission MessageStore::requestKept(uint32_t skip, uint8_t limit) {
+    if (!limit || limit > 32) return {{}, Rejection::Invalid};
+    Request request; request.operation = Operation::ReadKept; request.offset = skip;
+    return submit(request, nullptr, 0, size_t(limit) * sizeof(KeptEntry));
+}
+
+MessageStore::Submission MessageStore::requestDeleteRecord(const RecordKey& key) {
+    if (!key.counter) return {{}, Rejection::Invalid};
+    Request request; request.operation = Operation::DeleteRecord; request.key = key;
+    return submit(request);
+}
+
 MessageStore::Submission MessageStore::requestTrim(const std::string& peer) {
     Request request; request.operation = Operation::Trim;
     if (!decodeHex(peer.data(), peer.size(), request.key.peer, 16)) return {{}, Rejection::Invalid};
@@ -189,13 +207,14 @@ void MessageStore::settle(const Request& request, const Result& result) noexcept
     if (result.outcome != Outcome::Committed) return;
     if (request.operation == Operation::ReadRecord || request.operation == Operation::ReadHistoryPage ||
         request.operation == Operation::ReadConversationPage || request.operation == Operation::ReadConversation ||
-        request.operation == Operation::ReadPending) return;
+        request.operation == Operation::ReadPending || request.operation == Operation::ReadKept) return;
     if (result.duplicate) return;
     if (request.operation == Operation::CreateIncoming) ++_incomingCommitted;
     // Only committed aggregate deltas and invalidation live here. There is no
     // presentation cache or allocation between persistence and result visibility.
     if ((request.operation == Operation::CreateIncoming || request.operation == Operation::CreateOutgoing ||
-         request.operation == Operation::DeleteConversation || request.operation == Operation::Trim) &&
+         request.operation == Operation::DeleteConversation || request.operation == Operation::Trim ||
+         request.operation == Operation::DeleteRecord) &&
         _historyRevision < UINT32_MAX) ++_historyRevision;
     if (result.conversationDelta > 0 && _totalConversations < UINT32_MAX) ++_totalConversations;
     if (result.conversationDelta < 0 && _totalConversations) --_totalConversations;

@@ -309,6 +309,34 @@ The newest message is at the bottom; **T** / **V** scroll.
 
 Long lists (up to 48 rows) show in pages: **Space** / **B** next / previous page (**N** too, except on Peers, where it opens more history), **L** find.
 
+**Keep forever** (Typical and Everything): when the message store is full, the oldest messages
+go first. A kept message never goes that way.
+
+- One message: in the chat, **MIC**, then **K**. The six newest messages are listed, newest as 1;
+  its digit keeps it (**[K]** in front), the digit again stops keeping it. Kept messages show
+  **[K]** in the chat too.
+- A whole chat: on the same page, **A**. Every message of the chat is kept, and its new
+  messages are kept as they arrive. **A** again stops keeping the new ones; the kept ones stay kept.
+- All kept messages: Inbox, **K**. Newest first; **T** / **V** move, **Enter** opens the chat.
+  - **U** twice: no longer kept (it stays in the chat and can go later like any other).
+  - **D** deletes it for good. It asks for two more keys, at opposite corners of the keyboard
+    (**Q** then **M**, or **P** then **Z**, as the screen says). Any other key keeps the message.
+- Up to 2,000 messages can be kept, using at most 600 KB of the 1 MB store (a voice message
+  takes as much as 20 to 40 text messages), so kept messages can never fill it. When the limit
+  is reached the radio says so; remove some in Inbox **K**.
+
+**A message lost in a power cut:** the radio writes a note before it stores a message. If the
+power goes in between, it says so at the next start: "Power cut: lost 1 from (name)" in the
+Inbox, until a chat is opened. Below 5 % battery the store stops moving old messages around to
+make room (a power cut in the middle of that could cost more); a new message that needs room is
+then refused instead.
+
+**Compress over air** (S.11.8, OFF by default): your messages go over the radio packed, often to
+less than half (a 66-letter message took 27 bytes). Shorter messages take less air time and fit
+one radio packet more often. Every RatSpeak radio with this firmware reads them, whatever its
+own setting. Other apps (Sideband, NomadNet, MeshChat) cannot: leave it off when you write to
+people who use them. Stored messages are plain text on both radios.
+
 ### 4.2 Quick replies
 
 In a chat, **MIC** then **Q** shows eight short answers:
@@ -791,7 +819,7 @@ row 5); in Minimal only row 1 (Mode) is there.
 | 8 | **LoRa** (Advanced) | 1 Radio · 2 Frequency · 3 Link preset (Long Fast, Long Slow, Medium, Fast Short) · 4 Last RSSI · 5 Last SNR · 6 Range test · 7 Relay for others |
 | 9 | **Alerts** | 1 Beep on message · 2 Vibrate on message · 3 Volume · 4 Test alert · 5 Arrival alerts · 6 Quiet hours · 7 SOS sends to · 8 SOS button (hold 3 s) |
 | 10 | **Diagnostics** (Advanced) | 1 Paths / links · 2 LXMF queue · 3 Peers heard · 4 Protocol · 5 Pauses over 0.2 s · 6 Uptime · 7 Stress test · 8 Check this unit (hardware self-test) · 9 Ready for a trip? · 10 GPS signals · 11 Field log |
-| 11 | **Storage** | 1 Free heap · 2 Free PSRAM · 3 Flash · 4 Messages · 5 SD card · 6 Secrets key · 7 Encrypt stored data ([how to](HowTo.md#encrypt-what-the-radio-stores)) |
+| 11 | **Storage** | 1 Free heap · 2 Free PSRAM · 3 Flash · 4 Messages · 5 SD card · 6 Secrets key · 7 Encrypt stored data ([how to](HowTo.md#encrypt-what-the-radio-stores)) · 8 Compress over air (see 4.1) |
 | 11.5 | SD card | 1 Status · 2 Mount · 3 Unmount · 4 Reset log file · 5 Log file · 6 Message archive · 7 USB drive (the card on the PC) · 8 Back up now · 9 Restore backup · 10 Update firmware · 11 Drive + COM port (off; for testing) |
 
 Sub-pages worth knowing:
@@ -950,8 +978,8 @@ only at a wider zoom, the map goes to that zoom by itself and the bottom line sa
 ("z10 is the deepest map here"). See [2.2](#22-prepare-the-sd-card-optional).
 
 **A closer map of one area without a card.** A PC can put map packs for a box you choose into the
-radio's own storage (at most 2 MB, for example a few states at zoom 7 and 8 and your county at
-zoom 9): `tools/maptiles/area_send.py` cuts the box out of a map build and sends it over the
+radio's own storage (at most 6 MB, and only while 1.5 MB of the storage stays free for messages
+and settings; for example New England to Pennsylvania at zoom 7 to 9 and the cities at zoom 10): `tools/maptiles/area_send.py` cuts the box out of a map build and sends it over the
 WiFi remote console. The map then says **NO SD CARD: world + area map**. A card's map of the same
 place is used first. The area is not in the firmware; a factory reset removes it. Console:
 `intmap` lists what is stored, `intmap rm` removes it.
@@ -1008,7 +1036,8 @@ Slow (SF12, 125 kHz), Medium (SF10, 250 kHz), Fast Short (SF7, 500 kHz). Transmi
 |---|---|
 | Message length | 120 characters |
 | Rows in Inbox / Contacts / Peers | 48 |
-| Messages stored | about 1,500 (removal of the oldest from 85 % full) |
+| Messages stored | 1 MB of flash, packed: about 6,000 short messages (the oldest go first) |
+| Messages kept forever | 2,000 (at most 600 KB of the store) |
 | Messages waiting to go out (outbox) | 8 |
 | Groups | 8, each up to 8 members |
 | SOS receivers | all saved contacts up to 8, or one group |

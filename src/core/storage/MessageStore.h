@@ -58,6 +58,14 @@ public:
         uint8_t limit = ConversationPageCapacity);
     Submission requestConversation(const handheld::storage::ConversationSelector&);
     Submission requestTrim(const std::string& peer);
+    // "Keep forever" (packed store): one message (counter != 0) or a whole conversation
+    // (counter 0); maxRecords per request as with requestMarkRead (result.more: ask again).
+    // Refused with Error::CounterExhausted when the kept list is full (result.total = kept).
+    Submission requestKeep(const RecordKey& key, bool keep, uint32_t maxRecords = 0);
+    // Kept messages, newest first, from the skip-th on (KeptEntry each; result.total = all kept).
+    Submission requestKept(uint32_t skip, uint8_t limit);
+    // One message gone for good (packed store; the kept list's delete).
+    Submission requestDeleteRecord(const RecordKey& key);
     void poll();
     bool peekResult(Ticket, Result&, Request* request = nullptr) const;
     bool readPayload(Ticket, void*, size_t length, size_t offset = 0) const;

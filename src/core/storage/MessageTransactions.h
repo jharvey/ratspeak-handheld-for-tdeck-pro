@@ -116,8 +116,25 @@ public:
     msglog::Store* packedLog() { return _log; }
     // Bytes the packed store may take before the oldest messages go (flashcap overrides: tests).
     static constexpr uint32_t PackedBudget = 1024UL * 1024UL;
-    struct PackedStats { uint32_t moved = 0, moveMs = 0, skipped = 0; bool moveStopped = false; };
+    struct PackedStats {
+        uint32_t moved = 0, moveMs = 0, skipped = 0; bool moveStopped = false;
+        // The journal at the start (MsgLog lost()): a message was being stored when the power
+        // went or the radio reset, and was lost. lostKnown: the journal says whose.
+        bool lost = false, lostKnown = false, lostIncoming = false;
+        uint8_t lostPeer[16] = {}; uint32_t lostCounter = 0;
+    };
     static PackedStats& packedStats() { static PackedStats s; return s; }
+    // Kept messages ("keep forever"): at most this many, so they can never fill the store.
+    // (owner 2026-12-02: "keep like 2000"), and at most KeepMaxBytes of the store's 1 MB, so
+    // voice messages cannot take it all; the rest stays for the newest messages.
+    static constexpr uint32_t KeepMax = 2000;
+    static constexpr uint32_t KeepMaxBytes = 600UL * 1024;
+    // Conversations kept as a whole: their new messages are kept as they arrive (the app's list).
+    static bool (*keepPeer)(const uint8_t peer[16]);
+    // Low battery: the store moves no records to make room (a store that needs room is refused).
+    static void setLowBattery(bool on);
+    static uint32_t keptCount();
+    static uint32_t keptBytes();                  // flash bytes of the kept messages (cached)
 
 private:
     struct Summary {
@@ -200,6 +217,9 @@ private:
     void create(const Request&, uint8_t*, Result&);
     void update(const Request&, Result&);
     void markRead(const Request&, Result&);
+    void setKeep(const Request&, Result&);
+    void kept(const Request&, uint8_t* bytes, size_t capacity, Result&);
+    void deleteRecord(const Request&, Result&);
     void erase(const Request&, Result&);
     void read(const Request&, uint8_t*, size_t, Result&);
     void history(const Request&, uint8_t*, size_t, Result&);

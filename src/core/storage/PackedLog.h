@@ -69,6 +69,8 @@ public:
 
     // A record's payload into buf (cap >= its length; *n = its length). false = not there or damaged.
     bool read(Loc loc, uint8_t* kind, uint8_t* buf, size_t cap, size_t* n);
+    // A record's size on the flash (head + payload) from its head alone; 0 = not readable.
+    size_t length(Loc loc);
 
     // Space: the oldest segment goes as a whole. The caller first appends again whatever in it
     // must stay (see closeSegment), then calls this.

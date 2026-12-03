@@ -11,6 +11,7 @@
 #include "protocol/RustResourceEngine.h"
 #include "storage/MessageStore.h"
 #include "protocol/LxmfFields.h"
+#include "protocol/WireText.h"
 #include <Arduino.h>
 #include <algorithm>
 
@@ -610,6 +611,17 @@ void RustLxmfEngine::attempt(Ticket ticket) {
         return;
     }
     const auto& header = _body.header;
+    // Over-air compression (option, WireText.h): the text as it goes on the air.
+    static uint8_t s_wire[wiretext::kMaxText + 8];
+    const uint8_t* wireText = _body.bytes + header.titleLength;
+    size_t wireLength = header.contentLength;
+    if (wiretext::enabled()) {
+        const size_t p = wiretext::pack(wireText, wireLength, s_wire, sizeof(s_wire));
+        if (p) {
+            Serial.printf("[TX] text packed for the air: %u -> %u bytes\n", (unsigned)wireLength, (unsigned)p);
+            wireText = s_wire; wireLength = p;
+        }
+    }
     if (!(value->flags & (ViaLink | PreferLink))) {
         uint8_t ephemeral[32], iv[16], cipher[600], destination[16], messageId[32]; size_t cipherLength = 0;
         RustEntropy::fill(ephemeral, sizeof(ephemeral)); RustEntropy::fill(iv, sizeof(iv));
@@ -618,12 +630,12 @@ void RustLxmfEngine::attempt(Ticket ticket) {
             ? (handheld::lxmf::available()
                 ? rs_handheld_rns_lxmf_build_fields(_d.ctx, value->publicKey, value->timestamp,
                     RustClock::synchronizedEpochSecs(), now, _body.bytes, header.titleLength,
-                    _body.bytes + header.titleLength, header.contentLength, fields, header.fieldsLength,
+                    wireText, wireLength, fields, header.fieldsLength,
                     ephemeral, iv, cipher, sizeof(cipher), &cipherLength, destination, messageId)
                 : RS_HANDHELD_ERR_UNSUPPORTED)
             : rs_handheld_rns_lxmf_build(_d.ctx, value->publicKey, value->timestamp,
-                RustClock::synchronizedEpochSecs(), now, _body.bytes, header.titleLength, _body.bytes + header.titleLength,
-                header.contentLength, ephemeral, iv, cipher, sizeof(cipher), &cipherLength, destination, messageId);
+                RustClock::synchronizedEpochSecs(), now, _body.bytes, header.titleLength, wireText,
+                wireLength, ephemeral, iv, cipher, sizeof(cipher), &cipherLength, destination, messageId);
         secureZero(ephemeral, sizeof(ephemeral)); secureZero(iv, sizeof(iv));
         if (built == RS_HANDHELD_OK && !memcmp(destination, value->peer, 16)) {
             uint8_t raw[640]; size_t length = 0;
@@ -656,12 +668,12 @@ void RustLxmfEngine::attempt(Ticket ticket) {
     const auto built = header.fieldsLength
         ? (handheld::lxmf::available()
             ? rs_handheld_rns_lxmf_build_link_fields(_d.ctx, value->publicKey, value->timestamp,
-                _body.bytes, header.titleLength, _body.bytes + header.titleLength, header.contentLength,
+                _body.bytes, header.titleLength, wireText, wireLength,
                 _body.bytes + header.titleLength + header.contentLength, header.fieldsLength,
                 packed, RS_HANDHELD_RESOURCE_DATA_MAX, &length, destination, value->messageId)
             : RS_HANDHELD_ERR_UNSUPPORTED)
         : rs_handheld_rns_lxmf_build_link(_d.ctx, value->publicKey, value->timestamp,
-            _body.bytes, header.titleLength, _body.bytes + header.titleLength, header.contentLength,
+            _body.bytes, header.titleLength, wireText, wireLength,
             packed, RS_HANDHELD_RESOURCE_DATA_MAX, &length, destination, value->messageId);
     if (built != RS_HANDHELD_OK || memcmp(destination, value->peer, 16)) {
         releaseBody(ticket); value->phase = Phase::Settled; setStatus(ticket, LXMFStatus::FAILED); return;

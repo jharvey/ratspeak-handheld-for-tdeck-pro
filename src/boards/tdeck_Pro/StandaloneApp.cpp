@@ -58,6 +58,7 @@
 #include "voice/VoiceCodec.h"
 #include "voice/Walkie.h"
 #include "protocol/LxmfFields.h"
+#include "protocol/WireText.h"
 #include "util/AnnounceData.h"
 
 // Shown on the boot screen and in Settings (bump with each release to the units).
@@ -2338,6 +2339,9 @@ bool fillDestFromNvs() {
     return ok;
 }
 
+void keepPeersLoad();
+void airPackLoad();
+void airPackSet(bool on);
 void initStorageAndProto() {
     if (!g_flash.begin()) {
         Serial.println("[FLASH] mount failed - recovering");
@@ -2350,6 +2354,8 @@ void initStorageAndProto() {
         Serial.println("[MSG] store failed"); return;
     }
     g_sdArchiveActive = archive;
+    keepPeersLoad();
+    airPackLoad();
     Serial.printf("[SD] message archive %s\n", archive ? "on (new messages also go to the card)"
                   : sdArchiveEnabled() ? "off (no card)" : "off (setting)");
     g_storeReady = true;
@@ -3013,7 +3019,7 @@ bool grpOffered() {
 
 // ---- Thread history ------------------------------------------------------------
 constexpr int HIST_ROWS = 6;
-struct HistRow { char text[96]; char status[36]; bool incoming; bool autoLoc; bool voice; uint32_t counter; };   // text wraps (bubbleWrap)
+struct HistRow { char text[96]; char status[36]; bool incoming; bool autoLoc; bool voice; uint32_t counter; bool kept; };   // text wraps (bubbleWrap)
 HistRow g_hist[HIST_ROWS];
 int  g_histCount = 0;
 char g_histNote[24] = "";
@@ -3207,6 +3213,13 @@ void loadHistory(const uint8_t peer[16], bool markRead = true) {
             h.text[pre + clen] = 0;
             for (size_t k = pre; k < pre + clen; k++)
                 if ((unsigned char)h.text[k] < 32 || (unsigned char)h.text[k] > 126) h.text[k] = '?';
+        }
+        h.kept = hdr.keep;
+        if (h.kept) {                            // kept forever: "[K] " in front (chat menu K)
+            const size_t l = strnlen(h.text, sizeof(h.text) - 5);
+            memmove(h.text + 4, h.text, l + 1);
+            memcpy(h.text, "[K] ", 4);
+            h.text[sizeof(h.text) - 1] = 0;
         }
         if (!h.incoming) {
             // Stored value = LXMFStatus: 0 draft, 1 queued, 2 sending, 3 sent (on air, no proof
@@ -5979,6 +5992,7 @@ void buildSettingsRows(Page p) {
         e = editingSub(Entry::PassEnc);
         if (e) srow(RK_ENTRY, "Lock password", "%s", e);
         else srow(RK_TOGGLE, "Encrypt stored data", "%s", vault::encState() == vault::ENC_ON ? "ON: password at each start" : "OFF");
+        srow(RK_TOGGLE, "Compress over air", "%s", wiretext::enabled() ? "ON: RatSpeak radios only" : "OFF (every app reads them)");
         break;
 
     case PG_SD:
@@ -6731,6 +6745,9 @@ void activateSetting(int idx) {
             else if (g_bat.valid && !g_bat.usb && g_bat.pct < 40) toast("Charge or plug in first");
             else if (confirmTwice(1107, on ? "decrypt all, restart" : "encrypt all, restart"))
                 startEntry(Entry::PassEnc, nullptr, on ? 1 : 0);
+        } else if (idx == 7) {
+            airPackSet(!wiretext::enabled());
+            toast(wiretext::enabled() ? "Packed: only RatSpeak radios read them" : "Plain text on the air");
         }
         break;
 
@@ -6863,6 +6880,10 @@ void stampBuildLine() {
 // Storage charge mode (Battery page, "Charge to"): the battery is held near half charge, so the
 // radio will not last long away from USB. Said where messages are read and written, with the
 // way out: M, S, 6, row 15 "Leave storage" (to 100 % once, then Long life).
+// The journal found a message lost in a power cut / reset (MsgLog lost()): said in the Inbox
+// until a chat is opened.
+char g_lostNote[48] = "";
+bool keepAllowed();
 const char* storageNote() { return g_chargeLimit == 2 ? "IN STORAGE MD --> M.S.6.15" : nullptr; }
 
 void drawFooter() {
@@ -6936,7 +6957,7 @@ void renderList() {
     } else if (g_screen == SCR_INBOX) {
         int unread = g_storeReady ? g_msgStore.totalUnreadCount() : 0;
         if (pages > 1) snprintf(hdr, sizeof(hdr), "Inbox%s new %d", pg, unread > 99 ? 99 : unread);
-        else           snprintf(hdr, sizeof(hdr), "Inbox  unread %02d", unread > 99 ? 99 : unread);
+        else           snprintf(hdr, sizeof(hdr), keepAllowed() ? "Inbox  unread %02d  K=kept" : "Inbox  unread %02d", unread > 99 ? 99 : unread);
     } else if (g_shareActive && g_pickRt) {
         snprintf(hdr, sizeof(hdr), "Range test with:");
     } else if (g_shareActive && g_pickLowbat) {
@@ -6978,8 +6999,8 @@ void renderList() {
         listRow(y, title, r.sub, i == g_listSel, right);
         addHit(2, y, W - 4, ROW_H, H_ROW, i);
     }
-    if (g_screen == SCR_INBOX && storageNote() && !g_shareActive)
-        text(4, listTop + VIS_ROWS * ROW_H + 3, storageNote(), false, W - 8);   // in the spare strip above T=up / V=dn
+    if (g_screen == SCR_INBOX && !g_shareActive && (g_lostNote[0] || storageNote()))
+        text(4, listTop + VIS_ROWS * ROW_H + 3, g_lostNote[0] ? g_lostNote : storageNote(), false, W - 8);   // in the spare strip above T=up / V=dn
     drawFooter();
 }
 
@@ -7071,6 +7092,9 @@ int draftWrap(char out[kDraftLines][64], int maxW) {
 uint8_t ashareMinsFor(const uint8_t dest[16]);
 const char* ashareMarkFor(const uint8_t dest[16]);
 extern bool g_tmenuGrpShare;
+extern bool g_keepPgOpen;
+bool keepAllowed();
+void renderKeepPage(int y);
 int ashareActive();
 
 void renderThread() {
@@ -7082,13 +7106,15 @@ void renderThread() {
     else if (g_tmenuOpen && g_qrOpen) snprintf(hdr, sizeof(hdr), "Quick reply: 1-8 sends, ^ back");
     else if (g_tmenuOpen && isGrpHash(g_threadPeer) && !g_tmenuGrpShare) snprintf(hdr, sizeof(hdr), "Who got it  L share  Q reply");
     else if (g_tmenuOpen && isGrpHash(g_threadPeer)) snprintf(hdr, sizeof(hdr), "1-3 Enter, B what, ^ back");
-    else if (g_tmenuOpen) snprintf(hdr, sizeof(hdr), "1-5, B what, Q reply, ^ back");
+    else if (g_tmenuOpen && g_keepPgOpen) snprintf(hdr, sizeof(hdr), "Keep: 1-6 one, A all, ^ back");
+    else if (g_tmenuOpen) snprintf(hdr, sizeof(hdr), keepAllowed() ? "1-5, B, Q reply, K keep" : "1-5, B what, Q reply, ^ back");
     else if (am) snprintf(hdr, sizeof(hdr), ">>> %.12s [%s %um]", name, ashareMarkFor(g_threadPeer), (unsigned)am);   // sharing on
     else if (grp >= 0) snprintf(hdr, sizeof(hdr), g_grp[grp].n == 1 ? ">>> %s (%d member)" : ">>> %s (%d members)", name, (int)g_grp[grp].n);
     else snprintf(hdr, sizeof(hdr), ">>> %s", name);
     text(4, HEADER_Y, hdr, true, W - 8);
     int y = HEADER_Y + 20;
     if (g_tmenuOpen && g_qrOpen) { renderQuickReplies(y + 4); return; }                          // Q: quick replies
+    if (g_tmenuOpen && g_keepPgOpen) { renderKeepPage(y + 4); return; }                          // K: keep forever
     if (g_tmenuOpen && isGrpHash(g_threadPeer) && !g_tmenuGrpShare) { renderGrpWho(y); return; }   // MIC in a group chat
     if (g_tmenuOpen) {                       // MIC: location menu instead of the history
         renderThreadMenu(y);                 // 5 rows down to y + 220 (= 277)
@@ -8679,7 +8705,11 @@ bool cardHasPack(const char* rel) {
 // a card. A card's pack for the same place wins (it has more on it); from zoom 3 on these win
 // over the built-in world. They are not part of the firmware: a factory wipe removes them.
 constexpr const char* kIntMapRoot = "/intmap";
-constexpr uint32_t kIntMapMaxBytes = 2UL * 1024 * 1024;      // all of them together
+// Room (owner, 2026-12-02: "1 MB-ish for messages, 7 MB-ish for maps"): the flash's file area is
+// 7.9 MB, so maps may take up to 6 MB, and a pack is only taken while 1.5 MB stays free after it
+// (the message store's 1 MB, and room for settings, contacts and logs).
+constexpr uint32_t kIntMapMaxBytes = 6UL * 1024 * 1024;      // all of them together
+constexpr uint32_t kIntMapKeepFree = 1536UL * 1024;
 constexpr uint32_t kIntMapMaxFile = 1024UL * 1024;
 uint32_t g_imGen = 1;                                        // counts up when the set changes
 File g_imFile;                                               // the pack read last, kept open
@@ -12516,6 +12546,7 @@ void tmenuAct(int i) {
     requestRedraw();
 }
 
+void keepPageKey(const KeyEvent& ev);
 void tmenuKey(const KeyEvent& ev) {
     const bool grp = isGrpHash(g_threadPeer);
     const char c = (char)toupper((unsigned char)ev.character);
@@ -12526,14 +12557,21 @@ void tmenuKey(const KeyEvent& ev) {
         requestRedraw();
         return;
     }
+    if (g_keepPgOpen) { keepPageKey(ev); return; }
     if (c == 'Q' && !ev.up && !ev.fn && !ev.enter) { g_qrOpen = true; requestRedraw(); return; }
+    if (c == 'K' && !ev.up && !ev.fn && !ev.enter && keepAllowed()) {
+        if (grp) toast("Keep: in each member's own chat");
+        else g_keepPgOpen = true;
+        requestRedraw();
+        return;
+    }
     if (grp && !g_tmenuGrpShare) {           // "who got it": L = share with the group, any other key = back
         if (c == 'L' && !ev.up && !ev.fn && !ev.enter) { g_tmenuGrpShare = true; g_tmenuSel = 0; }
         else g_tmenuOpen = false;
         requestRedraw();
         return;
     }
-    if (ev.up || ev.fn) { g_tmenuOpen = false; g_tmenuGrpShare = false; requestRedraw(); return; }
+    if (ev.up || ev.fn) { g_tmenuOpen = false; g_tmenuGrpShare = false; g_keepPgOpen = false; requestRedraw(); return; }
     if (ev.enter) { tmenuAct(g_tmenuSel); return; }
     const int rows = grp ? 3 : kTmenuRows;
     if (c >= '1' && c <= '0' + rows) { g_tmenuSel = c - '1'; tmenuAct(g_tmenuSel); return; }
@@ -12599,6 +12637,334 @@ void renderThreadMenu(int y) {
     addHit(2, y, W - 4, ROW_H, H_TMENU, 3); y += ROW_H;
     listRow(y, "5 Voice message", feature(F_VOICEMSG) ? "record, send, play" : "off (S.1.5)", g_tmenuSel == 4);
     addHit(2, y, W - 4, ROW_H, H_TMENU, 4);
+}
+
+
+// ---- Keep forever (packed message store) --------------------------------------------------
+// A kept message stays when the oldest messages go to make room (owner, 2026-12-02). One at a
+// time from the chat's MIC menu (K), or a whole chat (its new messages are kept as they come).
+// Inbox K lists them all; there one can be deleted for good, after three keys in different
+// places, or kept no longer (U twice). At most MessageTransactions::KeepMax (2000) and KeepMaxBytes. Not in
+// Minimal mode.
+using handheld::storage::MessageTransactions;
+constexpr int kKeepPeersMax = 16;
+uint8_t g_keepPeers[kKeepPeersMax][16];
+volatile int g_keepPeerN = 0;
+bool g_keepPgOpen = false;
+
+bool keepAllowed() { return g_cfg.opMode != OP_MINIMAL && MessageTransactions::packedOn(); }
+bool keepPeerHas(const uint8_t peer[16]) {
+    for (int i = 0; i < g_keepPeerN; i++) if (!memcmp(g_keepPeers[i], peer, 16)) return true;
+    return false;
+}
+bool keepPeerHook(const uint8_t peer[16]) { return keepPeerHas(peer); }   // (the store's task)
+void keepPeersSave() {
+    Preferences p;
+    if (!p.begin("rs_keep", false)) return;
+    if (g_keepPeerN) p.putBytes("peers", g_keepPeers, (size_t)g_keepPeerN * 16);
+    else p.remove("peers");
+    p.end();
+}
+void keepPeersLoad() {
+    Preferences p;
+    if (p.begin("rs_keep", true)) {
+        const size_t n = p.getBytesLength("peers");
+        if (n && n % 16 == 0 && n <= sizeof(g_keepPeers)) { p.getBytes("peers", g_keepPeers, n); g_keepPeerN = (int)(n / 16); }
+        p.end();
+    }
+    MessageTransactions::keepPeer = keepPeerHook;
+}
+
+// One request to the store, waited for. false = not done (busy / failed); *res as it came.
+template <typename Make>
+bool keepRequest(Make make, MessageStore::Result& res, int spin = 2000) {
+    auto sub = make();
+    for (int a = 0; a < 40 && !sub.accepted(); a++) {   // store busy (a write): up to 2 s
+        const unsigned r = (unsigned)sub.rejection;
+        if (r != 1 && r != 8) break;
+        pumpFor(50, 12);
+        sub = make();
+    }
+    if (!sub.accepted()) { res = MessageStore::Result{}; return false; }
+    const bool got = waitResult(sub.ticket, res, spin);
+    g_msgStore.releaseResult(sub.ticket);
+    return got;
+}
+
+void keepSay(const MessageStore::Result& r, bool ok, const char* done) {
+    using namespace handheld::storage;
+    if (ok && r.outcome == Outcome::Committed && r.error == Error::None) toast("%s", done);
+    else if (r.error == Error::CounterExhausted)
+        toast("Kept list full (%u kept): Inbox K", (unsigned)r.total);
+    else toast("Store busy: try again");
+}
+
+void keepToggleRow(int i) {
+    if (i < 0 || i >= g_histCount) return;
+    handheld::storage::RecordKey k;
+    memcpy(k.peer, g_threadPeer, 16);
+    k.counter = g_hist[i].counter;
+    k.incoming = g_hist[i].incoming;
+    if (!k.counter) return;
+    const bool keep = !g_hist[i].kept;
+    MessageStore::Result r;
+    const bool ok = keepRequest([&] { return g_msgStore.requestKeep(k, keep); }, r);
+    keepSay(r, ok, keep ? "Kept forever" : "No longer kept");
+    Serial.printf("[KEEP] #%u %s: outcome %u error %u, %u kept\n", (unsigned)k.counter, keep ? "keep" : "unkeep",
+                  (unsigned)r.outcome, (unsigned)r.error, (unsigned)r.total);
+    loadHistory(g_threadPeer, false);
+}
+
+void keepWholeChat() {
+    using namespace handheld::storage;
+    if (keepPeerHas(g_threadPeer)) {             // off: new ones are no longer kept; kept ones stay
+        int w = 0;
+        for (int i = 0; i < g_keepPeerN; i++) if (memcmp(g_keepPeers[i], g_threadPeer, 16)) memmove(g_keepPeers[w++], g_keepPeers[i], 16);
+        g_keepPeerN = w;
+        keepPeersSave();
+        toast("New ones not kept now");
+        Serial.println("[KEEP] whole chat off");
+        requestRedraw();
+        return;
+    }
+    if (g_keepPeerN >= kKeepPeersMax) { toast("Already %d whole chats kept", kKeepPeersMax); return; }
+    RecordKey k;
+    memcpy(k.peer, g_threadPeer, 16);            // counter 0: every message of the chat
+    MessageStore::Result r;
+    bool ok = false;
+    for (int round = 0; round < 40; round++) {   // 25 at a time: other store work goes in between
+        ok = keepRequest([&] { return g_msgStore.requestKeep(k, true, 25); }, r);
+        if (!ok || r.outcome != Outcome::Committed || !r.more) break;
+        pumpFor(2, 5);
+    }
+    if (ok && r.outcome == Outcome::Committed && r.error == Error::None) {
+        memcpy(g_keepPeers[g_keepPeerN], g_threadPeer, 16);
+        g_keepPeerN = g_keepPeerN + 1;
+        keepPeersSave();
+    }
+    keepSay(r, ok, "Chat kept, new ones too");
+    Serial.printf("[KEEP] whole chat: outcome %u error %u, %u kept\n", (unsigned)r.outcome, (unsigned)r.error, (unsigned)r.total);
+    loadHistory(g_threadPeer, false);
+}
+
+void keepPageKey(const KeyEvent& ev) {
+    const char c = (char)toupper((unsigned char)ev.character);
+    if (ev.up || ev.fn) { g_keepPgOpen = false; requestRedraw(); return; }
+    const int n = g_histCount < 6 ? g_histCount : 6;
+    if (c >= '1' && c <= '0' + n) { keepToggleRow(g_histCount - 1 - (c - '1')); requestRedraw(); return; }
+    if (c == 'A') { keepWholeChat(); requestRedraw(); return; }
+    requestRedraw();
+}
+
+// The chat's newest messages, newest first, numbered: a digit keeps / no longer keeps one.
+void renderKeepPage(int y) {
+    char t[64];
+    snprintf(t, sizeof(t), "A whole chat: %s", keepPeerHas(g_threadPeer) ? "KEPT +new" : "not kept");
+    text(8, y, t, true, W - 16);
+    y += 24;
+    if (!g_histCount) { text(8, y, "(no messages)", false, W - 16); return; }
+    for (int i = 0; i < 6 && i < g_histCount; i++) {
+        const HistRow& h = g_hist[g_histCount - 1 - i];
+        const char* body = h.kept && !strncmp(h.text, "[K] ", 4) ? h.text + 4 : h.text;
+        snprintf(t, sizeof(t), "%d %s %s %s", i + 1, h.kept ? "[K]" : "[ ]", h.incoming ? "<" : ">", body);
+        text(8, y, t, false, W - 16);
+        y += 22;
+    }
+    text(8, y + 6, "[K] = kept. Inbox K: all kept", false, W - 16);
+}
+
+// ---- Inbox K: the kept messages ---------------------------------------------------------
+bool g_keptOpen = false;
+constexpr int kKeptRows = 4;                     // = VIS_ROWS
+struct KeptRow { handheld::storage::KeptEntry e; char name[24]; char sub[48]; };
+KeptRow g_kept[kKeptRows];
+int g_keptN = 0, g_keptSel = 0, g_keptSkip = 0;
+uint32_t g_keptTotal = 0;
+// Delete for good: D, then a key on the top row, then one on the bottom row on the other side.
+int g_keptDel = 0;                               // 0 none, 1 first key wanted, 2 last key wanted; 10/11 unkeep
+char g_keptKey1 = 0, g_keptKey2 = 0;
+
+void keptLoad() {
+    using namespace handheld::storage;
+    g_keptN = 0;
+    g_keptTotal = 0;
+    MessageStore::Result r;
+    auto sub = g_msgStore.requestKept((uint32_t)g_keptSkip, kKeptRows);
+    if (!sub.accepted()) { toast("Store busy: try again"); return; }
+    KeptEntry e[kKeptRows];
+    size_t n = 0;
+    if (waitResult(sub.ticket, r) && r.outcome == Outcome::Committed && r.error == Error::None) {
+        n = r.length / sizeof(KeptEntry);
+        if (n > (size_t)kKeptRows) n = kKeptRows;
+        if (!g_msgStore.readPayload(sub.ticket, e, n * sizeof(KeptEntry))) n = 0;
+        g_keptTotal = r.total;
+    }
+    g_msgStore.releaseResult(sub.ticket);
+    for (size_t i = 0; i < n; i++) {
+        KeptRow& k = g_kept[g_keptN++];
+        k.e = e[i];
+        peerName(e[i].peer, k.name, sizeof(k.name));
+        k.sub[0] = 0;
+        RecordKey key;
+        memcpy(key.peer, e[i].peer, 16);
+        key.counter = e[i].counter;
+        key.incoming = e[i].incoming != 0;
+        auto rs = g_msgStore.requestRecord(key, 0, 200);
+        if (!rs.accepted()) continue;
+        MessageStore::Result rr;
+        uint8_t buf[200];
+        size_t got = 0;
+        if (waitResult(rs.ticket, rr) && rr.outcome == Outcome::Committed && rr.error == Error::None) {
+            got = rr.length < sizeof(buf) ? rr.length : sizeof(buf);
+            if (!g_msgStore.readPayload(rs.ticket, buf, got)) got = 0;
+        }
+        g_msgStore.releaseResult(rs.ticket);
+        if (got < sizeof(StoredRecordHeader)) continue;
+        StoredRecordHeader hdr;
+        memcpy(&hdr, buf, sizeof(hdr));
+        size_t off = sizeof(hdr) + hdr.titleLength;
+        if (off > got) off = got;
+        size_t clen = hdr.contentLength;
+        if (off + clen > got) clen = got - off;
+        double la = 0, lo = 0;
+        if (locParse((const char*)buf + off, clen, la, lo, nullptr)) snprintf(k.sub, sizeof(k.sub), "[loc] %.4f,%.4f", la, lo);
+        else if (!clen && hdr.fieldsLength) snprintf(k.sub, sizeof(k.sub), "[voice]");
+        else {
+            if (clen > sizeof(k.sub) - 1) clen = sizeof(k.sub) - 1;
+            memcpy(k.sub, buf + off, clen);
+            k.sub[clen] = 0;
+            for (size_t j = 0; j < clen; j++) if ((unsigned char)k.sub[j] < 32 || (unsigned char)k.sub[j] > 126) k.sub[j] = '?';
+        }
+    }
+    if (g_keptSel >= g_keptN) g_keptSel = g_keptN ? g_keptN - 1 : 0;
+    Serial.printf("[KEEP] list: %u kept, showing %d from %d\n", (unsigned)g_keptTotal, g_keptN, g_keptSkip);
+}
+
+void keptOpen() {
+    if (!keepAllowed()) return;
+    g_keptOpen = true;
+    g_keptSel = g_keptSkip = 0;
+    g_keptDel = 0;
+    keptLoad();
+    requestRedraw();
+}
+
+void keptClose() { g_keptOpen = false; g_keptDel = 0; loadRows(SCR_INBOX); requestRedraw(); }
+
+void keptDeleteNow() {
+    using namespace handheld::storage;
+    if (g_keptSel >= g_keptN) return;
+    const KeptEntry& e = g_kept[g_keptSel].e;
+    RecordKey k;
+    memcpy(k.peer, e.peer, 16);
+    k.counter = e.counter;
+    k.incoming = e.incoming != 0;
+    MessageStore::Result r;
+    const bool ok = keepRequest([&] { return g_msgStore.requestDeleteRecord(k); }, r);
+    const bool done = ok && r.outcome == Outcome::Committed && r.error == Error::None;
+    toast(done ? "Deleted for good" : "Not deleted: try again");
+    Serial.printf("[KEEP] delete #%u: %s\n", (unsigned)k.counter, done ? "deleted" : "failed");
+    keptLoad();
+    if (!g_keptN && g_keptSkip) { g_keptSkip = g_keptSkip > kKeptRows ? g_keptSkip - kKeptRows : 0; keptLoad(); }
+}
+
+void keptUnkeepNow() {
+    if (g_keptSel >= g_keptN) return;
+    const auto& e = g_kept[g_keptSel].e;
+    handheld::storage::RecordKey k;
+    memcpy(k.peer, e.peer, 16);
+    k.counter = e.counter;
+    k.incoming = e.incoming != 0;
+    MessageStore::Result r;
+    const bool ok = keepRequest([&] { return g_msgStore.requestKeep(k, false); }, r);
+    keepSay(r, ok, "No longer kept (still in the chat)");
+    keptLoad();
+    if (!g_keptN && g_keptSkip) { g_keptSkip = g_keptSkip > kKeptRows ? g_keptSkip - kKeptRows : 0; keptLoad(); }
+}
+
+void keptKey(const KeyEvent& ev) {
+    const char c = (char)toupper((unsigned char)ev.character);
+    if (g_keptDel == 1 || g_keptDel == 2) {      // delete for good: only the asked key goes on
+        const char want = g_keptDel == 1 ? g_keptKey1 : g_keptKey2;
+        if (c == want && !ev.up && !ev.fn) {
+            if (g_keptDel == 1) g_keptDel = 2;
+            else { g_keptDel = 0; keptDeleteNow(); }
+        } else {
+            g_keptDel = 0;
+            toast("Not deleted");
+        }
+        requestRedraw();
+        return;
+    }
+    if (g_keptDel == 10) {                       // no longer keep: U again
+        g_keptDel = 0;
+        if (c == 'U') keptUnkeepNow(); else toast("Still kept");
+        requestRedraw();
+        return;
+    }
+    if (ev.up || ev.fn) { keptClose(); return; }
+    if (ev.enter) {                              // open its chat
+        if (g_keptSel < g_keptN) { uint8_t peer[16]; memcpy(peer, g_kept[g_keptSel].e.peer, 16); g_keptOpen = false; openThread(peer); }
+        return;
+    }
+    switch (c) {
+        case 'T':
+            if (g_keptSel > 0) g_keptSel--;
+            else if (g_keptSkip) { g_keptSkip = g_keptSkip > kKeptRows ? g_keptSkip - kKeptRows : 0; keptLoad(); g_keptSel = g_keptN ? g_keptN - 1 : 0; }
+            break;
+        case 'V':
+            if (g_keptSel + 1 < g_keptN) g_keptSel++;
+            else if ((uint32_t)(g_keptSkip + g_keptN) < g_keptTotal) { g_keptSkip += kKeptRows; keptLoad(); g_keptSel = 0; }
+            break;
+        case 'D':
+            if (g_keptSel < g_keptN) {
+#if defined(SIMULATOR)
+                const bool left = true;          // (scripts: always Q then M)
+#else
+                const bool left = (esp_random() & 1) != 0;
+#endif
+                Serial.printf("[KEEP] delete asked: %c then %c\n", left ? 'Q' : 'P', left ? 'M' : 'Z');
+                g_keptKey1 = left ? 'Q' : 'P';   // top row, one end ...
+                g_keptKey2 = left ? 'M' : 'Z';   // ... then the bottom row, the other end
+                g_keptDel = 1;
+            }
+            break;
+        case 'U': if (g_keptSel < g_keptN) g_keptDel = 10; break;
+        default: break;
+    }
+    requestRedraw();
+}
+
+void renderKept() {
+    char hdr[48];
+    snprintf(hdr, sizeof(hdr), "Kept %u/%u", (unsigned)g_keptTotal, (unsigned)MessageTransactions::KeepMax);
+    drawHeader(hdr, g_keptSkip > 0);
+    int y = LIST_TOP;
+    if (g_keptDel == 1 || g_keptDel == 2) {
+        const KeptRow& k = g_kept[g_keptSel];
+        char t[64];
+        text(8, y, "DELETE FOR GOOD?", true, W - 16);
+        snprintf(t, sizeof(t), "%s: %.30s", k.name, k.sub);
+        text(8, y + 26, t, false, W - 16);
+        text(8, y + 52, "It cannot be brought back.", false, W - 16);
+        snprintf(t, sizeof(t), g_keptDel == 1 ? "Step 1 of 2: press %c" : "Step 2 of 2: press %c to delete", g_keptDel == 1 ? g_keptKey1 : g_keptKey2);
+        text(8, y + 90, t, true, W - 16);
+        text(8, y + 116, "Any other key: keep it.", false, W - 16);
+        drawFooter();
+        return;
+    }
+    if (!g_keptN) text(8, y + 8, "No kept messages. Chat: MIC, K.", false, W - 16);
+    for (int i = 0; i < g_keptN; i++) {
+        const KeptRow& k = g_kept[i];
+        char title[48], right[16] = "";
+        const time_t ts = (time_t)k.e.ts;
+        struct tm tmv;
+        if (ts > 1600000000 && localtime_r(&ts, &tmv)) strftime(right, sizeof(right), "%b %d", &tmv);
+        snprintf(title, sizeof(title), "%s %s", k.e.incoming ? "<" : ">", k.name);
+        listRow(y + i * ROW_H, title, k.sub, i == g_keptSel, right);
+    }
+    text(4, y + kKeptRows * ROW_H + 3, g_keptDel == 10 ? "U again: no longer kept" : "Enter=chat D=del U=unkeep", false, W - 8);
+    drawFooter();
 }
 
 // The quick replies list (over the chat, like the MIC menu).
@@ -15190,6 +15556,7 @@ void render() {
     else if (g_vmOpen)                 renderVoiceMsg();
     else if (g_webOpen)                renderWebSetup();
     else if (g_threadOpen)             renderThread();
+    else if (g_keptOpen)               renderKept();
     else if (g_entry == Entry::Name)   renderRename();
     else if (g_wizOpen)                renderWizard();
     else if (g_navOpen)                renderNav();
@@ -16235,6 +16602,8 @@ void openThread(const uint8_t peer[16]) {
     memcpy(g_threadPeer, peer, 16);
     g_threadOpen = true;
     g_tmenuOpen = false;
+    g_keepPgOpen = false;
+    g_lostNote[0] = 0;          // seen: the Inbox stops saying it
     g_txStr[0] = 0;
     loadHistory(peer);
     startEntry(Entry::Message);
@@ -16263,6 +16632,7 @@ void startNameEntry(const uint8_t peer[16]) {
 }
 
 void goScreen(ScreenId s) {
+    g_keptOpen = false;
     // Picking who gets a contact card: Contacts and Peers both offer people; anything else cancels.
     if (g_shareActive && (s == SCR_CONTACTS || s == SCR_PEERS)) {
         if (s == SCR_PEERS) g_peersHeardMin = 0;       // picking who gets it: everyone
@@ -17013,6 +17383,9 @@ void browseKey(const KeyEvent& ev) {
         case 'G':                                   // Contacts: the groups
             if (g_screen == SCR_CONTACTS && !g_shareActive) grpOpenList();
             break;
+        case 'K':                                   // Inbox: the kept messages
+            if (g_screen == SCR_INBOX && !g_shareActive) keptOpen();
+            break;
         case 'L':                                   // lists: locate (type to filter)
             if (g_screen == SCR_PEERS && g_peersHeardMin) { g_peersHeardMin = 0; loadRows(SCR_PEERS); }   // find: in everyone
             if (isListScreen(g_screen)) startEntry(Entry::Search, g_filter);
@@ -17362,6 +17735,7 @@ void handleKey(const KeyEvent& ev) {
     if (g_vmOpen) { vmKey(ev); return; }
     if (g_webOpen) { webKey(ev); return; }
     if (g_threadOpen && g_tmenuOpen) { tmenuKey(ev); return; }
+    if (g_keptOpen && !g_threadOpen && !g_menuOpen) { keptKey(ev); return; }
     if (g_wizOpen && !entryActive()) { wizKey(ev); return; }   // setup wizard (^ = step back)
     if (ev.up) { goBack(); return; }                          // lone Shift = ^
     if (g_menuOpen) { menuKey(ev); return; }
@@ -19462,6 +19836,21 @@ void codecSelfTest() {
 #endif
 }
 
+// Over-air text compression (WireText.h; S.11.8, console "airpack on|off"). OFF by default:
+// other LXMF apps cannot read packed texts. Receiving always unpacks. NVS rs_msg "airpack".
+void airPackSet(bool on) {
+    wiretext::setEnabled(on);
+    Preferences p;
+    if (p.begin("rs_msg", false)) { p.putBool("airpack", on); p.end(); }
+    Serial.printf("[MSG] over-air compression %s\n", on ? "on" : "off");
+}
+void airPackLoad() {
+    Preferences p;
+    bool on = false;
+    if (p.begin("rs_msg", true)) { on = p.getBool("airpack", false); p.end(); }
+    wiretext::setEnabled(on);
+}
+
 // "drain [minutes]": run the battery down faster on purpose (for learning the empty point or a
 // capacity, without waiting a day): both CPU cores busy, the key light on, the radio kept
 // awake. Nothing is sent on the air for it. "drain 0" stops it; a restart or USB power stops it.
@@ -19485,6 +19874,34 @@ void drainSet(bool on, uint32_t minutes) {
     if (on) g_kb.backlightOn(); else if (!(g_cfg.kbLight && g_pwEff.keyLight)) g_kb.backlightOff();
     Serial.printf("[BAT] drain %s%s\n", on ? "on" : "off", on && minutes ? " (for a while)" : "");
 }
+// The message store at a low battery: it moves no records to make room (a cut in the middle
+// of that costs more than one refused message). Below 5 % and not on USB.
+void lowBatStoreTick() {
+    static bool on = false;
+    const bool want = g_bat.valid && !g_bat.usb && g_bat.pct >= 0 && g_bat.pct < 5;
+    if (want == on) return;
+    on = want;
+    handheld::storage::MessageTransactions::setLowBattery(on);
+    Serial.printf("[MSGSTORE] low battery mode %s\n", on ? "on" : "off");
+}
+
+// Once, when the store is up: the journal's lost message, if any.
+void lostNoteTick() {
+    static bool done = false;
+    if (done || !g_storeReady) return;
+    done = true;
+    auto& ps = handheld::storage::MessageTransactions::packedStats();
+    if (!ps.lost) return;
+    char nm[24] = "";
+    if (ps.lostKnown) peerName(ps.lostPeer, nm, sizeof(nm));
+    if (!ps.lostKnown) snprintf(g_lostNote, sizeof(g_lostNote), "Power cut: a message was lost");
+    else if (ps.lostIncoming) snprintf(g_lostNote, sizeof(g_lostNote), "Power cut: lost 1 from %.14s", nm);
+    else snprintf(g_lostNote, sizeof(g_lostNote), "Power cut: lost 1 to %.14s", nm);
+    toast("%s", g_lostNote);
+    Serial.printf("[MSGSTORE] notice: %s\n", g_lostNote);
+    requestRedraw();
+}
+
 void drainTick() {
     if (!g_drainOn) return;
     if (g_bat.usb || (g_drainUntil && (int32_t)(millis() - g_drainUntil) >= 0)) { drainSet(false, 0); return; }
@@ -19594,7 +20011,7 @@ void intMapCommand(const char* a) {
         have -= oldSize < have ? oldSize : have;
         const uint64_t total = g_flash.totalBytes(), used = g_flash.usedBytes();
         if (have + size > kIntMapMaxBytes) { Serial.println("[INTMAP] err more than the map allowance"); return; }
-        if (!total || (used + size) * 100 > total * 60) { Serial.println("[INTMAP] err storage too full (messages come first)"); return; }
+        if (!total || used + size + kIntMapKeepFree > total) { Serial.println("[INTMAP] err storage too full (messages come first)"); return; }
         if (!g_flash.ensureDir(kIntMapRoot)) { Serial.println("[INTMAP] err folder"); return; }
         g_flash.remove(tmp);
         g_imW = g_flash.openFile(tmp, FILE_WRITE);
@@ -20075,6 +20492,8 @@ void handleSerialLine(char* p) {
     }
     if (!strcmp(p, "intmap") || !strncmp(p, "intmap ", 7)) { intMapCommand(p + 6); return; }
     if (!strcmp(p, "codectest")) { codecSelfTest(); return; }
+    if (!strcmp(p, "airpack on") || !strcmp(p, "airpack off")) { airPackSet(p[9] == 'n'); return; }
+    if (!strcmp(p, "airpack")) { Serial.printf("[MSG] over-air compression %s\n", wiretext::enabled() ? "on" : "off"); return; }
     if (!strcmp(p, "drain") || !strncmp(p, "drain ", 6)) {
         const long m = p[5] ? atol(p + 6) : -1;
         if (m == 0) drainSet(false, 0);
@@ -21655,6 +22074,8 @@ void watchBattery() {
     lowBatTick();
     emptyBatteryTick();
     drainTick();
+    lowBatStoreTick();
+    lostNoteTick();
     contactTick();
     if (g_idleActive) return;
     const bool changed = chg != g_bat.charging || usb != g_bat.usb || wasValid != g_bat.valid ||

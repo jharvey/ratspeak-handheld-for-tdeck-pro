@@ -160,6 +160,14 @@ bool Log::read(Loc loc, uint8_t* kind, uint8_t* buf, size_t cap, size_t* n) {
     return true;
 }
 
+size_t Log::length(Loc loc) {
+    uint8_t h[kHead];
+    const size_t size = fs_.size(loc.seg);
+    if (!open_ || loc.off + kHead > size || fs_.read(loc.seg, loc.off, h, kHead) != kHead) return 0;
+    const size_t n = (size_t)h[0] | (size_t)h[1] << 8;
+    return n > kMaxPayload || loc.off + kHead + n > size ? 0 : kHead + n;
+}
+
 bool Log::visitOldest(Visit visit, void* ctx) {
     if (!open_ || n_ < 2) return false;
     const Stats keep = st_;

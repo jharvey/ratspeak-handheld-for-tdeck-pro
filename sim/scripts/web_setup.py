@@ -409,7 +409,15 @@ def main():
             sim.keys("^", "^", "M", "S", "7", "V", "V", "V", "V", "V", "V", "V", "V", "V", "~")
             st["pin"] = sim.expect(r"\[WEB\] code (\d{8})", 20).group(1)
             b = raw(("GET / HTTP/1.1\r\nHost: %s\r\n\r\n" % HOST).encode())
-            assert b.startswith(b"HTTP/1.1 200") and b"RatSpeak setup" in b and b.rstrip().endswith(b"</html>"), b[:200]
+            head, _, gz = b.partition(b"\r\n\r\n")
+            assert b.startswith(b"HTTP/1.1 200") and b"Content-Encoding: gzip" in head, b[:300]
+            import gzip as _gz
+            page = _gz.decompress(gz)
+            src = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "src", "boards", "tdeck_Pro",
+                               "remote", "WebPage.inc")
+            want = re.fullmatch(r'\s*R"rsweb\((.*)\)rsweb"\s*', open(src, encoding="utf-8", newline="").read(), re.S).group(1)
+            assert page == want.encode("utf-8"), "the served page is not WebPage.inc: run tools/web_gzip.py"
+            assert b"RatSpeak setup" in page and page.rstrip().endswith(b"</html>"), page[:200]
             assert b"Content-Security-Policy: default-src 'none'" in b and b"Access-Control" not in b
         G.step(1, "off until opened from M, S, 7, row 10; serves the page", s1)
 
