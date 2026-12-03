@@ -783,6 +783,25 @@ to the card.
 **M**, **S**, **7**, row 5 (Identities): make a new identity (a new address), switch between
 saved ones, or erase one. Each step asks for **Enter** twice and restarts the radio.
 
+### 4.20b Maps over WiFi
+
+A radio with an SD card can fetch map packs over WiFi from the remote-console relay (4.11, row
+12; it must be set up there first), at home or through the internet relay (a phone's hotspot):
+**Settings > Storage, row 9** (M.S.11.9) **Maps over WiFi**, **Enter** starts, **Enter** again stops.
+The row shows how far it is. It fetches only what the card does not have yet, checks every file
+and writes it under a temporary name first, so stopping, a dropped connection or running out of
+battery leaves nothing half done; starting again carries on. The relay serves one radio at a
+time; another one is told to try later. About 100 KB a second at home: a home area (1 to 1.5 GB)
+takes a few hours, the whole US at zoom 3 to 15 (27 GB) a day or more, so for that a card reader
+on a PC is quicker. A radio without a card gets its area map in its own storage instead
+(`tools/maptiles/area_send.py`). Console: `mapnet start` (the relay's first set), `mapnet <set>`,
+`mapnet status`, `mapnet stop`.
+
+On the relay machine the sets are folders (or links to folders, e.g. on the NAS) in
+`~/rscon/maps/`, each holding `packs/<z>/<X>/<Y>.rmp` as on a card. The relay keeps each set's
+file list with checksums next to it and makes it again when files change (the first time for a
+big set takes a while).
+
 ### 4.21 Update the firmware from the SD card
 
 1. On a PC copy the new `.bin` into the folder `firmware` on the card.
