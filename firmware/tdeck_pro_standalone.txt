@@ -1,8 +1,8 @@
-build 2026-12-03T10:20_830d63b
+build 2026-12-03T11:08_839cd32
 env tdeck_pro_standalone
-source 830d63bc89c07adfc1cea8fd32039421036dc9b7
-built 2026-12-03 10:20 on kicad-vm (tools/vm_build.py)
-size 3989580
-sha256 cea4f1cb946be5cb312d3a6952240b33cc1c08282f1e4429c73d1226a3acfc96
+source 839cd3241770008a08c9ce47a6688983ed95e615
+built 2026-12-03 11:09 on kicad-vm (tools/vm_build.py)
+size 3996556
+sha256 1f781e824ec99ef21f7c9e70c22a6935b91a9c5796f37c101dace68e572fc0e5
 uncommitted changes in the build:
   none
