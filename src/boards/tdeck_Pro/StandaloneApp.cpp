@@ -1041,6 +1041,21 @@ bool readBattery() {
     g_bat.usb = usb;
     g_bat.full = chargeDone;
     g_bat.valid = true;
+    // Trend line every 5 min (and the first reading after a start): what the % was made from,
+    // so a jump or a drift can be traced afterwards in the relay / soak logs, across restarts
+    // (owner 2026-12-03: 17CC read 19 % before an update and 49 % after it).
+    static uint32_t s_trendAt = 0;
+    if (!s_trendAt || millis() - s_trendAt >= 300000UL) {
+        s_trendAt = millis() | 1;
+        const float fullT = fcc * g_fullSoc / 100.0f;
+        const int loadT = avgMa < 0 ? -avgMa : 0;
+        Serial.printf("[BAT] trend shown %d unscaled %d gauge %.1f volt %.1f | %.3f V %d mA rem %u fcc %u raw %d "
+                      "fullcal %u empty %u usable %u%s usb %d chg %d done %d\n",
+                      s_shownPct, g_pctUnscaled, raw >= 0 && fcc >= 500 ? gaugePct(rem, fullT) : -1.0f,
+                      loadedPct(volts + (loadT - 90) * 0.00015f), volts, (int)avgMa, (unsigned)rem, (unsigned)fcc,
+                      raw, (unsigned)g_fullSoc, (unsigned)g_emptyPct, (unsigned)g_useMah, g_useLearned ? "m" : "d",
+                      (int)usb, (int)charging, (int)chargeDone);
+    }
     return true;
 }
 
