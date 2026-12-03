@@ -4,6 +4,7 @@
 #include "protocol/RustEntropy.h"
 #include "protocol/RustWire.h"
 #include "hal/PeerClock.h"
+#include "protocol/AnnounceStamp.h"
 #include "reticulum/IdentityManager.h"
 #include "reticulum/AnnounceManager.h"
 #include "storage/FlashStore.h"
@@ -585,6 +586,31 @@ ProtocolRuntime::AnnounceResult ProtocolRuntime::emitAnnounce(const uint8_t* app
                                                        haveRatchet ? ratchet : nullptr,
                                                        appData, len,
                                                        out, sizeof(out), &outLen, annDest);
+    // Reticulum 1.6 stamp (AnnounceStamp.h): with one for this destination, the announce is built
+    // again with it at the end of the app_data (signed with it). Without: the search starts.
+    bool stamped = false;
+    if (st == RS_HANDHELD_OK && outLen >= 74) {
+        uint8_t ext[annstamp::kExtLen];
+        if (annstamp::ext(annDest, ext) && len + sizeof(ext) <= APP_DATA_MAX) {
+            uint8_t app[APP_DATA_MAX];
+            if (len) memcpy(app, appData, len);
+            memcpy(app + len, ext, sizeof(ext));
+            RustEntropy::fill(rngSeed, sizeof(rngSeed));
+            size_t out2 = 0;
+            uint8_t dest2[16];
+            if (rs_handheld_rns_announce(_ctx, rngSeed, wireValue, haveRatchet ? ratchet : nullptr, app,
+                                         len + sizeof(ext), out, sizeof(out), &out2, dest2) == RS_HANDHELD_OK &&
+                !memcmp(dest2, annDest, 16)) {
+                outLen = out2;
+                stamped = true;
+            } else {
+                st = rs_handheld_rns_announce(_ctx, rngSeed, wireValue, haveRatchet ? ratchet : nullptr, appData, len,
+                                              out, sizeof(out), &outLen, annDest);   // (as before, unstamped)
+            }
+        } else {
+            annstamp::note(annDest, out);
+        }
+    }
     secureZero(rngSeed, sizeof(rngSeed));
     secureZero(ratchet, sizeof(ratchet));
     if (st != RS_HANDHELD_OK) {
@@ -616,9 +642,9 @@ ProtocolRuntime::AnnounceResult ProtocolRuntime::emitAnnounce(const uint8_t* app
                                  _clock.nowMs(), responseLease);
     }
     _lastAnnounceMs = millis();
-    Serial.printf("[RUST] announce TX %u bytes app=%u%s%s\n", (unsigned)rawLen, (unsigned)len,
+    Serial.printf("[RUST] announce TX %u bytes app=%u%s%s%s\n", (unsigned)rawLen, (unsigned)len,
                   pathResponse ? " (path-response)" : "",
-                  haveRatchet ? " ratcheted" : " base-key fallback");
+                  haveRatchet ? " ratcheted" : " base-key fallback", stamped ? " stamped" : "");
 #ifdef PROTOCOL_PACKET_TRACE
         // Optional serial diagnostic (-DPROTOCOL_PACKET_TRACE): emit the raw
         // on-wire announce as hex so an offline Python RNS validator can byte-check

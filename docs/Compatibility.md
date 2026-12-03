@@ -13,6 +13,23 @@ us.
 | **Text** | arrives as a readable text message only |
 | **No** | does not work |
 
+## Reticulum 1.6 networks (announce stamps)
+
+From Reticulum 1.6 on, a node ignores an announce that carries no **stamp** (a small proof of
+work) unless it is set up otherwise. This firmware stamps its announces (from 3 December 2026):
+each radio finds its stamp once, keeps it, and adds it to every announce from then on. Until it
+has one, it announces without (as before), and newer Reticulum nodes (Sideband, NomadNet,
+MeshChat on Reticulum 1.6) do not see it.
+
+- **Yes** (checked against Reticulum 1.6.2 over WiFi): a stamped announce is accepted with the
+  default settings, the route to the radio is learned, and messages go both ways.
+- A radio finds its stamp by itself a little at a time (minutes on USB power, longer on battery),
+  or a PC finds it in seconds and gives it to the radio:
+  `python3 tools/stamp_for.py <radio name>` on the relay machine. Console `stamp` says where it is.
+- Not done yet: stamps on path requests and on links to Reticulum 1.6 nodes that ask for them
+  (messages to such a node work once its announce is heard; a message sent over a link may not).
+  Upstream RatSpeak Handheld has all of this since its version 2.3.6.
+
 ## In short
 
 | Works with | Messages | Contacts | Groups | Location | Markers | Voice |

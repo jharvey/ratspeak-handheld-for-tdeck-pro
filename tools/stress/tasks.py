@@ -537,7 +537,7 @@ def main():
         while done < a.fill:                       # nearly full: the oldest are pushed out already
             n = min(400, a.fill - done)
             st = link.mark()
-            link.send("msgfill %d 40 %d 1 0 0 %d" % (n, lens[(done // 400) % 4], 10 + (done // 400) % 3))
+            link.send("msgfill %d 40 %d 1 0 0 %d 1" % (n, lens[(done // 400) % 4], 10 + (done // 400) % 3))
             x, _ = link.wait(r"\[FILL\] saved (\d+), failed (\d+).*flash (\d+) of", 600, st)
             if not x:
                 sys.exit("fill: no answer")

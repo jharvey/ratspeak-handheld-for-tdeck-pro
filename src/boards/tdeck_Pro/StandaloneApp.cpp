@@ -60,6 +60,7 @@
 #include "protocol/LxmfFields.h"
 #include "protocol/WireText.h"
 #include "protocol/RustEntropy.h"
+#include "protocol/AnnounceStamp.h"
 #include "util/AnnounceData.h"
 
 // Shown on the boot screen and in Settings (bump with each release to the units).
@@ -18518,6 +18519,7 @@ void powerTick() {
     digitPendTick();
     gpsSkyTick();
     fieldLogTick();
+    annstamp::tick(g_bat.usb ? 4000 : 1500);   // Reticulum 1.6 announce stamp, a little at a time
     chessTick();
     txLateTick();
     markReadTick();
@@ -20589,6 +20591,28 @@ void handleSerialLine(char* p) {
     if (!strcmp(p, "codectest")) { codecSelfTest(); return; }
     if (!strcmp(p, "airpack on") || !strcmp(p, "airpack off")) { airPackSet(p[9] == 'n'); return; }
     if (!strcmp(p, "airpack")) { Serial.printf("[MSG] over-air compression %s\n", wiretext::enabled() ? "on" : "off"); return; }
+    if (!strcmp(p, "stamp material")) {           // for tools/stamp_for.py
+        uint8_t m[90];
+        if (!annstamp::material(m)) { Serial.println("[STAMP] material: none yet (announce first)"); return; }
+        char hx[181];
+        for (int i = 0; i < 90; i++) snprintf(hx + 2 * i, 3, "%02x", m[i]);
+        Serial.printf("[STAMP] material %s\n", hx);
+        return;
+    }
+    if (!strncmp(p, "stamp set ", 10) && strlen(p) == 10 + 2 * annstamp::kStampLen) {
+        uint8_t s[annstamp::kStampLen];
+        for (size_t i = 0; i < sizeof(s); i++) { unsigned v = 0; sscanf(p + 10 + 2 * i, "%2x", &v); s[i] = (uint8_t)v; }
+        Serial.println(annstamp::set(s) ? "[STAMP] set: good, kept; announces carry it from now on"
+                                        : "[STAMP] set: refused (not a stamp for this radio)");
+        return;
+    }
+    if (!strcmp(p, "stamp") || !strcmp(p, "stamp forget")) {   // Reticulum 1.6 announce stamp (AnnounceStamp.h)
+        if (p[5]) annstamp::forget();
+        char s[96];
+        annstamp::status(s, sizeof(s));
+        Serial.println(s);
+        return;
+    }
     if (!strncmp(p, "airpack peer ", 13) && strlen(p) >= 13 + 32) {
         // airpack peer <hex> [forget]: did its announce say it reads packed text? (forget: test)
         uint8_t h[16];
@@ -21842,8 +21866,10 @@ void handleSerialLine(char* p) {
         // Stops at the first failed save and prints flash use.
         using namespace handheld::storage;
         // "first" (7th): number of the first fake sender (their address: f0 x 14, then 2 bytes).
-        int count = 0, peers = 4, bytes = 200, unread = 0, outStatus = 0, ageS = 0, first = 0;
-        sscanf(p + 8, "%d %d %d %d %d %d %d", &count, &peers, &bytes, &unread, &outStatus, &ageS, &first);
+        // "words" (8th, 1): everyday words and numbers instead of x's, different in every message,
+        // so the store's text packing gets real work and the store fills as with real messages.
+        int count = 0, peers = 4, bytes = 200, unread = 0, outStatus = 0, ageS = 0, first = 0, words = 0;
+        sscanf(p + 8, "%d %d %d %d %d %d %d %d", &count, &peers, &bytes, &unread, &outStatus, &ageS, &first, &words);
         const bool outgoing = outStatus >= 1 && outStatus <= 6;
         peers = peers < 1 ? 1 : (peers > 5000 ? 5000 : peers);
         bytes = bytes < 1 ? 1 : (bytes > 3000 ? 3000 : bytes);
@@ -21863,6 +21889,19 @@ void handleSerialLine(char* p) {
             rq.hasMessageId = true; rq.timestamp = (double)time(nullptr) - ageS + i * 0.001;
             rq.status = outgoing ? (uint8_t)outStatus : (uint8_t)LXMFStatus::DELIVERED; rq.read = outgoing || !unread;
             rq.contentLength = (uint16_t)bytes;
+            if (words) {
+                static const char* kW[] = {"on", "my", "way", "at", "the", "gate", "home", "safe", "call", "me", "need",
+                                           "water", "see", "you", "road", "closed", "battery", "low", "meet", "trail",
+                                           "camp", "north", "ridge", "creek", "car", "park", "late", "ok", "copy", "wait"};
+                body.clear();
+                while (body.size() < (size_t)bytes) {
+                    const uint32_t r = esp_random();
+                    if (r % 7 == 0) body += std::to_string(r % 1000);
+                    else body += kW[r % 30];
+                    body += (r >> 8) % 9 == 0 ? ". " : " ";
+                }
+                body.resize(bytes);
+            }
             auto sub = g_msgStore.requestSave(rq, nullptr, body.data());
             MessageStore::Result r;
             const bool done = sub.accepted() && waitResult(sub.ticket, r, 2000);
