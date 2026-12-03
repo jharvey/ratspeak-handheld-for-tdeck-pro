@@ -433,6 +433,9 @@ hour: about two hours for a full charge), because fast charging ages the battery
 **Fast charge** switches to about 1.5 A for one charge, when you are in a hurry; it goes back
 to gentle by itself when that charge is done. Storage always charges gently.
 
+**Empty point:** when the radio switches itself off with an empty battery, it remembers the %
+it showed then and from then on reads that point as 0 %, so the last stretch is honest (row 17).
+
 **From Home Assistant:** with "Sensors for HA" on (**M**, **S**, **3**, the Home Assistant rows), the
 radio also offers a list **Charge to** in Home Assistant: Full, Long life, Storage, and "Full once,
 then Long life". Pick from a dashboard, an automation or by voice.
@@ -783,7 +786,7 @@ row 5); in Minimal only row 1 (Mode) is there.
 | 4 | **Screen & I/O** | 1 Theme (White paper / Black ink) · 2 Idle splash · 3 Key backlight |
 | 4.2 | Idle splash | 1 Off · 2 On, no password · 3 On + password · 4 Timeout (10-99999 s) · 5 Set / Change password · 6 Remove password · 7 Lock now · 8 Idle screen · 9 If-found details · 10 If found: my address shown / hidden |
 | 5 | **Power** | 1 Full power · 2 Balanced · 3 Eco · 4 Saver · 5 Ultra-low · 6 On demand · 7 Check-in (and its schedule) · 8 Custom · 9 Energy monitor · 10 Full power on USB · 11 Standby when idle · 12 Standby after · 13 Switch off (storage; daily contact) · 14 Now · 15 Battery draw · 16 Capacity the times use |
-| 6 | **Battery** | 1 Voltage · 2 Charge · 3 Avg current · 4 Status · 5 USB power · 6 Gauge flags · 7 Capacity · 8 Battery log · 9 Full-charge cal · 10 Reset calibration · 11 Time left (measured) · 12 Low-battery notice · 13 Learned capacity · 14 Charge to · 15 Full charge once · 16 Fast charge |
+| 6 | **Battery** | 1 Voltage · 2 Charge · 3 Avg current · 4 Status · 5 USB power · 6 Gauge flags · 7 Capacity · 8 Battery log · 9 Full-charge cal · 10 Reset calibration · 11 Time left (measured) · 12 Low-battery notice · 13 Learned capacity · 14 Charge to · 15 Full charge once · 16 Fast charge · 17 Empty point |
 | 7 | **Identity** | 1 Address 1-16 · 2 Display name · 3 Address 17-32 · 4 Announce ID · 5 Identities · 6 Run setup wizard · 7 Share all contacts · 8 Export contacts (SD) · 9 Import contacts (SD) · 10 Phone / PC setup page |
 | 8 | **LoRa** (Advanced) | 1 Radio · 2 Frequency · 3 Link preset (Long Fast, Long Slow, Medium, Fast Short) · 4 Last RSSI · 5 Last SNR · 6 Range test · 7 Relay for others |
 | 9 | **Alerts** | 1 Beep on message · 2 Vibrate on message · 3 Volume · 4 Test alert · 5 Arrival alerts · 6 Quiet hours · 7 SOS sends to · 8 SOS button (hold 3 s) |

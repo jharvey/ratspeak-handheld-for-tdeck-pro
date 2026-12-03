@@ -30,6 +30,17 @@ serial chglimit 1
 expect 3000 [BAT] charge limit: Long life (about 80%), 4.048 V
 serial chglimit gentle
 expect 3000 [BAT] charging speed: gentle, up to 0.70 A
+# The learned empty point reads 0 %: at 12 % learned, 56 % shows as 50 %.
+usb off
+battery 56
+serial chglimit empty 12
+expect 3000 [BAT] empty point = 12%
+wait 3000
+serial chglimit
+expect 3000 [BAT] now 50%
+serial chglimit empty 0
+expect 3000 [BAT] empty point = 0%
+usb on
 # Long life: 91 days after the last full charge the next charge goes to 100 % by itself.
 serial chglimit due
 expect 3000 [BAT] last full charge: 181 days ago

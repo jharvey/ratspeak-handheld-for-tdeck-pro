@@ -640,6 +640,13 @@ int chargerReadReg(uint8_t reg) {
 // 100% (the charger terminates first), so its SOC tops out ~85%. Each device learns
 // the raw gauge SOC at a real charge-done and scales by it. Stored per device in NVS.
 uint8_t g_fullSoc = 100;          // raw gauge SOC that means "full" (30..100)
+// The empty end (owner, 2026-12-02: TDP-179C and TDP-17CC switched off empty while they showed
+// 10 and 12 %). When the radio switches itself off with an empty battery, the % it showed then
+// is remembered (NVS rs_bat "emptyPct", the mean of the last ones, 0..30), and from then on the
+// scale is stretched so that point reads 0 %: shown = (p - e) x 100 / (100 - e).
+uint8_t g_emptyPct = 0;
+int g_pctUnscaled = -1;                  // the % before that stretch (what is learned from)
+void saveEmptyCal(uint8_t v);
 
 // Charge limit (Settings > Battery > "Charge to"): how full the charger fills the battery.
 // A lithium cell ages mostly while it sits at full voltage, so stopping lower gives it a much
@@ -687,6 +694,7 @@ void loadBatteryCal() {
     uint8_t v = p.getUChar("fullSoc", 100);
     p.end();
     g_fullSoc = (v >= 30 && v <= 100) ? v : 100;     // same range as learnFullCharge (42 on TDP-179C)
+    if (p.begin("rs_bat", true)) { const uint8_t e = p.getUChar("emptyPct", 0); p.end(); g_emptyPct = e <= 30 ? e : 0; }
     if (p.begin("rs_bat", true)) {
         g_chargeLimit = p.getUChar("chgLim", kChargeLimitDefault);
         g_chargeOnce = p.getUChar("chgOnce", 0) != 0;
@@ -698,6 +706,13 @@ void loadBatteryCal() {
     }
     if (g_chargeLimit > 2) g_chargeLimit = kChargeLimitDefault;
     Serial.printf("[BAT] full-charge cal = %u%%\n", (unsigned)g_fullSoc);
+}
+
+void saveEmptyCal(uint8_t v) {
+    g_emptyPct = v <= 30 ? v : 30;
+    Preferences p;
+    if (p.begin("rs_bat", false)) { p.putUChar("emptyPct", g_emptyPct); p.end(); }
+    Serial.printf("[BAT] empty point = %u%% (it reads 0%% from now on)\n", (unsigned)g_emptyPct);
 }
 
 void saveBatteryCal(uint8_t v) {
@@ -983,6 +998,9 @@ bool readBattery() {
     s_prevUsb = usb;
     s_first = false;
 #endif
+    g_pctUnscaled = pct;
+    if (g_emptyPct && pct >= 0 && pct < 100)                // the learned empty point reads 0 %
+        pct = constrain((pct - (int)g_emptyPct) * 100 / (100 - (int)g_emptyPct), 0, 99);
     if (chargeDone) pct = 100;    // charger says full: it is full
 
 #if defined(SIMULATOR)
@@ -5774,6 +5792,8 @@ void buildSettingsRows(Page p) {
         }
         srow(RK_TOGGLE, "Fast charge", "%s", g_chargeLimit == 2 ? "- (Storage charges gently)"
                                             : g_chargeFast ? "ON: about 1.5 A, until this charge is done" : "OFF: gentle, about 0.7 A");
+        srow(RK_INFO, "Empty point", g_emptyPct ? "%u%% (learned: reads 0%%)" : "not learned yet (once empty)",
+             (unsigned)g_emptyPct);
         break;
 
     case PG_OFF: {
@@ -15853,6 +15873,13 @@ void drawBootSplash() {
     Serial.printf("[BAT] empty (%.2f V, no USB): %s, switching off until USB\n", g_bat.volts,
                   redraw ? "drawing the idle screen" : "the panel already shows it");
     if (!early) useLearn();
+    // The % shown just now is where this battery is really empty: learn it (the mean of the
+    // last ones; one reading moves it half way). Not from a start-up check (early): no settled %.
+    if (!early && g_pctUnscaled >= 0) {
+        const int seen = g_pctUnscaled > 30 ? 30 : g_pctUnscaled;
+        const int learned = g_emptyPct ? (g_emptyPct + seen + 1) / 2 : seen;
+        if (learned != g_emptyPct) saveEmptyCal((uint8_t)learned);
+    }
     soakLog("EMPTY %.3fV %d%%: switching off until USB", g_bat.volts, g_bat.pct);
     Serial.flush();
     bootNvsSetU8("empty", 1);
@@ -20027,6 +20054,7 @@ void handleSerialLine(char* p) {
         if (p[8] && p[9] >= '0' && p[9] <= '2') chargeLimitSet((uint8_t)(p[9] - '0'));
         else if (!strcmp(p, "chglimit once")) chargeOnceSet(true, false);
         else if (!strcmp(p, "chglimit fast")) chargeFastSet(true);
+        else if (!strncmp(p, "chglimit empty ", 15)) saveEmptyCal((uint8_t)atoi(p + 15));   // test / reset: 0
         else if (!strcmp(p, "chglimit gentle")) chargeFastSet(false);
         else if (!strcmp(p, "chglimit drain")) chargeDrainSet(!g_chargeDrain);   // test: the run-down, on / off
         else if (!strcmp(p, "chglimit leave")) chargeLeaveOrOnce();
