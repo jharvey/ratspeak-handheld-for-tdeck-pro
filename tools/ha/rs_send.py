@@ -6,7 +6,9 @@ Reticulum runs here, on a normal computer on the same network as the radios (the
 Reticulum identity and shows up on the radios as a contact named "Home Assistant" (--name).
 
 Needs the Reticulum and LXMF Python packages (pip install rns lxmf), Python 3.9+.
-STATUS (2026-12-03): written, NOT yet tested against the radios.
+Tested 2026-12-03 (rns 1.6.2, lxmf 1.3.2, VM on the radios' WiFi): both ways, delivery confirmed.
+Use "serve": it keeps running and hears the radios' announces (they announce every few minutes);
+a one-off "send" only works if the radio announces within its 30 s.
 
 One message:
     python3 rs_send.py send <radio's address, 32 hex> "Front door opened"
@@ -61,6 +63,11 @@ class Sender:
         if not os.path.exists(os.path.join(cfg, "config")):
             os.makedirs(cfg, exist_ok=True)
             open(os.path.join(cfg, "config"), "w").write(RNS_CONFIG)
+        # Reticulum 1.6 drops announces without a stamp (proof of work) by default; RatSpeak radios
+        # do not stamp theirs (yet), so this sender would never learn the way to them. Off here.
+        if hasattr(RNS.Transport, "STAMPS_ENFORCED"):
+            RNS.Transport.STAMPS_ENFORCED = False
+            RNS.Transport.LR_STAMPS_ENFORCED = False
         self.rns = RNS.Reticulum(configdir=cfg)
         idp = os.path.join(home, "identity")
         if os.path.exists(idp):
