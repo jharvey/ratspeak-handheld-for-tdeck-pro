@@ -874,7 +874,7 @@ void RustLxmfEngine::onDataFrame(const rs_handheld_local_frame_t& f, uint8_t ifa
         view.fields = audio;
     if (msg.fields_len && msg.fields_len <= sizeof(msg.fields))   // Sideband telemetry: position / battery
         handheld::lxmf::noteTelemetry(msg.source_hash, msg.fields, msg.fields_len);
-    if (msg.timestamp > 0) peerclock::note((uint32_t)msg.timestamp, peerclock::MESSAGE);
+    if (msg.timestamp > 0) peerclock::note((uint32_t)msg.timestamp, peerclock::MESSAGE, msg.source_hash, true);   // (validated)
     _incoming.accept(view, seed);
 }
 
@@ -915,7 +915,7 @@ RustIncomingDelivery::ReceiveResult RustLxmfEngine::onDirectPayload(
         view.fields = audio;
     if (parsed.fields_len && parsed.fields_offset <= len && parsed.fields_len <= len - parsed.fields_offset)
         handheld::lxmf::noteTelemetry(parsed.source_hash, packed + parsed.fields_offset, parsed.fields_len);
-    if (parsed.timestamp > 0) peerclock::note((uint32_t)parsed.timestamp, peerclock::MESSAGE);
+    if (parsed.timestamp > 0) peerclock::note((uint32_t)parsed.timestamp, peerclock::MESSAGE, parsed.source_hash, true);
     return _incoming.accept(view, seed);
 }
 

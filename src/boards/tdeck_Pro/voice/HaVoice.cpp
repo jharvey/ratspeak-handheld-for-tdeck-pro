@@ -77,6 +77,8 @@ uint8_t* g_txPlain = nullptr;  // sendMessage: before encryption
 uint8_t* g_rxPlain = nullptr;  // onNoiseFrame: after decryption
 size_t g_rxLen = 0;
 bool g_vaSubscribed = false;
+uint32_t g_lastRxMs = 0;       // the connection sent something (HA pings every ~20 s when idle)
+constexpr uint32_t kLiveMs = 60000;
 
 // Noise state (responder).
 uint8_t g_h[32], g_ck[32], g_k[32];
@@ -848,6 +850,16 @@ void tick(bool wifiUp, bool enabled, const char* deviceName, const char* keyB64)
     }
     if (g_server->hasClient()) {
         WiFiClient c = g_server->available();
+        // A connection that has finished its handshake and still talks is kept: a newcomer could
+        // be anyone on the network, and taking its place would cut Home Assistant off. A real
+        // reconnect comes after the old connection was closed or has gone quiet (no ping for 60 s).
+        const bool live = g_client && g_client.connected() && (g_conn == Conn::Ready || g_conn == Conn::Plain) &&
+                          millis() - g_lastRxMs < kLiveMs;
+        if (live) {
+            Serial.printf("[HAV] connection from %s refused: Home Assistant is connected\n", c.remoteIP().toString().c_str());
+            c.stop();
+            return;
+        }
         if (g_client && g_client.connected()) closeConn("HA reconnected");
         g_client = c;
         g_client.setNoDelay(true);
@@ -866,6 +878,7 @@ void tick(bool wifiUp, bool enabled, const char* deviceName, const char* keyB64)
         const int got = g_client.read(g_rx + g_rxLen, room);
         if (got <= 0) break;
         g_rxLen += got;
+        g_lastRxMs = millis();
         processRx();
     }
     runTick();

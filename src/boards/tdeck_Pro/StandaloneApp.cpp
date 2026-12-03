@@ -142,6 +142,7 @@ void soakToggle();
 bool fieldLogOn();
 void fieldLogTick();
 void bootNvsSetU8(const char* k, uint8_t v);
+uint8_t bootNvsGetU8(const char* k);
 // Hardware self-test (Settings > Diagnostics > Check this unit, console "selftest").
 void selftestStart(bool console);
 void selftestRows();
@@ -4002,11 +4003,23 @@ uint32_t g_clkSeq = 0;
 int32_t  g_clkLastOff = 0;
 time_t   g_clkLastAt = 0;
 uint8_t  g_clkLastSrc = peerclock::NONE;
+// Option (S.5 Check-in, row 8; console "clock contacts 0|1"; off by default): take the time only
+// from saved contacts, and only from an announce or message whose signature was checked. Without
+// it any radio heard can move the clock (within the limits below): one that sends a wrong time
+// on purpose could shift the check-in windows of the radios around it.
+bool clockContactsOnly() { return bootNvsGetU8("clkcont") == 1; }
 
 void peerClockTick() {
     peerclock::Sample s;
     if (!peerclock::take(g_clkSeq, s)) return;
     if (!g_pwEff.checkin || handheld::ClockConfidence::synchronized()) return;
+    if (clockContactsOnly() && (!s.verified || isSelf(s.peer) || !cardIsSaved(s.peer))) {
+        char hx[33];
+        hashToHex(s.peer, hx);
+        Serial.printf("[CLOCK] peer %s time from %.8s ignored (%s)%c", s.source == peerclock::ANNOUNCE ? "announce" : "message", hx,
+                      !s.verified ? "signature not checked yet" : "not a saved contact", 10);
+        return;
+    }
     const time_t now = time(nullptr);
     if (now < 1700000000) return;
     const int64_t est = (int64_t)s.senderSecs + (int64_t)((millis() - s.atMs) / 1000) + 1;   // +airtime
@@ -5643,6 +5656,7 @@ void buildSettingsRows(Page p) {
         } else {
             srow(RK_INFO, "Clock", "own (not synced yet)");
         }
+        srow(RK_TOGGLE, "Clock from", "%s", clockContactsOnly() ? "saved contacts only" : "any radio heard");
         srow(RK_INFO, "How it works", "LoRa 1 min before, 3 after");
         break;
     }
@@ -6456,6 +6470,11 @@ void activateSetting(int idx) {
             g_pw.checkinStart = (uint16_t)((g_pw.checkinStart + 720) % 1440);
         } else if (idx == 3) {
             g_pw.checkinEvery = power::nextCheckinEvery(g_pw.checkinEvery);
+        } else if (idx == 7) {
+            bootNvsSetU8("clkcont", clockContactsOnly() ? 0 : 1);
+            toast("Clock from %s", clockContactsOnly() ? "saved contacts only" : "any radio heard");
+            requestRedraw();
+            break;
         } else break;
         power::save(g_pw);
         powerApply(true);
@@ -19109,7 +19128,11 @@ void soakLog(const char* fmt, ...) {
 // <SD>/ratdeckpro/field.log (no card: /field.log in the flash, moved to /field.old at 300 KB):
 // what the GPS, the power and the battery did on a trip, to read afterwards (USB drive mode,
 // console "fieldlog dump"). Not in Minimal mode; off with "fieldlog 0" or S.10 row 11.
+// The position itself is written only with "fieldlog pos 1" (off by default: the log is about the
+// GPS and the power, and a card or a USB drive read by someone else must not hold where the radio
+// has been); without it the line says pos=fix. On the card it is moved to field.old at 1 MB too.
 bool fieldLogOn() { return !minimalMode() && !bootNvsGetU8("flogoff"); }
+bool fieldLogPos() { return bootNvsGetU8("flogpos") == 1; }
 
 void fieldLogLine(const char* why) {
     char ts[24] = "--";
@@ -19135,7 +19158,10 @@ void fieldLogLine(const char* why) {
     else if (g_gpsFix) snprintf(gps, sizeof(gps), "FIX-%s acc=%.0fm used=%u", gpsLevel(), gpsAccM(), (unsigned)g_gpsSats);
     else if (g_gpsRawFix) snprintf(gps, sizeof(gps), "weak used=%u acc=%.0fm", (unsigned)g_gpsSats, gpsAccM());
     else snprintf(gps, sizeof(gps), "nofix");
-    if (g_gpsFix && g_gpsPosValid) snprintf(pos, sizeof(pos), "%.5f,%.5f", g_gpsLat, g_gpsLon);
+    if (g_gpsFix && g_gpsPosValid) {
+        if (fieldLogPos()) snprintf(pos, sizeof(pos), "%.5f,%.5f", g_gpsLat, g_gpsLon);
+        else snprintf(pos, sizeof(pos), "fix");
+    }
     char rf[96];
     gpsRfText(rf, sizeof(rf));
     if (g_gpsSerial) ubxSend(0x0A, 0x38, nullptr, 0);   // fresh RF numbers for the next line
@@ -19154,7 +19180,15 @@ void fieldLogLine(const char* why) {
             if (t) delay(40);
             f = g_sdStore.openFile(SD_PATH_ROOT "/field.log", FILE_APPEND);
         }
-        if (f) { f.println(line); f.close(); }
+        if (f) {
+            f.println(line);
+            const size_t size = f.size();
+            f.close();
+            if (size > 1000000) {                       // the same rule as in the flash, larger
+                g_sdStore.remove(SD_PATH_ROOT "/field.old");
+                g_sdStore.rename(SD_PATH_ROOT "/field.log", SD_PATH_ROOT "/field.old");
+            }
+        }
         else Serial.println("[FIELD] SD busy: line not written");
         return;
     }
@@ -20943,7 +20977,10 @@ void handleSerialLine(char* p) {
     } else if (!strncmp(p, "fieldlog", 8)) {        // fieldlog 0|1, fieldlog dump [KB], fieldlog now
         if (!strncmp(p + 8, " dump", 5)) fieldLogDump(p[13] ? (uint32_t)atoi(p + 14) : 16);
         else if (!strcmp(p + 8, " now")) fieldLogLine("console");
-        else {
+        else if (!strncmp(p + 8, " pos", 4)) {
+            if (p[12] == ' ') bootNvsSetU8("flogpos", atoi(p + 13) ? 1 : 0);
+            Serial.printf("[FIELD] positions in the log %s%c", fieldLogPos() ? "on" : "off (pos=fix only)", 10);
+        } else {
             if (p[8] == ' ') bootNvsSetU8("flogoff", atoi(p + 9) ? 0 : 1);
             Serial.printf("[FIELD] log %s%s%c", fieldLogOn() ? "on" : "off", minimalMode() ? " (never in Minimal mode)" : "", 10);
         }
@@ -20989,6 +21026,9 @@ void handleSerialLine(char* p) {
         gpsHardReset();
     } else if (!strcmp(p, "pw")) {
         powerStatus();
+    } else if (!strncmp(p, "clock contacts", 14)) {      // clock contacts [0|1]: time only from saved contacts
+        if (p[14] == ' ') bootNvsSetU8("clkcont", atoi(p + 15) ? 1 : 0);
+        Serial.printf("[CLOCK] time from %s\n", clockContactsOnly() ? "saved contacts only (signature checked)" : "any radio heard");
     } else if (!strncmp(p, "epoch", 5)) {
         // epoch            print the clock (Unix seconds)
         // epoch <secs>     set it (bench: e.g. a clock a little off, to test check-in sync)

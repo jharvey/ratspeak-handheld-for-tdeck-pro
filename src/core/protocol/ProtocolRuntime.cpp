@@ -3,6 +3,7 @@
 #include "runtime/TaskOwner.h"
 #include "protocol/RustEntropy.h"
 #include "protocol/RustWire.h"
+#include "hal/PeerClock.h"
 #include "reticulum/IdentityManager.h"
 #include "reticulum/AnnounceManager.h"
 #include "storage/FlashStore.h"
@@ -460,6 +461,7 @@ void ProtocolRuntime::onAnnounceEvent(const rs_handheld_announce_event_t& ev, ui
         Serial.println("[RUST] announce key-change rejected (continuity defense)");
         return;
     }
+    peerclock::noteVerifiedAnnounce(ev.destination_hash);   // its wire time, now with a checked signature
     if (_announceMgr) {
         // Hop count from the freshly-learned path; RSSI/SNR from the LoRa driver when the
         // announce arrived over LoRa (micro received_announce parity).
