@@ -185,7 +185,7 @@ bool ProtocolRuntime::loadOrCreateIdentity(IdentityManager* idMgr) {
         // entropy and persist it through the shared slot layout (micro-env
         // boots import the same key from PATH_IDENTITY).
         uint8_t entropy[64];
-        RustEntropy::fill(entropy, sizeof(entropy));
+        RustEntropy::fillStrong(entropy, sizeof(entropy));   // (a key that lasts)
         uint8_t identityHash[16];
         rs_handheld_status_t st = rs_handheld_rns_create_identity(entropy, key, identityHash);
         secureZero(entropy, sizeof(entropy));

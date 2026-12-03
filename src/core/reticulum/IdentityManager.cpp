@@ -311,7 +311,7 @@ int IdentityManager::createIdentity(const String& displayName) {
     uint8_t entropy[64];
     uint8_t privKey[64];
     uint8_t identityHash[16];
-    RustEntropy::fill(entropy, sizeof(entropy));
+    RustEntropy::fillStrong(entropy, sizeof(entropy));   // (a key that lasts)
     rs_handheld_status_t st = rs_handheld_rns_create_identity(entropy, privKey, identityHash);
     memset(entropy, 0, sizeof(entropy));
     if (st != RS_HANDHELD_OK) return -1;

@@ -59,6 +59,7 @@
 #include "voice/Walkie.h"
 #include "protocol/LxmfFields.h"
 #include "protocol/WireText.h"
+#include "protocol/RustEntropy.h"
 #include "util/AnnounceData.h"
 
 // Shown on the boot screen and in Settings (bump with each release to the units).
@@ -21042,6 +21043,15 @@ void handleSerialLine(char* p) {
         s.source = peerclock::ANNOUNCE;
         Serial.printf("[CLOCK] test %.8s %s: %s%c", p + 10, s.verified ? "verified" : "unverified",
                       clockSampleTrusted(s, false) ? "trusted" : "ignored", 10);
+    } else if (!strcmp(p, "rngtest")) {               // the strong random source of a new identity (sets nothing)
+        uint8_t a[32], b[32];
+        const uint32_t t0 = micros();
+        RustEntropy::fillStrong(a, sizeof(a));
+        const uint32_t t1 = micros();
+        RustEntropy::fillStrong(b, sizeof(b));
+        Serial.printf("[RNG] strong: %02x%02x%02x%02x.. %02x%02x%02x%02x.. in %lu us, %s, WiFi %s\n", a[0], a[1], a[2], a[3],
+                      b[0], b[1], b[2], b[3], (unsigned long)(t1 - t0), memcmp(a, b, 32) ? "different" : "SAME (bad)",
+                      WiFi.getMode() == WIFI_OFF ? "off (ADC noise source used)" : "on");
     } else if (!strncmp(p, "clock contacts", 14)) {      // clock contacts [0|1]: time only from saved contacts
         if (p[14] == ' ') bootNvsSetU8("clkcont", atoi(p + 15) ? 1 : 0);
         Serial.printf("[CLOCK] time from %s\n", clockContactsOnly() ? "saved contacts only (signature checked)" : "any radio heard");
