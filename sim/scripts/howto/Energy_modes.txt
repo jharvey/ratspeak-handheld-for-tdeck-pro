@@ -74,27 +74,29 @@ note 10000 Check-in: LoRa is on only around a set time, for example every hour a
 wait 10500
 caption A GPS fix can keep the GPS powered for up to 3 minutes. Fewer fixes is the biggest saving after sleep.
 wait 7000
-caption Further down: 9 Energy monitor, 10 Full power on USB.
+caption Further down, 9 is More: the next rows, numbered 1 to 8 again. 1 Energy monitor, 2 Full power on USB.
 wait 1500
 key V
 wait 500
 key V
 wait 500
 key V
-wait 500
+wait 1500
+key 9
+wait 1500
 key V
 wait 3500
 note 10000 Full power on USB is ON at first: whenever USB power is plugged in, the radio runs at Full power, whatever mode you chose. Unplug it and it goes back to your mode by itself.
 wait 10500
-note 8000 Switch row 10 OFF to keep your own mode on USB: a small solar panel or a weak power bank then charges the battery instead of feeding Full power.
+note 8000 Switch it OFF (9, 2) to keep your own mode on USB: a small solar panel or a weak power bank then charges the battery instead of feeding Full power.
 wait 8500
-caption 11 Standby when idle: after some hours without a key press, GPS, WiFi and the key light go off. LoRa still listens. 12 sets the hours.
+caption 3 Standby when idle: after some hours without a key press, GPS, WiFi and the key light go off. LoRa still listens. 4 sets the hours.
 wait 1500
 key V
 wait 500
 key V
 wait 6500
-caption Now USB is plugged in. Row 13, Now, shows what is in force.
+caption Now USB is plugged in. Row 5, Now, shows what is in force.
 wait 1500
 key V
 wait 800
@@ -104,7 +106,9 @@ caption Unplugged again: back to the chosen mode.
 wait 1500
 usb off
 wait 4500
-caption Back to the everyday mode: 2, Balanced.
+caption Back to the everyday mode: ^ leaves More, then 2, Balanced.
+wait 1500
+key BACK
 wait 1500
 key 2
 wait 3500

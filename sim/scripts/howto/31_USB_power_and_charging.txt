@@ -46,7 +46,7 @@ key 6
 wait 2500
 caption Voltage, charge in %, the current going in (+) or out (-), and charging or discharging.
 wait 6000
-note 7000 Plugged in but not charging? Some cables and ports give power but no charge. Settings 10, Diagnostics, row 8 "Check this unit" says so.
+note 7000 Plugged in but not charging? Some cables and ports give power but no charge. Settings 9, 2 (Diagnostics), row 8 "Check this unit" says so.
 wait 7500
 caption ^ (Shift) goes back to Settings.
 wait 1500
@@ -57,24 +57,10 @@ caption Part B: running on USB. 5 (Power): hold SYM, press D.
 wait 1500
 key 5
 wait 2500
-caption V goes down to row 10, Full power on USB. It is ON at first.
+caption Rows after 8 are behind 9 = More. Press 9, then V once: row 10, Full power on USB. It is ON at first.
 wait 1500
-key V
-wait 450
-key V
-wait 450
-key V
-wait 450
-key V
-wait 450
-key V
-wait 450
-key V
-wait 450
-key V
-wait 450
-key V
-wait 450
+key 9
+wait 1500
 key V
 wait 3000
 note 8000 ON: on a charger the radio runs at full power, whatever energy mode you chose. OFF: it keeps your energy mode, and charges faster.
@@ -83,8 +69,10 @@ caption Row 11, Standby when idle, still works on USB: after hours without a key
 wait 1500
 key V
 wait 4500
-caption ^ goes back.
+caption ^ goes back (twice: out of More, then to Settings).
 wait 1500
+key BACK
+wait 1200
 key BACK
 wait 1500
 # --- Part C: running down
@@ -92,33 +80,13 @@ caption The Professor unplugs and walks on. Part C: when the battery runs low.
 wait 2000
 usb off
 wait 2000
-caption 6 (Battery), then V down to row 12, Low-battery notice. Enter opens it.
+caption 6 (Battery), then 9 (More) and 4: row 12, Low-battery notice.
 wait 1500
 key 6
 wait 2000
-key V
-wait 350
-key V
-wait 350
-key V
-wait 350
-key V
-wait 350
-key V
-wait 350
-key V
-wait 350
-key V
-wait 350
-key V
-wait 350
-key V
-wait 350
-key V
-wait 350
-key V
+key 9
 wait 1500
-key ENTER
+key 4
 wait 2500
 caption 2: Send to. Pick who gets the message: 1 (Mabel), then Enter.
 wait 1500

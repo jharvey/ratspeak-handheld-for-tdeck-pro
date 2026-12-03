@@ -30,31 +30,11 @@ key S
 wait 1500
 key 6
 wait 2500
-caption V goes down the list to row 12, Low-battery notice. Enter opens it.
+caption Rows after 8 are behind the last row, 9 = More. Then 4: row 12, Low-battery notice.
 wait 1500
-key V
-wait 350
-key V
-wait 350
-key V
-wait 350
-key V
-wait 350
-key V
-wait 350
-key V
-wait 350
-key V
-wait 350
-key V
-wait 350
-key V
-wait 350
-key V
-wait 350
-key V
+key 9
 wait 1500
-key ENTER
+key 4
 wait 2500
 caption 2: Send to. Pick who gets the message: 1 (Sage), then Enter.
 wait 1500

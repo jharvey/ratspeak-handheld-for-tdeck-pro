@@ -16,7 +16,7 @@ wait 2500
 rec Atlas_breadcrumb_track
 note 6000 The track is a trail of breadcrumbs: the radio remembers the way you walked, so you can find the way back.
 wait 6500
-caption Any key wakes the radio. Settings: M, S, 2 (Time & Location). Then 0 (SYM + MIC): row 10, Track.
+caption Any key wakes the radio. Settings: M, S, 2 (Time & Location). Then 9 (More), 2: row 10, Track.
 wait 1500
 key SPACE
 wait 1500
@@ -26,7 +26,9 @@ key S
 wait 1500
 key 2
 wait 1800
-key 0
+key 9
+wait 1200
+key 2
 wait 2500
 caption 1: Record track. While it is on, the radio drops a point each time you have moved about 25 m.
 wait 1500
@@ -73,7 +75,7 @@ caption B again stops the track back.
 wait 1500
 key B
 wait 2500
-caption On the Track page, 3 (Export as GPX) saves the track on the SD card, for a map on a PC or phone.
+caption On the Track page (M, S, 2, 9, 2), 3 (Export as GPX) saves the track on the SD card, for a map on a PC or phone.
 wait 1500
 key M
 wait 900
@@ -81,13 +83,17 @@ key S
 wait 1200
 key 2
 wait 1200
-key 0
+key 9
+wait 1200
+key 2
 wait 1800
 key 3
 expect 8000 .gpx
 wait 4000
 note 5500 4 (Clear track) empties it: Enter twice. Turn Record track off when you do not need it.
 wait 6000
+key BACK
+wait 1500
 key BACK
 wait 1500
 key BACK

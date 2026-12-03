@@ -18,7 +18,7 @@ wait 2500
 rec Arrival_alerts
 note 6500 An arrival alert tells you when a contact comes near you, or near one of your waypoints. They must be sharing their location with you.
 wait 7000
-caption Any key wakes the radio. Settings: M, S, 9 (Alerts), then 5 (Arrival alerts).
+caption Any key wakes the radio. Settings: M, S, 9 (More), 1 (Alerts), then 5 (Arrival alerts).
 wait 1500
 key SPACE
 wait 1500
@@ -27,6 +27,8 @@ wait 900
 key S
 wait 1500
 key 9
+wait 1200
+key 1
 wait 1800
 key 5
 wait 2500

@@ -45,7 +45,7 @@ expect 5000 [SOS] off
 wait 4000
 caption "SOS cancelled" goes to the same contacts.
 wait 5000
-caption Who gets the SOS: M, S, 9 Alerts, row 7 "SOS sends to": all saved contacts or one group.
+caption Who gets the SOS: M, S, 9 (More), 1 Alerts, row 7 "SOS sends to": all saved contacts or one group.
 wait 1500
 key SPACE
 wait 1500
@@ -54,6 +54,8 @@ wait 900
 key S
 wait 2000
 key 9
+wait 1200
+key 1
 wait 2500
 key V
 wait 500
@@ -69,6 +71,8 @@ key V
 wait 4000
 caption Enter steps through: saved contacts, group 1, group 2 ...
 wait 4000
+key BACK
+wait 1200
 key BACK
 wait 1200
 key BACK
