@@ -286,6 +286,7 @@ uint32_t g_pwLoraWakeMs = 0;         // last wake by a LoRa packet (stay awake f
 uint32_t g_pwSleepTotalMs = 0;       // since boot (not decayed), for the RTC log
 uint32_t g_usbSleepUntil = 0;       // console "usbsleep": allow light sleep with a USB host
 uint32_t g_benchUntil = 0;            // bench: charger input off, run from battery (console)
+bool g_benchEmpty = false;            // ... "bench empty": until the battery is empty, then charge again
 void powerApply(bool force);
 void powerTouchTick();
 void energyAccountAwake();
@@ -16233,6 +16234,16 @@ void drawBootSplash() {
     g_display.fullRefresh();
 }
 
+// The % shown just now is where this battery is really empty: learn it (the mean of the last
+// ones; one reading moves it half way).
+void learnEmptyPoint() {
+    if (g_pctUnscaled < 0) return;
+    const int seen = g_pctUnscaled > 30 ? 30 : g_pctUnscaled;
+    const int learned = g_emptyPct ? (g_emptyPct + seen + 1) / 2 : seen;
+    if (learned != g_emptyPct) saveEmptyCal((uint8_t)learned);
+    else Serial.printf("[BAT] empty point stays %u%%\n", (unsigned)g_emptyPct);
+}
+
 // Switch off for an empty battery: the idle screen + "plug in" banner (unless the panel shows
 // it already), everything powered down, then the charger's ship mode cuts the battery off
 // until USB is plugged in. If that does not take, deep sleep and look again in 30 min.
@@ -16240,13 +16251,8 @@ void drawBootSplash() {
     Serial.printf("[BAT] empty (%.2f V, no USB): %s, switching off until USB\n", g_bat.volts,
                   redraw ? "drawing the idle screen" : "the panel already shows it");
     if (!early) useLearn();
-    // The % shown just now is where this battery is really empty: learn it (the mean of the
-    // last ones; one reading moves it half way). Not from a start-up check (early): no settled %.
-    if (!early && g_pctUnscaled >= 0) {
-        const int seen = g_pctUnscaled > 30 ? 30 : g_pctUnscaled;
-        const int learned = g_emptyPct ? (g_emptyPct + seen + 1) / 2 : seen;
-        if (learned != g_emptyPct) saveEmptyCal((uint8_t)learned);
-    }
+    // Not from a start-up check (early): no settled %.
+    if (!early) learnEmptyPoint();
     soakLog("EMPTY %.3fV %d%%: switching off until USB", g_bat.volts, g_bat.pct);
     Serial.flush();
     bootNvsSetU8("empty", 1);
@@ -16314,7 +16320,8 @@ void emptyBatteryTick() {
 #if !defined(SIMULATOR)
     static uint8_t low = 0;
     static uint32_t darkAt = 0;          // soak listener told: switch off at this time
-    if (!g_bat.valid || g_bat.usb || g_bat.volts >= kBatEmptyV) { low = 0; darkAt = 0; return; }
+    // (a bench run has USB there, only switched off: it ends itself, see powerTick)
+    if (!g_bat.valid || g_bat.usb || g_benchUntil || g_bat.volts >= kBatEmptyV) { low = 0; darkAt = 0; return; }
     if (low < 10) { low++; return; }
     if (!darkAt) {
         const uint32_t wait = soakGoingDark();
@@ -18409,9 +18416,21 @@ void powerTick() {
     if (g_usbSleepUntil && (int32_t)(millis() - g_usbSleepUntil) >= 0) g_usbSleepUntil = 0;
     if (g_benchUntil) {
         static uint32_t lastHiz = 0;
-        if ((int32_t)(millis() - g_benchUntil) >= 0 || !g_bat.valid || g_bat.volts < 3.55f) {
+        static uint8_t low = 0;                    // "bench empty": seconds in a row under the empty voltage
+        if (g_benchEmpty && g_bat.valid && g_bat.volts < kBatEmptyV) low++; else low = 0;
+        // bench empty: the radio's own empty rule (10 s under kBatEmptyV), and never under 3.30 V
+        const bool emptyNow = g_benchEmpty && g_bat.valid && (low >= 10 || g_bat.volts < 3.30f);
+        if (emptyNow) {
+            Serial.printf("[BENCH] battery empty (%.3f V, %d%%): charging again\n", g_bat.volts, g_pctUnscaled);
+            learnEmptyPoint();
+            soakLog("BENCH EMPTY %.3fV %d%%: charging again", g_bat.volts, g_pctUnscaled);
+        }
+        if (emptyNow || (int32_t)(millis() - g_benchUntil) >= 0 || !g_bat.valid ||
+            (!g_benchEmpty && g_bat.volts < 3.55f)) {
             chargerSetHiz(false);
             g_benchUntil = 0;
+            g_benchEmpty = false;
+            low = 0;
             Serial.println("[BENCH] done - charger input back on");
         } else {
             if (millis() - lastHiz >= 5000) { lastHiz = millis(); chargerSetHiz(true); }
@@ -21013,6 +21032,17 @@ void handleSerialLine(char* p) {
             powerApply(true);
         } else {
             Serial.println("[POWER] pset cpu 80|160|240, wake <s>, awake <s>, lora 0|1|2(on use), gps 0-4 (on,15m,1h,off,on use), wifi 0|1, kbl 0|1, touch 0|1, mapgps 0|1");
+        }
+    } else if (!strcmp(p, "bench empty")) {
+        // Run down on USB to the empty point (learned as at a real empty switch-off), then charge
+        // again; the radio stays on all along. At most 48 h. "bench 0" stops it.
+        if (!g_bat.valid) Serial.println("[BENCH] refused: no battery reading");
+        else if (g_bat.volts < kBatEmptyV + 0.02f) Serial.println("[BENCH] refused: the battery is already empty");
+        else if (!chargerSetHiz(true)) Serial.println("[BENCH] charger not responding");
+        else {
+            g_benchEmpty = true;
+            g_benchUntil = millis() + 48UL * 3600UL * 1000UL;
+            Serial.printf("[BENCH] charger input off until the battery is empty (now %.3f V, %d%%)\n", g_bat.volts, g_pctUnscaled);
         }
     } else if (!strncmp(p, "bench", 5)) {
         const int secs = p[5] ? atoi(p + 5) : 120;

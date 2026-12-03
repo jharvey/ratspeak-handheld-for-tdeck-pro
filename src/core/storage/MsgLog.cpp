@@ -169,6 +169,12 @@ void Store::apply(uint8_t kind, const uint8_t* p, size_t n, packedlog::Loc loc) 
     uint64_t a = 0, b = 0;
     if (kind == kPeer) {
         if (!getVar(p, n, at, a) || a > 0xfffe || at + 16 != n) return;
+        // One address has one index for good (peerSlot): a record that says otherwise (another
+        // address for a known index, or a second index for a known address) can only be damage
+        // under a good checksum. Ignored: else the messages of one index could not be found.
+        static const uint8_t zero[16] = {};
+        if (a < peers_ && memcmp(peer_[a], zero, 16) && memcmp(peer_[a], p + at, 16)) return;
+        { const int known = peerIndex(p + at); if (known >= 0 && (uint64_t)known != a) return; }
         while (peers_ <= a) {                // (indexes are given out in order: no big jumps)
             static const uint8_t none[16] = {};
             const size_t before = peers_;
