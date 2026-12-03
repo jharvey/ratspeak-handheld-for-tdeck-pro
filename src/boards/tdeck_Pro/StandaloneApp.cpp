@@ -8645,7 +8645,7 @@ void drawBottomBar() {
     const bool over = mapview::isOpen() || g_libOpen || g_gameOpen || g_chessOpen;
     navBox(0, BOT_TOP, BOT_C_W, BOT_H, "Contact", g_screen == SCR_CONTACTS && !over, hk ? 'C' : 0);
     // Middle tab: where you are + "K keys" over the Atlas / Library / games (K shows the key
-    // card); Menu in Minimal; else Atlas when the card has maps, else Peers.
+    // card); Menu in Minimal; else Atlas (the world map is built in, card or not), else Peers.
     if (over) {
         const char* where = mapview::isOpen() ? "Atlas" : g_chessOpen ? "Chess" : g_gameOpen ? "Trap"
                           : g_haveLib ? "Library" : "Games";
@@ -8653,10 +8653,10 @@ void drawBottomBar() {
         label(BOT_C_W, BOT_TOP + 2, BOT_A_W, 16, where, true);
         label(BOT_C_W, BOT_TOP + 19, BOT_A_W, 16, g_navKeysOpen ? "K hide" : "K keys", g_navKeysOpen, kKeyNav);
         addHit(BOT_C_W, BOT_TOP, BOT_A_W, BOT_H, H_NAVKEYS);
-    } else if (minimalMode() || (!(g_haveMaps && feature(F_ATLAS)) && !feature(F_PEERS))) {
+    } else if (minimalMode() || (!feature(F_ATLAS) && !feature(F_PEERS))) {
         navBox(BOT_C_W, BOT_TOP, BOT_A_W, BOT_H, "Menu", g_menuOpen, hk ? 'M' : 0);
         if (hk) addHit(BOT_C_W, BOT_TOP, BOT_A_W, BOT_H, H_MENU);
-    } else if (g_haveMaps && feature(F_ATLAS)) {
+    } else if (feature(F_ATLAS)) {
         navBox(BOT_C_W, BOT_TOP, BOT_A_W, BOT_H, "Atlas", false, hk ? 'A' : 0);
         if (hk) addHit(BOT_C_W, BOT_TOP, BOT_A_W, BOT_H, H_MENU_GO, kMenuMap);
     } else {
@@ -8994,7 +8994,8 @@ void openMapAt(double lat, double lon) {
     mapGpsAsk(true);                        // the own marker too
     mapview::open(lat, lon, true, false);   // explicit place: no follow
     mapview::fitZoom();                     // deepest zoom with a tile there
-    g_fullRefreshReq = true;                // a map is mostly new pixels: avoid ghosting
+    // No full refresh (flash) for the map: a partial one (owner 2026-12-03: speed over ghosting;
+    // MIC still does a full one by hand).
     requestRedraw();
     Serial.printf("[MAP] open %.5f,%.5f\n", lat, lon);
     mapKeyHint();
@@ -9041,8 +9042,7 @@ void openMap() {
     mapview::open(lat, lon, have || cardHome, true);
     if (homeZoom > 0) mapview::setZoom(homeZoom);
     if (mapview::fitZoom()) Serial.printf("[MAP] zoom %d (deepest tiles here)\n", mapview::zoom());
-    g_fullRefreshReq = true;
-    requestRedraw();
+    requestRedraw();                        // (partial: no flash, see openMapAt)
     Serial.printf("[MAP] open (%s)\n", how);
     mapKeyHint();
 }
@@ -9052,8 +9052,7 @@ void closeMap() {
     g_navOpen = false;
     mapview::close();
     mapReadDone();
-    g_fullRefreshReq = true;
-    requestRedraw();
+    requestRedraw();                        // (partial: no flash, see openMapAt)
     Serial.println("[MAP] closed");
 }
 

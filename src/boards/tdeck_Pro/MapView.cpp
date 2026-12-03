@@ -664,15 +664,26 @@ void draw(PixelFn px, int x0, int y0, int w, int h, bool dark) {
             for (int sy = sy0; sy < sy1; sy++) {
                 const uint8_t* row = (t && t->present) ? t->bits + (size_t)sy * (kTileSize / 8) : nullptr;
                 // Dark theme: white lines of 1 px break up on black e-ink (owner photo 2026-12-03),
-                // so the ink is drawn one pixel wider there (right and down); light theme as is.
-                const uint8_t* up = (row && dark && sy > 0) ? row - kTileSize / 8 : nullptr;
+                // so a THIN line is drawn one pixel wider there (right of / below it). Only thin
+                // lines: a run already 2 px wide (roads) and lone dots (area textures) stay as they
+                // are, else a dense map turns into blobs and its names fill in. Light theme as is.
+                auto ink = [&](int x, int y) {
+                    return x >= 0 && y >= 0 && x < kTileSize && y < kTileSize &&
+                           (t->bits[(size_t)y * (kTileSize / 8) + (x >> 3)] & (0x80 >> (x & 7))) != 0;
+                };
+                auto lineAt = [&](int x, int y) {        // ink with an ink neighbour: part of a line
+                    for (int dy = -1; dy <= 1; dy++)
+                        for (int dx = -1; dx <= 1; dx++)
+                            if ((dx || dy) && ink(x + dx, y + dy)) return true;
+                    return false;
+                };
                 for (int sx = sx0; sx < sx1; sx++) {
                     bool black;
                     if (row) {
                         black = (row[sx >> 3] & (0x80 >> (sx & 7))) != 0;
                         if (dark && !black)
-                            black = (sx > 0 && (row[(sx - 1) >> 3] & (0x80 >> ((sx - 1) & 7)))) ||
-                                    (up && (up[sx >> 3] & (0x80 >> (sx & 7))));
+                            black = (ink(sx - 1, sy) && !ink(sx - 2, sy) && lineAt(sx - 1, sy)) ||
+                                    (ink(sx, sy - 1) && !ink(sx, sy - 2) && lineAt(sx, sy - 1));
                     } else {
                         black = ((sx & 15) == 0 && (sy & 15) == 0);   // sparse dots = no tile
                     }

@@ -137,8 +137,8 @@ def console_lines(keys):
     return res
 
 
-def script(screens):
-    s = [PREP]
+def script(screens, dark=False):
+    s = [PREP] + (["serial theme dark", "wait 2500"] if dark else [])
     for i, (title, keys) in enumerate(screens):
         s.append("# %03d %s" % (i, title))
         # back to Home first: leave menus / pages / the map / the library
@@ -163,6 +163,7 @@ def main():
     ap.add_argument("--video", default="docs/videos/Screen_catalog.mp4")
     ap.add_argument("--only-script", action="store_true")
     ap.add_argument("--no-sim", action="store_true", help="reuse the pictures of the last run")
+    ap.add_argument("--dark", action="store_true", help="the dark theme (console theme dark) for every screen")
     a = ap.parse_args()
     root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
     out = os.path.join(root, a.out) if not os.path.isabs(a.out) else a.out
@@ -178,7 +179,7 @@ def main():
     for sd in (() if a.no_sim else ("atlas", "library")):
         shutil.copytree(os.path.join(a.seed, sd), os.path.join(dev, "sd"), dirs_exist_ok=True)
     sc = os.path.join(simdir, "catalog_walk.txt")
-    open(sc, "w").write(script(SCREENS))
+    open(sc, "w").write(script(SCREENS, a.dark))
     if a.only_script:
         print(sc); return
     r = None
