@@ -386,7 +386,11 @@ def tasks(r, rnd, have):
 
     def peers(m):
         r.key("peers", m, "P", r"\[UI\] -> Peers", B_KEY, "open")
-        for _ in range(rnd.randint(0, 3)):
+        # Peers opens on the last 5 min: often one row or none. Down on the last row changes
+        # nothing (no frame comes), so only as many moves as there are rows below.
+        x = r.ask("ui", r"\[UI\] screen=\w+ sel=(-?\d+) rows=(\d+)")
+        below = max(0, int(x.group(2)) - 1 - max(0, int(x.group(1)))) if x else 0
+        for _ in range(min(rnd.randint(0, 3), below)):
             r.key("peers", m, "V", None, B_KEY, "row down")
         r.key("peers", m, "I", r"\[UI\] -> Inbox", B_KEY, "leave")
 
