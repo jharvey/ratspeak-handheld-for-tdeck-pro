@@ -4,7 +4,10 @@
     python3 tools/test/relay_link_test.py      (Linux, needs OpenSSL's libcrypto; no radio)
 
 Good session both ways, firmware download, wrong key, changed / repeated / cut record, changed
-greeting, and the old unencrypted form (refused unless <dir>/allow_v1 exists). Exit 0 = PASS.
+greeting, and the old unencrypted form (refused unless <dir>/allow_v1 exists). Per-radio keys
+(RSCON3 / RSFW3 with the MAC): good session and download with the unit key, refused with the
+shared key, with another radio's unit key or a changed MAC; the shared-key form (RSCON2) only
+while <dir>/allow_master exists. Exit 0 = PASS.
 """
 import hashlib, hmac, importlib.util, os, secrets, socket, subprocess, sys, tempfile, time
 
@@ -19,16 +22,17 @@ open(D + "/key", "w").write(KEY + "\n")
 os.makedirs(D + "/fw")
 IMG = secrets.token_bytes(70000)
 open(D + "/fw/image.bin", "wb").write(IMG)
+open(D + "/allow_master", "w").close()                  # the RSCON2 tests first
 
 
 class Radio:
-    def __init__(self, key=KEY, word="RSCON2", sent=None):
+    def __init__(self, key=KEY, word="RSCON2", sent=None, mac=None):
         self.s = socket.create_connection(("127.0.0.1", PORT), timeout=5)
         self.f = self.s.makefile("rb")
         nu = secrets.token_hex(16)
-        real = "%s RADIO 00112233 %s b1" % (word, nu)
+        real = "%s RADIO 00112233 %s b1" % (word, nu) + (" " + mac if mac else "")
         self.s.sendall(((sent or real) + "\n").encode().replace(b"NU", nu.encode()))
-        h = "%s|RADIO|00112233|b1" % word
+        h = "%s|RADIO|00112233|b1" % word + ("|" + mac if mac else "")
         a = self.f.readline().decode().split()
         assert a and a[0] == "AUTH2", a
         nr = a[1]
@@ -132,6 +136,33 @@ try:
     check("old unencrypted form refused", refuses(v1))
     open(D + "/allow_v1", "w").close()
     check("... accepted with allow_v1", not refuses(v1))
+
+    # Per-radio keys.
+    M1, M2 = "1020ba3515aa", "1020ba3515bb"
+    UK1 = relay.unit_key(KEY, M1)
+    check("unit key form", UK1.startswith("u:") and len(UK1) == 42 and UK1 != relay.unit_key(KEY, M2))
+    r = Radio(key=UK1, word="RSCON3", mac=M1)
+    r.s.sendall(r.seal(b"per-radio key works\n"))
+    time.sleep(0.5)
+    check("RSCON3 with its own key: console text arrives", "per-radio key works" in ctl("recent RADIO 10"))
+    ctl("send RADIO ping3")
+    check("RSCON3: a command arrives", r.get() == b"ping3\n")
+    r = Radio(key=UK1, word="RSFW3", mac=M1)
+    buf = b""
+    while len(buf) < len(IMG) and (d := r.get()):
+        buf += d
+        if buf.startswith(b"IMG") and b"\n" in buf[:100] and len(buf.split(b"\n", 1)[1]) >= len(IMG):
+            break
+    ok3 = b"\n" in buf and buf.split(b"\n", 1)[1] == IMG
+    if not ok3:
+        print("   got %d bytes: %r" % (len(buf), buf[:80]))
+    check("RSFW3 firmware download", ok3)
+    check("RSCON3 with the shared key refused", refuses(lambda: Radio(key=KEY, word="RSCON3", mac=M1)))
+    check("RSCON3 with another radio's key refused", refuses(lambda: Radio(key=relay.unit_key(KEY, M2), word="RSCON3", mac=M1)))
+    check("RSCON3 with a MAC that is not hex refused", refuses(lambda: Radio(key=UK1, word="RSCON3", mac="zz20ba3515aa")))
+    os.remove(D + "/allow_master")
+    check("RSCON2 (shared key) refused without allow_master", refuses(lambda: Radio()))
+    check("RSCON3 still accepted", not refuses(lambda: Radio(key=UK1, word="RSCON3", mac=M1)))
 finally:
     p.terminate()
 print("PASS" if all(results) else "FAIL")

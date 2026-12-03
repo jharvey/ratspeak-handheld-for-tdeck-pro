@@ -144,6 +144,27 @@ void hmacHex(const char* key, const char* msg, char out[65]) {
     hexOf(mac, 32, out);
 }
 
+// Each radio's own console key (tools/netcon/relay.py unit_key): "u:" + the first 40 hex digits
+// of HMAC(shared key, "unit-key|" + this chip's MAC). The radio keeps only that, so a key read out
+// of one radio opens only its own link; the relay works every radio's key out from the shared one
+// and the MAC in the greeting. A shared key given to the radio (setup, "netcon key", or kept from
+// an older firmware) is turned into it at once.
+void macHex(char out[13]) {
+    uint8_t m[6] = {};
+    esp_efuse_mac_get_default(m);
+    hexOf(m, 6, out);
+}
+bool isUnitKey(const char* k) { return k[0] == 'u' && k[1] == ':' && strlen(k) == 42; }
+void toUnitKey(char* key, size_t cap) {
+    if (!key[0] || isUnitKey(key) || cap < 43) return;
+    char mh[13], msg[40], h[65];
+    macHex(mh);
+    snprintf(msg, sizeof(msg), "unit-key|%s", mh);
+    hmacHex(key, msg, h);
+    snprintf(key, cap, "u:%.40s", h);
+    mbedtls_platform_zeroize(h, sizeof(h));
+}
+
 bool sameText(const char* a, const char* b) {       // same time wherever they differ
     const size_t n = strlen(a);
     if (n != strlen(b)) return false;
@@ -434,7 +455,12 @@ void recKey(const char* key, const char* dir, const char* word, const char* nu, 
 
 // The keys are only known to the two ends, and everything the greeting said is in the check, so
 // nobody on the way can change it or ask for the older unencrypted form (not spoken any more).
-bool handshake(Conn& s, const Cfg& c, const char* word = "RSCON2") {
+bool handshake(Conn& s, const Cfg& c, const char* word0 = "RSCON2") {
+    // With this radio's own key: RSCON3 / RSFW3 and the MAC as a sixth word (and in the check).
+    const bool own = isUnitKey(c.key);
+    char word[8], mh[13] = "";
+    strlcpy(word, word0, sizeof(word));
+    if (own) { word[strlen(word) - 1] = '3'; macHex(mh); }
     uint8_t rnd[16];
     esp_fill_random(rnd, sizeof(rnd));
     char nu[33], line[220], msg[300], want[65];
@@ -446,11 +472,11 @@ bool handshake(Conn& s, const Cfg& c, const char* word = "RSCON2") {
     portEXIT_CRITICAL(&g_cfgMux);
     for (char* p = name; *p; p++) if (*p == ' ') *p = '_';
     // The fifth word, the firmware build, lets the relay list what each unit runs.
-    snprintf(line, sizeof(line), "%s %s %s %s %s\n", word, name, dest, nu, rsBuildId());
+    snprintf(line, sizeof(line), "%s %s %s %s %s%s%s\n", word, name, dest, nu, rsBuildId(), own ? " " : "", mh);
     if (!sendAll(s, line, strlen(line), 5000)) { snprintf(g_err, sizeof(g_err), "relay closed"); return false; }
     if (!recvLine(s, line, sizeof(line), 10000)) { snprintf(g_err, sizeof(g_err), "relay did not answer"); return false; }
     char hello[200];
-    snprintf(hello, sizeof(hello), "%s|%s|%s|%s", word, name, dest, rsBuildId());
+    snprintf(hello, sizeof(hello), "%s|%s|%s|%s%s%s", word, name, dest, rsBuildId(), own ? "|" : "", mh);
     char nr[40] = "", mac[80] = "";
     if (sscanf(line, "AUTH2 %39s %79s", nr, mac) != 2 || strlen(nr) != 32) { snprintf(g_err, sizeof(g_err), "relay refused"); return false; }
     snprintf(msg, sizeof(msg), "relay|%s|%s|%s", hello, nu, nr);
@@ -763,6 +789,12 @@ void load() {
         strlcpy(g_cfg.pub, p.getString("pub", "").c_str(), sizeof(g_cfg.pub));
         p.end();
     }
+    if (g_cfg.key[0] && !isUnitKey(g_cfg.key)) {         // a shared key from an older firmware
+        toUnitKey(g_cfg.key, sizeof(g_cfg.key));
+        Preferences w;
+        if (w.begin("rs_ncon", false)) { w.putString("key", g_cfg.key); w.end(); }
+        Serial.println("[NETCON] the shared console key is now this radio's own key (the shared one is gone)");
+    }
     g_on = g_cfg.on;
     startIfOn();
 }
@@ -774,7 +806,9 @@ Cfg cfg() {
     return c;
 }
 
-void set(const Cfg& c) {
+void set(const Cfg& c0) {
+    Cfg c = c0;
+    toUnitKey(c.key, sizeof(c.key));                     // never kept as given: see toUnitKey
     Preferences p;
     if (p.begin("rs_ncon", false)) {
         p.putUChar("on", c.on ? 1 : 0);

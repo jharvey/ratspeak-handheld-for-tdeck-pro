@@ -14,6 +14,14 @@ The key is read from <dir>/key (one line, made by install.sh). Handshake:
   unit  -> relay   OK <hmac(key, "unit|RSCON2|" name "|" dest "|" build "|" nonceR "|" nonceU)>
 then console text both ways in encrypted records (ChaCha20-Poly1305, see class Sealed).
 
+Each radio has its own key (firmware from 2026-12-03): the radio keeps only
+  unit key = "u:" + the first 40 hex digits of hmac(key, "unit-key|" + its MAC)
+(it turns the shared key it is given into that at once), and greets with RSCON3 / RSFW3 and its
+MAC as a sixth word; everything after is as above with the unit key in place of the key, and
+the MAC in the checked greeting ("RSCON3|" name "|" dest "|" build "|" mac). So a key read out of
+one radio opens only that radio's link. The shared-key form (RSCON2 / RSFW2) is accepted only
+while the file <dir>/allow_master exists. Remove it once every radio is updated.
+
 The older unencrypted form (RSCON1 / RSFW1, firmware before 2026-12-01) is accepted only while
 the file <dir>/allow_v1 exists. Remove it once every radio is updated.
 
@@ -45,6 +53,11 @@ def ts():
 
 def mac(key, msg):
     return hmac.new(key.encode(), msg.encode(), hashlib.sha256).hexdigest()
+
+
+def unit_key(key, unit_mac):
+    """The key one radio keeps (firmware remote/NetConsole.cpp unitKey)."""
+    return "u:" + mac(key, "unit-key|" + unit_mac.lower())[:40]
 
 
 class ChaCha:
@@ -156,6 +169,8 @@ class Unit:
         self.log = open(self.path, "a", encoding="utf-8", errors="replace")
 
     def write_log(self, line):
+        if self.log.closed:              # (the console link went while a firmware download still notes)
+            return
         if self.log.tell() > LOG_MAX:
             self.log.close()
             os.replace(self.path, self.path + ".old")
@@ -212,25 +227,34 @@ class Relay:
         unit = None
         try:
             hello = (await asyncio.wait_for(reader.readline(), 10)).decode(errors="replace").split()
-            v2 = len(hello) == 5 and hello[0] in ("RSCON2", "RSFW2")
-            if not v2 and not (len(hello) in (4, 5) and hello[0] in ("RSCON1", "RSFW1") and
-                               os.path.exists(os.path.join(self.dir, "allow_v1"))):
+            v3 = (len(hello) == 6 and hello[0] in ("RSCON3", "RSFW3") and len(hello[5]) == 12 and
+                  all(c in "0123456789abcdef" for c in hello[5]))
+            v2 = (len(hello) == 5 and hello[0] in ("RSCON2", "RSFW2") and
+                  os.path.exists(os.path.join(self.dir, "allow_master")))
+            if not v3 and not v2 and not (len(hello) in (4, 5) and hello[0] in ("RSCON1", "RSFW1") and
+                                          os.path.exists(os.path.join(self.dir, "allow_v1"))):
+                if hello and hello[0] in ("RSCON2", "RSFW2"):
+                    print(ts(), "refused", ip, hello[1] if len(hello) > 1 else "?", "(shared key: no allow_master)", flush=True)
                 return
+            key = unit_key(self.key, hello[5]) if v3 else self.key
+            v2 = v2 or v3                                  # (the same encrypted link from here)
             name, dest, nu = hello[1:4]
-            build = hello[4] if len(hello) == 5 else "old(no-build-id)"
+            build = hello[4] if len(hello) >= 5 else "old(no-build-id)"
             if "/" in name or "\\" in name or name.startswith(".") or len(name) > 40:
                 return                                    # the name becomes a log file's name
             nr = secrets.token_hex(16 if v2 else 8)
             say = "%s|%s|%s|%s|" % (hello[0], name, dest, build) if v2 else ""
+            if v3:
+                say = "%s|%s|%s|%s|%s|" % (hello[0], name, dest, build, hello[5])
             writer.write(("AUTH%s %s %s\n" % ("2" if v2 else "", nr,
-                                              mac(self.key, "relay|%s%s|%s" % (say, nu, nr)))).encode())
+                                              mac(key, "relay|%s%s|%s" % (say, nu, nr)))).encode())
             await writer.drain()
             ok = (await asyncio.wait_for(reader.readline(), 10)).decode(errors="replace").split()
-            if len(ok) != 2 or ok[0] != "OK" or not hmac.compare_digest(ok[1], mac(self.key, "unit|%s%s|%s" % (say, nr, nu))):
+            if len(ok) != 2 or ok[0] != "OK" or not hmac.compare_digest(ok[1], mac(key, "unit|%s%s|%s" % (say, nr, nu))):
                 print(ts(), "refused", ip, name, "(wrong key)", flush=True)
                 return
             if v2:
-                reader = writer = Sealed(reader, writer, self.key, hello[0], nu, nr)
+                reader = writer = Sealed(reader, writer, key, hello[0], nu, nr)
             if hello[0].startswith("RSFW"):
                 await self.serve_fw(reader, writer, name, ip, build)
                 return
@@ -243,7 +267,7 @@ class Relay:
             unit.ip = ip + ("" if v2 else "(plain)")
             self.units[dest] = unit
             unit.write_log("### relay: connected from %s" % ip)
-            print(ts(), "connected", name, dest, ip, build, flush=True)
+            print(ts(), "connected", name, dest, ip, build, "(own key)" if v3 else "(shared key)", flush=True)
             while True:
                 data = await reader.read(4096)
                 if not data:
