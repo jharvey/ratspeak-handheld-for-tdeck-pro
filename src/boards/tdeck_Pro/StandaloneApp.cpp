@@ -16232,7 +16232,6 @@ void idleRefresh(int bands, bool msg = false) {
     g_idlePanelAt = millis() | 1;
     g_display.refreshIfDirty(bands);
 }
-constexpr uint32_t kIdleFullEveryMs = 30UL * 60UL * 1000UL;
 
 void enterIdle() {
     g_idleActive = true;
@@ -16241,7 +16240,10 @@ void enterIdle() {
     g_idleRotN = 0;                              // Rotate starts on the splash
     idleSdRead();
     paintIdle();
-    g_display.fullRefresh();
+    // Partial, like every other screen change: a full refresh (the black-white flash) only when
+    // the owner asks for one (MIC, the top-left refresh mark), owner 2026-12-03.
+    g_display.markDirty();
+    g_display.refreshIfDirty();
     g_idleFullMs = millis();
     g_idlePanelAt = millis() | 1;
     g_idlePanelWait = false;
