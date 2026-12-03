@@ -46,10 +46,10 @@ key 2
 wait 800
 key 3
 wait 800
-type ARTHOR
+type ARTHURDENT
 key ENTER
 wait 800
-type ARTHOR
+type ARTHURDENT
 key ENTER
 wait 1500
 shot pre-lock.png
@@ -71,11 +71,11 @@ shot idle-new.png
 caption A new message: see the count at the top of the idle screen.
 point 206 45 3800 66 18
 wait 4200
-caption Any key wakes it. It is locked: type the password (ARTHOR) and press Enter.
+caption Any key wakes it. It is locked: type the password (ARTHURDENT) and press Enter.
 wait 1500
 key SPACE
 wait 1800
-type ARTHOR
+type ARTHURDENT
 wait 600
 key ENTER
 wait 2500
