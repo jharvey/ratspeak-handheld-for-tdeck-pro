@@ -85,7 +85,14 @@ def main():
     ap.add_argument("--full", action="store_true", help="resend every file")
     ap.add_argument("--sync-only", action="store_true")
     ap.add_argument("--commit", action="store_true", help="commit firmware/<env>.bin + .txt and push")
+    ap.add_argument("--allow-dirty", action="store_true", help="--commit even with uncommitted source changes")
     a = ap.parse_args()
+    if a.commit and not a.allow_dirty:
+        # A committed image says "VM build of <commit>": it must be that commit and nothing else
+        # (hardening 2026-12). Commit the source first, or test-build without --commit.
+        pending = git_lines("status", "--porcelain", "--untracked-files=no", "--", ".", ":!firmware")
+        if pending:
+            sys.exit("[vm] --commit refused: uncommitted source changes:\n" + "".join("  %s\n" % l for l in pending))
     # The setup page as served (gzip): made again here when WebPage.inc changed.
     subprocess.run([sys.executable, os.path.join(ROOT, "tools", "web_gzip.py")], check=True)
     sync(a.full)
