@@ -705,6 +705,12 @@ Advanced feature on first.)
 
 Keep the card safe: whoever has an open backup can pretend to be your radio.
 
+**On a PC:** an encrypted backup is one file, `data.rsb`; it is compressed and encrypted, so no
+ordinary tool opens it. `python tools/backup_open.py <backup folder> --check` asks for the
+password and says whether the backup is whole, without restoring anything.
+`python tools/backup_open.py <backup folder> <out folder>` writes the files and settings out as
+an open backup would: that folder holds your radio's keys, so keep it as safe as the card.
+
 **Message archive** (SD card page, row 6, off by default): every new message is also written
 to the card.
 
