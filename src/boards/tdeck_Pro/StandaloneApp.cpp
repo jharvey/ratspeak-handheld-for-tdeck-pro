@@ -287,6 +287,7 @@ uint32_t g_pwSleepTotalMs = 0;       // since boot (not decayed), for the RTC lo
 uint32_t g_usbSleepUntil = 0;       // console "usbsleep": allow light sleep with a USB host
 uint32_t g_benchUntil = 0;            // bench: charger input off, run from battery (console)
 bool g_benchEmpty = false;            // ... "bench empty": until the battery is empty, then charge again
+uint32_t g_wdTestAt = 0;              // "bench wdtest" started (millis | 1)
 void powerApply(bool force);
 void powerTouchTick();
 void energyAccountAwake();
@@ -18030,9 +18031,19 @@ bool chargerUpdateReg(uint8_t reg, uint8_t mask, uint8_t value) {
 // The charger's I2C watchdog (REG07 bits 5:4, default 40 s) puts EN_HIZ back to 0 when it
 // expires, which happens while the ESP32 light-sleeps, so it is off during a bench run and
 // restored (40 s) when the run ends and at every boot.
+// During a bench run the watchdog is the way back: the run re-arms it (160 s) every 5 s, so if
+// the radio dies on the way down (a dip before the empty point, a crash), the charger puts every
+// register back to its default by itself, EN_HIZ = 0 among them: it charges, the radio starts
+// again (and sets its charge current and limit at boot). Without it, a dead radio with the
+// input switched off would stay dead until USB is plugged in again.
+bool chargerBenchWatchdog() {
+    const bool a = chargerUpdateReg(0x07, 0x30, 0x30);      // watchdog 160 s
+    return chargerUpdateReg(0x03, 0x40, 0x40) && a;         // WD_RST: start counting again
+}
 bool chargerSetHiz(bool on) {
-    chargerUpdateReg(0x07, 0x30, 0x00);          // (off for good: see chargeLimitApply)
-    (void)on;
+    // Watchdog off for good (see chargeLimitApply) when the input goes back on; switching it off
+    // leaves the watchdog as it is (a bench run has it on, the calibration run-down off).
+    if (!on) chargerUpdateReg(0x07, 0x30, 0x00);
     return chargerUpdateReg(0x00, 0x80, on ? 0x80 : 0x00);
 }
 
@@ -18045,7 +18056,8 @@ uint8_t chargeCurrentNow() { return g_chargeFast && g_chargeLimit != 2 ? kChgFas
 bool chargeLimitApply() {
     const uint8_t n = kChgVreg[chargeLimitNow()];
     // Watchdog off for good: its reset would also put the charge current back to the chip's 2 A.
-    const bool wd = chargerUpdateReg(0x07, 0x30, 0x00);
+    // (except during a bench run: there it is the way back if the radio dies, chargerBenchWatchdog)
+    const bool wd = chargerUpdateReg(0x07, 0x30, (g_benchUntil || g_wdTestAt) ? 0x30 : 0x00);
     const bool cur = chargerUpdateReg(0x04, 0x7F, chargeCurrentNow());
     return chargerUpdateReg(0x06, 0xFC, (uint8_t)(n << 2)) && wd && cur;
 }
@@ -18414,6 +18426,14 @@ void powerTick() {
     last = millis();
     standbyTick();
     if (g_usbSleepUntil && (int32_t)(millis() - g_usbSleepUntil) >= 0) g_usbSleepUntil = 0;
+    if (g_wdTestAt && millis() - g_wdTestAt >= 200000UL) {
+        const int r0 = chargerReadReg(0x00);
+        g_wdTestAt = 0;
+        if (r0 >= 0 && !(r0 & 0x80)) Serial.println("[BENCH] wdtest PASS: the charger switched its input on by itself");
+        else Serial.printf("[BENCH] wdtest FAIL: input still off (REG00 %d): switching it on\n", r0);
+        chargerSetHiz(false);
+        chargeLimitApply();                      // (the watchdog reset the charge current and limit)
+    }
     if (g_benchUntil) {
         static uint32_t lastHiz = 0;
         static uint8_t low = 0;                    // "bench empty": seconds in a row under the empty voltage
@@ -18433,7 +18453,7 @@ void powerTick() {
             low = 0;
             Serial.println("[BENCH] done - charger input back on");
         } else {
-            if (millis() - lastHiz >= 5000) { lastHiz = millis(); chargerSetHiz(true); }
+            if (millis() - lastHiz >= 5000) { lastHiz = millis(); chargerSetHiz(true); chargerBenchWatchdog(); }
             Serial.printf("[BENCH] %s cpu=%u ma=%d mv=%u tte=%u\n", power::modeName(g_pw.mode),
                           (unsigned)g_pwEff.cpuMhz, (int)g_bat.avgMa, (unsigned)(g_bat.volts * 1000 + 0.5f),
                           (unsigned)g_bat.tteMin);
@@ -21042,8 +21062,16 @@ void handleSerialLine(char* p) {
         else {
             g_benchEmpty = true;
             g_benchUntil = millis() + 48UL * 3600UL * 1000UL;
+            chargerBenchWatchdog();
             Serial.printf("[BENCH] charger input off until the battery is empty (now %.3f V, %d%%)\n", g_bat.volts, g_pctUnscaled);
         }
+    } else if (!strcmp(p, "bench wdtest")) {
+        // Test of the way back: the input off and the watchdog armed, then no more words to the
+        // charger, as if the radio had died. After 160 s the charger must have switched the input
+        // on by itself (reported at 200 s). Not during a bench run.
+        if (g_benchUntil) Serial.println("[BENCH] wdtest: not during a bench run");
+        else if (!chargerSetHiz(true) || !chargerBenchWatchdog()) Serial.println("[BENCH] charger not responding");
+        else { g_wdTestAt = millis() | 1; Serial.println("[BENCH] wdtest: input off, watchdog 160 s, no more words to the charger"); }
     } else if (!strncmp(p, "bench", 5)) {
         const int secs = p[5] ? atoi(p + 5) : 120;
         if (secs <= 0) { if (g_benchUntil) { g_benchUntil = 1; Serial.println("[BENCH] stopping"); } }
@@ -21051,6 +21079,7 @@ void handleSerialLine(char* p) {
         else if (!chargerSetHiz(true)) Serial.println("[BENCH] charger not responding");
         else {
             g_benchUntil = millis() + (uint32_t)(secs > 14400 ? 14400 : secs) * 1000UL;
+            chargerBenchWatchdog();
             Serial.printf("[BENCH] charger input off for %d s - running from battery\n", secs > 14400 ? 14400 : secs);
         }
     } else if (!strncmp(p, "sleeptest ", 10)) {
