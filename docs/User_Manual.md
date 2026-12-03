@@ -169,6 +169,14 @@ count).
 After this the % and the time left are much more accurate. Do it again if the % starts to
 look wrong. Battery page row 10 resets the calibration.
 
+When a radio switches itself off empty it also learns where its battery is really empty
+(Battery page row 17, "Empty point"): that % reads 0 % from then on, so the last hours are
+shown right. On the bench this can be done without unplugging: console `bench empty` turns the
+charger's input off while USB stays plugged in, the radio runs from its battery to the empty
+point, learns it, and turns charging back on by itself; it never switches off. If it should die
+on the way (a voltage dip, a crash), the charger chip turns charging back on by itself within
+3 minutes and the radio starts again. `bench 0` stops a run early.
+
 ---
 
 ## 3. The basics
@@ -644,6 +652,13 @@ home it can use an internet relay address instead. Both links are encrypted, and
 they know the key. Off by default. It keeps WiFi joined, so it costs battery. Firmware sent this
 way must be signed (4.21).
 
+Each radio keeps only its **own** key: the shared key you type is turned at once into a key for
+this radio alone (made from the shared key and the radio's chip number), and the shared key
+itself is not kept. The relay works each radio's key out the same way. So a key read out of one
+radio opens only that radio's link, not the others. Radios with firmware from before
+3 December 2026 still use the shared key; the relay accepts that only while its file
+`allow_master` exists (remove it once every radio is updated).
+
 ### 4.12 Walkie-talkie
 
 Talk live with another RatSpeak radio, over WiFi.
@@ -690,6 +705,15 @@ openWakeWord). "Always" keeps WiFi and the microphone on: the battery lasts hour
 
 While Home Assistant is connected the radio does not sleep. Turn it off when you do not need
 it.
+
+Only one connection at a time: while Home Assistant is connected and talking (it checks in about
+every 20 s), another device on the network cannot take its place; a new connection is accepted
+only after the old one closed or has been silent for a minute (Home Assistant restarting).
+
+**Sending messages from Home Assistant** (an automation that writes to a radio): that runs on a
+computer, not on the radio. `tools/ha/rs_send.py` runs Reticulum on a computer on the same network
+and shows up on the radios as a contact named "Home Assistant"; Home Assistant calls it with a
+`rest_command`. Setup is at the top of that file.
 
 ### 4.15 Relay mode
 
@@ -792,9 +816,12 @@ The radio uses a position as soon as it is roughly right, and says how good it i
   (for up to 30 minutes after the last key).
 - **Field log** (Diagnostics, row 11, on by default except in Minimal): a line a minute on the
   SD card (`ratdeckpro/field.log`, or in flash without a card): fix level and error,
-  satellites heard and the strongest ones, position, USB or battery, battery %, energy mode.
-  Also a line when the fix comes or goes and when USB is plugged in or out. Useful after a
-  drive or a walk to see where and when the GPS worked.
+  satellites heard and the strongest ones, whether there was a fix, USB or battery, battery %,
+  energy mode. Also a line when the fix comes or goes and when USB is plugged in or out. Useful
+  after a drive or a walk to see where and when the GPS worked. The position itself is **not**
+  written (the line says `pos=fix`), so a card that someone else reads does not show where you
+  have been; console `fieldlog pos 1` writes it too (for testing), `fieldlog pos 0` stops it.
+  The log is moved to `field.old` at 1 MB on the card (300 KB in flash), so it never fills it.
 
 ---
 
@@ -834,7 +861,8 @@ Sub-pages worth knowing:
 - **Power, Custom:** CPU speed · Sleep, wake every · Awake after key · LoRa radio · GPS ·
   WiFi · Key backlight · Touch · Map wakes GPS · Track wakes GPS · Reset to Balanced.
 - **Power, Check-in:** Use Check-in mode · Check-in time · am / pm · Every · Next check-in ·
-  Messages waiting · Clock. LoRa is on from 1 minute before to 3 minutes after each time.
+  Messages waiting · Clock · Clock from (any radio heard / saved contacts only, see section 6,
+  "Check-in and the clock"). LoRa is on from 1 minute before to 3 minutes after each time.
 - **Battery, Battery log:** internal log · SD card log · dump to USB · clear.
 - **Battery, Low-battery notice:** Send at (%) · Send to · This discharge · Message.
 - **Alerts, Arrival alerts:** the list (**Enter** twice removes one) · New alert: Contact ·
@@ -890,6 +918,17 @@ Pick it when you do not need WiFi or a live position.
 Keys and incoming messages are immediate in Full, Balanced, Eco, Saver and Ultra-low. In On demand
 messages arrive only while LoRa is on; in Check-in only in the windows, and outgoing messages
 wait for the next window.
+
+**Check-in and the clock.** In Check-in mode the radios only listen for a few minutes at the
+set times, so they must agree on the time to within a minute or so. A radio with a GPS fix or
+internet time knows it; one without (indoors, no WiFi) takes it from the others: from an
+announce of a radio whose own clock is GPS or internet time (either way, up to a day off), or,
+from a message, only forward and by at most 15 minutes. So a radio whose clock drifted, or that
+was off for days, still meets the others at the next window. **Clock from** (Check-in page,
+M.S.5.7 row 8): **any radio heard** (default) takes it from every radio as above; **saved
+contacts only** takes it only from your saved contacts, and only from an announce or message
+whose signature checked out. Use that where strangers' radios could be heard: one that sends a
+wrong time on purpose could otherwise shift your check-in windows so that you miss messages.
 
 **Full power on USB** (row 10, on by default): on USB power the radio runs Full whatever mode
 is picked.

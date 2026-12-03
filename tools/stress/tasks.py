@@ -18,6 +18,10 @@ of key presses with a time budget on every step:
             nothing is changed), and back up the same way, page by page
   sequence  3 to 6 random short actions straight after each other, as a person would (menu,
             a list, a contact, the map, Settings ...), without going home in between
+  msgcheck  Inbox, a random chat opened (timed), then the radio reads back every message of that
+            chat from its store (console msgstat): a message that cannot be read is a failure.
+            With --fill N (simulator) the store is nearly full first: N messages in 40 chats,
+            texts of 60 to 600 letters, so the oldest are already being pushed out.
 
 Every task also has a time limit: the sum of its steps' budgets plus time to let the screen
 settle. Tasks a radio cannot do (no chats, no contacts, no markers, no card) are left out and
@@ -351,6 +355,27 @@ def tasks(r, rnd, have):
         r.key("contact", m, "~", None, B_OPEN, "contact page")
         r.key("contact", m, "^", None, B_KEY, "back")
 
+    def msgcheck(m):
+        r.key("msgcheck", m, "I", r"\[UI\] -> Inbox", B_KEY, "inbox")
+        x = r.ask("ui", r"\[UI\] screen=\w+ sel=(-?\d+) rows=(\d+)")
+        rows = int(x.group(2)) if x else 0
+        for _ in range(rnd.randint(0, max(0, min(rows, 12) - 1))):
+            r.key("msgcheck", m, "V", None, B_KEY, "row down")
+        r.key("msgcheck", m, "~", r"\[HIST\]", B_OPEN, "open chat")
+        x = r.ask("ui", r"thread=([0-9a-f]{32})")
+        if x:
+            t0 = time.time()
+            st = r.ask("msgstat " + x.group(1), r"\[STAT\] %s (\w+) in=(\d+) out=(\d+).* bad=(\d+)" % x.group(1), 30)
+            took = int((time.time() - t0) * 1000)
+            r.check("msgcheck", m, "every message readable", st and st.group(1) == "ok" and int(st.group(4)) == 0,
+                    "msgstat: %s" % (st.group(0) if st else "no answer in 30 s"))
+            if st:
+                r.log("   msgcheck %s: %s messages read back in %d ms, bad %s" % (
+                    x.group(1)[:8], int(st.group(2)) + int(st.group(3)), took, st.group(4)))
+        else:
+            r.check("msgcheck", m, "a chat is open", False)
+        r.key("msgcheck", m, "^", None, B_KEY, "back")
+
     def chat(m):
         r.key("chat", m, "I", r"\[UI\] -> Inbox", B_KEY, "inbox")
         r.key("chat", m, "~", r"\[HIST\]", B_OPEN, "open chat")
@@ -422,11 +447,12 @@ def tasks(r, rnd, have):
 
     return {"atlas": atlas, "settings": settings, "contact": contact, "chat": chat,
             "markers": markers, "layers": layers, "library": library, "peers": peers,
-            "quickreply": quickreply, "sos": sos, "mapmove": mapmove, "setpath": setpath, "sequence": sequence}
+            "quickreply": quickreply, "sos": sos, "mapmove": mapmove, "setpath": setpath, "sequence": sequence,
+            "msgcheck": msgcheck}
 
 
 # What each task needs on the radio (see have in main).
-NEEDS = {"atlas": "atlas", "markers": "markers", "layers": "card", "library": "library", "chat": "chats",
+NEEDS = {"atlas": "atlas", "markers": "markers", "layers": "card", "library": "library", "chat": "chats", "msgcheck": "chats",
          "quickreply": "chats", "contact": "contacts", "mapmove": "atlas", "sos": "sos"}
 
 
@@ -448,6 +474,7 @@ def main():
     ap.add_argument("--seed", type=int, default=None)
     ap.add_argument("--budget-scale", type=float, default=1.0)
     ap.add_argument("--card", help="simulator: folder holding ratdeckpro/ for the SD card")
+    ap.add_argument("--fill", type=int, default=0, help="simulator: fill the message store with N messages first")
     ap.add_argument("--out", default=os.path.join(tempfile.gettempdir(), "rs_tasks"))
     a = ap.parse_args()
     if a.wifi:                                                # hand over to the relay machine
@@ -506,6 +533,22 @@ def main():
                  ["msgfill 40 4 120", "mark new hazard 35.29000 -86.37000 test", "mark new camp 35.27500 -86.36000 tents"]:
             link.send(c)
             time.sleep(0.6)
+        done, lens = 0, (60, 150, 300, 600)
+        while done < a.fill:                       # nearly full: the oldest are pushed out already
+            n = min(400, a.fill - done)
+            st = link.mark()
+            link.send("msgfill %d 40 %d 1 0 0 %d" % (n, lens[(done // 400) % 4], 10 + (done // 400) % 3))
+            x, _ = link.wait(r"\[FILL\] saved (\d+), failed (\d+).*flash (\d+) of", 600, st)
+            if not x:
+                sys.exit("fill: no answer")
+            done += n
+            log("fill: %d of %d (%s)" % (done, a.fill, x.group(0)))
+        x = r0 = None
+        st = link.mark()
+        link.send("msgbudget")
+        x, _ = link.wait(r"\[FLASH\] message .*", 5, st)
+        if a.fill:
+            log("fill done: %s" % (x.group(0) if x else "?"))
         time.sleep(5)
     link.send("hb 30")
     r = Runner(link, a.budget_scale, log)
