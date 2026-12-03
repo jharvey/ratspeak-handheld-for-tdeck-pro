@@ -26,7 +26,8 @@ so.
 RatSpeak turns a LilyGO T-Deck Pro into a radio messenger that works with no phone, no
 account and no internet. Radios find each other over LoRa and send messages directly to each
 other, end-to-end encrypted. It uses Reticulum and LXMF, so Sideband, MeshChat and other LXMF
-apps can message a RatSpeak radio too.
+apps can message a RatSpeak radio too, including on Reticulum 1.6 networks, which only accept
+"stamped" announces (see [4.3](#43-contacts-and-announce)).
 
 Everything works from the keyboard. The e-ink screen is easy to read in full sun and uses
 almost no power. It keeps its picture even when the battery is flat.
@@ -357,6 +358,13 @@ Its number sends it at once. Any other key closes the list. Works in group chats
 ### 4.3 Contacts and announce
 
 A new radio is not saved by itself: you save it by giving it a name.
+
+**Announce stamps (Reticulum 1.6).** Newer Reticulum software (Sideband, NomadNet, MeshChat on
+Reticulum 1.6) ignores an announce without a "stamp", a small proof of work. The radio finds its
+stamp once (in the background, a little at a time; console `stamp` shows how far) and adds it to
+every announce from then on; until then it announces without one and those apps do not see it.
+From a PC it takes seconds: `python3 tools/stamp_for.py <radio name>` on the relay machine.
+Details: [Compatibility](Compatibility.md#reticulum-16-networks-announce-stamps).
 
 One way at a time. I add you (me and you: [HowTo](HowTo.md#add-a-contact)):
 

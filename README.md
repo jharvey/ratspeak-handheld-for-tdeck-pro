@@ -26,7 +26,8 @@ firmware. The radios find each other and talk directly.
 
 - **Nothing in between.** No phone, no SIM, no account, no server, no monthly fee.
 - **Private.** Messages are encrypted from one radio to the other
-  ([Reticulum](https://reticulum.network/) / LXMF).
+  ([Reticulum](https://reticulum.network/) / LXMF). Works with Reticulum 1.6 networks too: the
+  radios stamp their announces ([details](docs/Compatibility.md#reticulum-16-networks-announce-stamps)).
 - **Readable in full sun**, and days on a charge in the energy-saving modes.
 - **Free and open.** You can read, change and build all of it.
 
