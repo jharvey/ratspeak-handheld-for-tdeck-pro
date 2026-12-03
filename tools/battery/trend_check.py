@@ -22,7 +22,7 @@ import sys
 from datetime import datetime
 
 TREND = re.compile(r"^(\d\d-\d\d \d\d:\d\d:\d\d) \[BAT\] trend shown (-?\d+) unscaled (-?\d+) gauge (-?[\d.]+) "
-                   r"volt (-?[\d.]+) \|([\d.]+) V (-?\d+) mA rem (\d+) fcc (\d+) raw (-?\d+) fullcal (\d+) "
+                   r"volt (-?[\d.]+) \| ([\d.]+) V (-?\d+) mA rem (\d+) fcc (\d+) raw (-?\d+) fullcal (\d+) "
                    r"empty (\d+) usable (\d+)([md]) usb (\d) chg (\d) done (\d)")
 EMPTY = re.compile(r"^(\d\d-\d\d \d\d:\d\d:\d\d) \[BAT\] empty \(")
 
