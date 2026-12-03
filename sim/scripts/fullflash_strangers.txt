@@ -4,6 +4,9 @@
 expect 60000 [BOOT] ready
 serial wiz skip
 wait 1000
+# The packed message store holds ~250 B per message: a 40 KB budget fills after ~160 of them.
+serial msgbudget 40
+expect 3000 [FLASH] message budget 40 KB
 serial contact f0f0f0f0f0f0f0f0f0f0f0f0f0f0f000 MY DAD
 wait 7000
 # 20 from the contact (#1-#20), 5 outgoing to sender 1 (#21-#25) and 5 from it (#26-#30)

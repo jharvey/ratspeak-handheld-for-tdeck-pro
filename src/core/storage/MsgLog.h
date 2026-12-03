@@ -101,6 +101,7 @@ public:
     using Dropped = void (*)(void* ctx, const Entry& e);
     bool makeRoom(uint32_t budget, MustStay mustStay, void* ctx, Dropped dropped = nullptr);
     void setLowBattery(bool on) { lowBattery_ = on; }              // no moving of records while on
+    void setSegTarget(size_t bytes) { log_.setSegTarget(bytes); }   // see packedlog::Log
     uint32_t bytes() const { return log_.stats().bytes; }
     const packedlog::Stats& stats() const { return log_.stats(); }
 

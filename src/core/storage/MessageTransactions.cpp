@@ -1634,8 +1634,23 @@ static bool outgoingRemovable(const StoredRecordHeader& header);
 
 bool MessageTransactions::makeRoomPacked(int32_t& unreadDelta) {
     auto& stats = spaceStats();
-    const uint64_t budget = stats.capBytes ? stats.capBytes : PackedBudget;
+    uint64_t budget = stats.packedBudget ? stats.packedBudget : PackedBudget;
     const uint64_t used = _log->bytes();
+    // The flash itself must not fill (maps, settings, identity live there too): read its use now
+    // and then (it walks the file system; with the log there are few files) and keep the log
+    // inside what is left below SpaceRefusePct.
+    static uint64_t realTotal = 0;
+    if (!realTotal) realTotal = _flash->totalBytes();
+    if (realTotal) {
+        if (!stats.flashUsedAt || !stats.checkEvery || ++stats.sinceFlash >= 64) {
+            stats.flashUsedAt = _flash->usedBytes(); stats.sinceFlash = 0; stats.checkEvery = 1;
+        }
+        const uint64_t refuse = realTotal * SpaceRefusePct / 100;
+        const uint64_t others = stats.flashUsedAt > used ? stats.flashUsedAt - used : 0;
+        const uint64_t room = refuse > others ? refuse - others : 0;
+        if (room < budget) budget = room;
+    }
+    _log->setSegTarget(size_t(budget / 16));    // room is made a log file at a time: 16 of them to the budget
     stats.usedEst = used;
     stats.usedPct = uint8_t(std::min<uint64_t>(100, used * 100 / budget));
     stats.full = false;
@@ -1718,6 +1733,7 @@ bool MessageTransactions::makeRoomPacked(int32_t& unreadDelta) {
                   (unsigned long)rule.dropped, (unsigned long)(millis() - started), (unsigned)stats.usedPct, 10);
     // Everything left must stay and it is well over the budget: no room for another.
     stats.full = stats.usedEst > budget + budget / 4;
+    if (rule.dropped) stats.flashUsedAt = 0;      // read the flash again at the next create
     if (stats.full) Serial.printf("[MSGSTORE] flash full (%u%%): new message refused%c", (unsigned)stats.usedPct, 10);
     return !stats.full;
 }

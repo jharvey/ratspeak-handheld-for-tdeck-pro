@@ -133,7 +133,7 @@ bool Log::startSegment() {
 
 bool Log::append(uint8_t kind, const uint8_t* payload, size_t n, Loc* loc) {
     if (!open_ || n > kMaxPayload || kind == kKindSegment) return false;
-    if ((full_ || tail_ >= kSegTarget) && !startSegment()) return false;
+    if ((full_ || tail_ >= segTarget_) && !startSegment()) return false;
     putHead(buf_, kind, payload, n);
     if (n) memcpy(buf_ + kHead, payload, n);
     const uint32_t seq = segs_[n_ - 1];

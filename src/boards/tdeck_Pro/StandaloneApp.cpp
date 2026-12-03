@@ -8964,7 +8964,10 @@ void flashSpaceTick() {
         if (!fullAt || millis() - fullAt >= 600000) {
             // Deleting conversations frees space without a new save to notice it: re-check.
             const uint64_t total = sp.effectiveTotal(g_flash.totalBytes()), used = g_flash.usedBytes();
-            if (total && (uint64_t)used * 100 / total < handheld::storage::MessageTransactions::SpaceRefusePct) {
+            // (The packed message store fills its own budget, not the flash: it says itself at
+            // the next save whether there is room again.)
+            if (total && !handheld::storage::MessageTransactions::packedOn() &&
+                (uint64_t)used * 100 / total < handheld::storage::MessageTransactions::SpaceRefusePct) {
                 sp.full = false; sp.usedPct = (uint8_t)((uint64_t)used * 100 / total); sp.checkEvery = 0;
             } else { fullAt = millis() | 1; toast("Storage full: msgs refused"); return; }
         } else return;
@@ -21177,6 +21180,14 @@ void handleSerialLine(char* p) {
                       (unsigned long)sp.passes, (unsigned)handheld::storage::MessageTransactions::SpaceHighPct,
                       (unsigned)handheld::storage::MessageTransactions::SpaceLowPct,
                       (unsigned)handheld::storage::MessageTransactions::SpaceRefusePct);
+    } else if (!strncmp(p, "msgbudget", 9) && (p[9] == 0 || p[9] == ' ')) {
+        // Test (RAM only): "msgbudget <KB>" lets the packed message store take only that much
+        // before the oldest messages go, so the full-store tests need hundreds, not thousands,
+        // of messages. "msgbudget 0" = the normal budget.
+        auto& sp = handheld::storage::MessageTransactions::spaceStats();
+        if (p[9]) { sp.packedBudget = (uint32_t)atol(p + 10) * 1024UL; sp.checkEvery = 0; }
+        Serial.printf("[FLASH] message budget %lu KB%s\n", (unsigned long)((sp.packedBudget ? sp.packedBudget
+                      : handheld::storage::MessageTransactions::PackedBudget) >> 10), sp.packedBudget ? " (test)" : "");
     } else if (!strncmp(p, "flashcap", 8) && (p[8] == 0 || p[8] == ' ')) {
         // Bench / stress test (RAM only, cleared by a restart): "flashcap <n>" makes the message
         // upkeep start removing after about <n> more messages (treats the flash as smaller);

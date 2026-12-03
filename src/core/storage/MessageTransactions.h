@@ -76,6 +76,9 @@ public:
                         uint32_t removed = 0, passes = 0; uint64_t capBytes = 0;
                         uint64_t usedEst = 0;      // flash bytes used: last reading + creates - removals
                         uint16_t holdOff = 0;      // creates to skip before the next removal pass
+                        uint32_t packedBudget = 0; // packed store: bytes it may take (0 = PackedBudget); tests (msgbudget)
+                        uint64_t flashUsedAt = 0;  // packed store: the flash's use at the last reading
+                        uint16_t sinceFlash = 0;   // packed store: creates since that reading
                         int64_t budget = 0;        // worst-case bytes creates may still use before the next reading
                         uint64_t effectiveTotal(uint64_t real) const { return capBytes && capBytes < real ? capBytes : real; } };
     // Who the owner knows (saved contacts, group members): hashes, 16 bytes each, sorted. From the
@@ -109,6 +112,7 @@ public:
     // *.json) are moved in at the first start; the per-conversation ".deleted" markers stay
     // where they are. With the SD archive on, the card keeps its JSON files as before.
     bool packed() const { return _packed; }
+    static bool packedOn() { return _packed; }
     msglog::Store* packedLog() { return _log; }
     // Bytes the packed store may take before the oldest messages go (flashcap overrides: tests).
     static constexpr uint32_t PackedBudget = 1024UL * 1024UL;

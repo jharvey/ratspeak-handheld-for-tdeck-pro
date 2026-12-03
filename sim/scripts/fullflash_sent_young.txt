@@ -4,6 +4,9 @@
 expect 60000 [BOOT] ready
 serial wiz skip
 wait 1000
+# The test messages (filler text) pack to about 60 B each: a 10 KB budget fills after ~170 of them.
+serial msgbudget 10
+expect 3000 [FLASH] message budget 10 KB
 serial msgfill 300 2 200 0 3 0
 expect 600000 [FILL] saved
 serial flash

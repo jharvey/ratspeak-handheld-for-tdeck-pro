@@ -2,7 +2,7 @@
 // Packed message storage, the lowest layer: records appended one after another to a few
 // segment files, instead of one small file per message (which cost ~2.5 KB of flash each).
 //
-//   segment file = record, record, ...          a new one is started at kSegTarget bytes
+//   segment file = record, record, ...          a new one is started at segTarget() bytes
 //   record       = length (2), kind (1), CRC-32 of kind + payload (4), payload
 //
 // What a power cut can do, and what happens at the next start (open()):
@@ -33,7 +33,7 @@ struct Fs {
     virtual bool remove(uint32_t seq) = 0;
 };
 
-constexpr size_t kSegTarget = 16 * 1024;     // a segment is closed when it has reached this
+constexpr size_t kSegTarget = 16 * 1024;     // a segment is closed when it has reached this (default)
 constexpr size_t kMaxPayload = 60000;
 constexpr size_t kHead = 7;
 constexpr size_t kMaxSegments = 1024;
@@ -82,7 +82,10 @@ public:
     const Stats& stats() const { return st_; }
 
     // The segment the next record will go into.
-    uint32_t nextSeg() const { return (full_ || tail_ >= kSegTarget || !n_) ? (n_ ? segs_[n_ - 1] + 1 : 1) : segs_[n_ - 1]; }
+    // Room is made a whole segment at a time: a store with a small budget wants small segments.
+    void setSegTarget(size_t bytes) { segTarget_ = bytes < 1024 ? 1024 : bytes > kSegTarget ? kSegTarget : bytes; }
+    size_t segTarget() const { return segTarget_; }
+    uint32_t nextSeg() const { return (full_ || tail_ >= segTarget_ || !n_) ? (n_ ? segs_[n_ - 1] + 1 : 1) : segs_[n_ - 1]; }
     size_t segmentSize(uint32_t seq) { return fs_.size(seq); }
 
     static uint32_t crc32(uint32_t crc, const uint8_t* d, size_t n);
@@ -96,6 +99,7 @@ private:
     size_t n_ = 0;
     uint32_t tail_ = 0;                      // size of the newest segment
     bool full_ = false, open_ = false;
+    size_t segTarget_ = kSegTarget;
     uint8_t* buf_ = nullptr;                 // kHead + kMaxPayload
     Stats st_;
 };
