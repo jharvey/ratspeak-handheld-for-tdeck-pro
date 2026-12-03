@@ -12150,8 +12150,10 @@ const int32_t kCotMarkArgb[kMarkTypes] = {(int32_t)0xFFFF0000, (int32_t)0xFF00FF
 // Each send takes a WiFi buffer in internal RAM until the radio has sent it (multicast goes
 // at the lowest rate), so a burst of one event per marker and contact every interval took
 // internal RAM down to ~6 KB on COM8. The feed now sends one event at a time (cotTick paces
-// them) and skips one while internal RAM is low.
-constexpr size_t kCotMinInternal = 24 * 1024;
+// them) and skips one while internal RAM is low. 20 KB (was 24): the feed itself takes ~0.4 KB
+// (COM8, 2026-12-03: 24.4 KB free with it on, 24.8 off), and at 24 KB a radio that sits at 24.5 KB
+// skipped every other event; 20 KB still leaves the 12 KB block a firmware update needs.
+constexpr size_t kCotMinInternal = 20 * 1024;
 uint32_t g_cotSkipped = 0;
 
 // Event k of the feed: 0 = this unit, then each contact with a position, then each marker.
