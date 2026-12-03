@@ -6,6 +6,7 @@
 1. ANN on, BOB off: ANN's text goes packed and BOB shows it as written.
 2. ANN off: plain on the air, BOB shows it.
 3. BOB on, ANN off: BOB's reply goes packed and ANN (option off) still reads it.
+4. ANN on, but BOB as if its announce had not said it reads packed text: plain on the air.
 Exit 0 = PASS.
 """
 import os, sys, tempfile, time
@@ -18,6 +19,7 @@ import groups_net as G
 TEXT1 = "On my way to the trailhead, see you at the parking lot around noon"
 TEXT2 = "plain text this time"
 TEXT3 = "Got it, I will wait for you at the bridge near the old mill"
+TEXT4 = "This one goes plain because that radio never said it can read packed text"
 
 
 def main():
@@ -67,6 +69,18 @@ def main():
             b.expect(r"\[TX\] text packed for the air", 60)
             a.expect(r'\[MSG\] in from ' + h["bob"] + r': "' + TEXT3 + '"', 150)
         G.step(3, "receiver with the option off still reads a packed text", s3)
+
+        def s4():
+            a.ask("airpack peer " + h["bob"], r"\[MSG\] %s reads packed text" % h["bob"][:8], 10)
+            a.ask("airpack on", r"\[MSG\] over-air compression on", 10)
+            a.ask("airpack peer %s forget" % h["bob"], r"\[MSG\] %s plain text only" % h["bob"][:8], 10)
+            a.send("chat " + h["bob"])
+            time.sleep(2)
+            a.mark(); b.mark()
+            a.send("t:" + TEXT4)
+            a.expect(r"\[TX\] text sent plain: that radio has not said it reads packed text", 60)
+            b.expect(r'\[MSG\] in from ' + h["ann"] + r': "' + TEXT4 + '"', 150)
+        G.step(4, "a radio that has not announced support gets plain text", s4)
     except Exception as e:
         G.results.append((0, "setup", False, str(e)))
         print("FAIL setup:", e, flush=True)

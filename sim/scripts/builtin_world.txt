@@ -1,5 +1,6 @@
-# No SD card: the Atlas still shows the world (zoom 1 to 6 are built into the firmware), with
-# the own position; zooming in further goes back to zoom 6. Also the battery formula against
+# No SD card: the Atlas still shows the world (zoom 1 to 6 are built into the firmware, and zoom 7
+# for North America), with the own position (Maine): zoom 7 is there, zoom 8 goes back to 7.
+# (builtin_world_out.txt: outside North America zoom 7 goes back to 6.) Also the battery formula against
 # points of a recorded discharge (TDP-0E34 2026-11-29).
 #   set SIM_ARGS=--nosd, then run-script.bat scriptsuiltin_world.txt bw fresh
 expect 60000 [BOOT] ready
@@ -11,12 +12,17 @@ key M
 wait 1000
 shot bw-01-menu.png
 key A
+expect 5000 [MAP] zoom 7 (deepest tiles here)
 expect 5000 [MAP] open
 wait 3000
-shot bw-02-z6.png
+shot bw-02-z7.png
 key Z
-expect 5000 [MAP] no tiles at z7: zoom 6
+expect 5000 [MAP] no tiles at z8: zoom 7
 wait 1000
+key W
+expect 5000 [MAP] zoom 6
+wait 2200
+shot bw-02-z6.png
 key W
 wait 2200
 shot bw-02-z5.png

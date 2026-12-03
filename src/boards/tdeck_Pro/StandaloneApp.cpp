@@ -8805,12 +8805,15 @@ size_t builtinMapRead(const char* rel, uint32_t offset, uint8_t* buf, size_t len
     const WorldLevel& w = kWorld[z - 1];
     mine = bx >= 0 && by >= 0 && bx < w.side && by < w.side && (z < 3 || (!cardHasPack(rel) && !flashHasPack(rel)));
     if (!mine) return 0;
+    // A region level (zoom 7: North America only) has just some packs: w.slot says which.
+    int pack = by * w.side + bx;
+    if (w.slot && (pack = w.slot[pack]) < 0) { mine = false; return 0; }
     uint8_t head[kWorldHead] = {'R', 'M', 'P', '3', (uint8_t)z, 16, 1, 1};
     const uint32_t x0 = (uint32_t)bx * 16, y0 = (uint32_t)by * 16;
     memcpy(head + 8, &x0, 4);
     memcpy(head + 12, &y0, 4);
     memcpy(head + 16, "base\0\0\0", 8);
-    const uint8_t* idx = w.index + (size_t)(by * w.side + bx) * kWorldIdx;
+    const uint8_t* idx = w.index + (size_t)pack * kWorldIdx;
     const size_t end = kWorldTilesAt + w.tilesLen;
     if (offset >= end) return 0;
     if (len > end - offset) len = end - offset;
@@ -17820,6 +17823,7 @@ void mapKey(const KeyEvent& ev) {
     if (wptMapKey(ev)) return;                            // P next / Alt+P add / Alt+SYM delete
     if (mc == kKeyContact) { mapCycleContact(); return; } // next contact's last position
     if (mc == 'D' || ev.enter) g_mapSel = -1;             // back to own position
+    const int zBefore = mapview::zoom();
     if (mapview::key(ev.character, ev.enter)) {
         // Moved or zoomed to where the card has no map at this zoom: show the deepest level
         // it does have there (nothing at any level: the view stays, with the note).
@@ -17828,6 +17832,8 @@ void mapKey(const KeyEvent& ev) {
             if (mc == 'Z') toast("z%d is the deepest map here", mapview::zoom());
             else toast("no map here at z%d: now z%d", z0, mapview::zoom());
             Serial.printf("[MAP] no tiles at z%d: zoom %d\n", z0, mapview::zoom());
+        } else if (mapview::zoom() != zBefore) {
+            Serial.printf("[MAP] zoom %d\n", mapview::zoom());
         }
         requestRedraw();
     }
@@ -19931,6 +19937,11 @@ void airPackLoad() {
     bool on = false;
     if (p.begin("rs_msg", true)) { on = p.getBool("airpack", false); p.end(); }
     wiretext::setEnabled(on);
+    // Packed only for a radio whose announce said it reads it (WireText.h): others get plain text.
+    wiretext::peerTakesHook() = [](const uint8_t dest[16]) {
+        const DiscoveredNode* n = g_announceMgr.findNode(rs::Bytes(dest, 16));
+        return n && n->textPack;
+    };
 }
 
 // "drain [minutes]": run the battery down faster on purpose (for learning the empty point or a
@@ -20576,6 +20587,15 @@ void handleSerialLine(char* p) {
     if (!strcmp(p, "codectest")) { codecSelfTest(); return; }
     if (!strcmp(p, "airpack on") || !strcmp(p, "airpack off")) { airPackSet(p[9] == 'n'); return; }
     if (!strcmp(p, "airpack")) { Serial.printf("[MSG] over-air compression %s\n", wiretext::enabled() ? "on" : "off"); return; }
+    if (!strncmp(p, "airpack peer ", 13) && strlen(p) >= 13 + 32) {
+        // airpack peer <hex> [forget]: did its announce say it reads packed text? (forget: test)
+        uint8_t h[16];
+        hexToHash(p + 13, h);
+        DiscoveredNode* n = const_cast<DiscoveredNode*>(g_announceMgr.findNode(rs::Bytes(h, 16)));
+        if (n && strstr(p + 45, "forget")) n->textPack = false;
+        Serial.printf("[MSG] %.8s %s\n", p + 13, !n ? "not heard" : n->textPack ? "reads packed text" : "plain text only");
+        return;
+    }
     if (!strcmp(p, "drain") || !strncmp(p, "drain ", 6)) {
         const long m = p[5] ? atol(p + 6) : -1;
         if (m == 0) drainSet(false, 0);

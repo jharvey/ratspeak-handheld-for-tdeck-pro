@@ -615,7 +615,9 @@ void RustLxmfEngine::attempt(Ticket ticket) {
     static uint8_t s_wire[wiretext::kMaxText + 8];
     const uint8_t* wireText = _body.bytes + header.titleLength;
     size_t wireLength = header.contentLength;
-    if (wiretext::enabled()) {
+    if (wiretext::enabled() && !wiretext::peerTakes(value->peer))
+        Serial.println("[TX] text sent plain: that radio has not said it reads packed text");
+    else if (wiretext::enabled()) {
         const size_t p = wiretext::pack(wireText, wireLength, s_wire, sizeof(s_wire));
         if (p) {
             Serial.printf("[TX] text packed for the air: %u -> %u bytes\n", (unsigned)wireLength, (unsigned)p);

@@ -334,8 +334,9 @@ then refused instead.
 **Compress over air** (S.11.8, OFF by default): your messages go over the radio packed, often to
 less than half (a 66-letter message took 27 bytes). Shorter messages take less air time and fit
 one radio packet more often. Every RatSpeak radio with this firmware reads them, whatever its
-own setting. Other apps (Sideband, NomadNet, MeshChat) cannot: leave it off when you write to
-people who use them. Stored messages are plain text on both radios.
+own setting, and says so when it announces itself: a message is packed only for a radio that
+said so. Everyone else (Sideband, NomadNet, MeshChat, older RatSpeak firmware) gets plain text,
+so the option is safe with them too. Stored messages are plain text on both radios.
 
 ### 4.2 Quick replies
 
@@ -973,7 +974,7 @@ chats. Storage row 3 and row 4 show the state.
 
 **The Atlas is missing, or the map says "no tiles".** A box above the centre of the map says
 why: **no map data / at this zoom level**. Without a card the radio shows its built-in map of
-the whole world (zoom 1 to 6) with your position, marked **NO SD CARD: world map only**. When the card has the place
+the whole world (zoom 1 to 6, and zoom 7 for North America from Panama to 72° N) with your position, marked **NO SD CARD: world map only**. When the card has the place
 only at a wider zoom, the map goes to that zoom by itself and the bottom line says so
 ("z10 is the deepest map here"). See [2.2](#22-prepare-the-sd-card-optional).
 

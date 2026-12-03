@@ -26,6 +26,16 @@ inline std::atomic<bool>& enabledFlag() { static std::atomic<bool> on{false}; re
 inline bool enabled() { return enabledFlag().load(std::memory_order_relaxed); }
 inline void setEnabled(bool on) { enabledFlag().store(on, std::memory_order_relaxed); }
 
+// Who can read it: every radio with this firmware says so in its announce (LXMF app_data, the
+// supported_functionality list: kSupportedFunction, see util/AnnounceData.cpp; other LXMF apps
+// skip numbers they do not know). The sender packs only for a destination that said so
+// (peerTakes, set by the app from what announces told it); others get plain text even with the
+// option on. Without a hook (tests): everyone.
+constexpr uint8_t kSupportedFunction = 0xD5;
+using PeerTakes = bool (*)(const uint8_t dest[16]);
+inline PeerTakes& peerTakesHook() { static PeerTakes h = nullptr; return h; }
+inline bool peerTakes(const uint8_t dest[16]) { return !peerTakesHook() || peerTakesHook()(dest); }
+
 inline bool isPacked(const uint8_t* c, size_t n) {
     return c && n >= kHead && c[0] == kMagic0 && c[1] == kMagic1 && c[2] == textpack::kVersion;
 }

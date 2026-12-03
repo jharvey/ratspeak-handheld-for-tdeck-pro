@@ -312,6 +312,22 @@ void AnnounceManager::cacheName(const std::string& hash, const std::string& name
     _nameCache.emplace(hash, name);
 }
 
+// LXMF app_data [name, stamp_cost, supported_functionality]: is 0xD5 in the third (protocol/WireText.h)?
+static bool announceTextPack(const uint8_t* d, size_t len) {
+    if (!d || len < 1 || (d[0] & 0xF0) != 0x90 || (d[0] & 0x0F) < 3) return false;
+    size_t pos = 1;
+    pos = mpSkipValue(d, len, pos);
+    if (pos >= len) return false;
+    pos = mpSkipValue(d, len, pos);
+    if (pos >= len || (d[pos] & 0xF0) != 0x90) return false;
+    const size_t n = d[pos++] & 0x0F;
+    for (size_t i = 0; i < n && pos < len; i++) {
+        if (d[pos] == 0xCC && pos + 1 < len && d[pos + 1] == 0xD5) return true;
+        pos = mpSkipValue(d, len, pos);
+    }
+    return false;
+}
+
 void AnnounceManager::receivedAnnounceEvent(const uint8_t destHash[16], const uint8_t identityHash[16],
                                             const uint8_t* appData, size_t appLen, int rssi,
                                             float snr, uint8_t hops) {
@@ -374,6 +390,7 @@ void AnnounceManager::receivedAnnounceEvent(const uint8_t destHash[16], const ui
         node.identityHex = idHex;
         node.lastSeen = now;
         node.hops = hops;
+        node.textPack = announceTextPack(appData, appLen);
         if (rssi != 0) node.rssi = rssi;
         if (snr != 0) node.snr = snr;
         if (node.saved) _contactsDirty = true;
@@ -408,6 +425,7 @@ void AnnounceManager::receivedAnnounceEvent(const uint8_t destHash[16], const ui
     node.identityHex = idHex;
     node.lastSeen = now;
     node.hops = hops;
+    node.textPack = announceTextPack(appData, appLen);
     node.rssi = rssi;
     node.snr = snr;
     _hashIndex[key] = (int)_nodes.size();

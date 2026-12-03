@@ -22,6 +22,7 @@ struct DiscoveredNode {
     uint8_t hops = 0;
     unsigned long lastSeen = 0;
     bool saved = false;
+    bool textPack = false;      // its announce says it reads over-air packed text (protocol/WireText.h)
 };
 
 class AnnounceManager {
