@@ -1,0 +1,84 @@
+# Keep forever, the unusual ways: keys on an empty kept list, a store that has to make room
+# around kept messages (they must all stay), and new messages in a kept chat (kept as they come).
+expect 60000 [BOOT] ready
+serial wiz skip
+wait 2000
+# --- the kept list when nothing is kept: every key it knows, nothing may break
+key I
+wait 1500
+key K
+expect 5000 [KEEP] list: 0 kept
+wait 800
+key D
+wait 400
+key Q
+wait 400
+key M
+wait 400
+key U
+wait 400
+key U
+wait 400
+key ENTER
+wait 400
+key T
+wait 300
+key V
+wait 300
+shot keep-edge-01-empty.png
+key BACK
+wait 800
+key BACK
+wait 800
+key BACK
+wait 1500
+# --- one chat of 6, all kept
+serial msgfill 6 1 200 1
+wait 3000
+key I
+wait 1500
+key ENTER
+expect 5000 [HIST]
+wait 1500
+key MIC
+wait 1000
+key K
+wait 1000
+key A
+expect 15000 [KEEP] whole chat: outcome 0 error 0, 6 kept
+wait 1000
+key BACK
+wait 800
+key BACK
+wait 800
+key BACK
+wait 1500
+# --- a small store and 400 messages from other senders: room is made, the kept 6 stay
+serial msgbudget 64
+wait 1000
+serial msgfill 400 3 300 0 0 0 5
+expect 240000 [FILL] saved 400, failed 0
+wait 3000
+key I
+wait 1500
+key K
+expect 5000 [KEEP] list: 6 kept
+wait 1000
+key BACK
+wait 800
+key BACK
+wait 800
+key BACK
+wait 1500
+# --- new messages in the kept chat are kept as they come
+serial msgfill 3 1 200 1
+wait 4000
+key I
+wait 1500
+key K
+expect 5000 [KEEP] list: 9 kept
+wait 1000
+shot keep-edge-02-after.png
+serial msgbudget 0
+wait 500
+quit
