@@ -19462,6 +19462,37 @@ void codecSelfTest() {
 #endif
 }
 
+// "drain [minutes]": run the battery down faster on purpose (for learning the empty point or a
+// capacity, without waiting a day): both CPU cores busy, the key light on, the radio kept
+// awake. Nothing is sent on the air for it. "drain 0" stops it; a restart or USB power stops it.
+volatile bool g_drainOn = false;
+uint32_t g_drainUntil = 0;
+TaskHandle_t g_drainTask = nullptr;
+void drainBusy(void*) {
+    volatile uint32_t x = 1;
+    while (g_drainOn) {
+        for (int i = 0; i < 200000; i++) x = x * 1664525u + 1013904223u;
+        vTaskDelay(1);                           // (lets the idle task feed the watchdog)
+    }
+    g_drainTask = nullptr;
+    vTaskDelete(nullptr);
+}
+void drainSet(bool on, uint32_t minutes) {
+    if (on == g_drainOn && !on) return;
+    g_drainOn = on;
+    g_drainUntil = on && minutes ? (millis() + minutes * 60000UL) | 1 : 0;
+    if (on && !g_drainTask) xTaskCreatePinnedToCore(drainBusy, "drain", 2048, nullptr, 0, &g_drainTask, 0);
+    if (on) g_kb.backlightOn(); else if (!(g_cfg.kbLight && g_pwEff.keyLight)) g_kb.backlightOff();
+    Serial.printf("[BAT] drain %s%s\n", on ? "on" : "off", on && minutes ? " (for a while)" : "");
+}
+void drainTick() {
+    if (!g_drainOn) return;
+    if (g_bat.usb || (g_drainUntil && (int32_t)(millis() - g_drainUntil) >= 0)) { drainSet(false, 0); return; }
+    g_lastInputMs = millis();                    // stay awake, as if keys were pressed
+    static uint32_t at = 0;
+    if (millis() - at >= 60000UL) { at = millis(); Serial.printf("[BAT] drain: %d%%, %.3f V, %+d mA\n", g_bat.pct, g_bat.volts, (int)g_bat.avgMa); }
+}
+
 // "intmap": map packs into the radio's own storage (see kIntMapRoot). One file at a time:
 //   intmap begin </packs/z/X/Y.rmp> <bytes> <crc32 hex>     then
 //   intmap d <offset> <hex bytes>                            in order, each answered "[INTMAP] at <n>"
@@ -20044,6 +20075,13 @@ void handleSerialLine(char* p) {
     }
     if (!strcmp(p, "intmap") || !strncmp(p, "intmap ", 7)) { intMapCommand(p + 6); return; }
     if (!strcmp(p, "codectest")) { codecSelfTest(); return; }
+    if (!strcmp(p, "drain") || !strncmp(p, "drain ", 6)) {
+        const long m = p[5] ? atol(p + 6) : -1;
+        if (m == 0) drainSet(false, 0);
+        else if (g_bat.usb) Serial.println("[BAT] drain: not on USB power");
+        else drainSet(true, m > 0 ? (uint32_t)m : 0);
+        return;
+    }
     if (!strcmp(p, "buildline") || !strncmp(p, "buildline ", 10)) {   // buildline [7 hex digits: shown instead, for tests]
         if (p[9]) { g_buildLine = (uint32_t)strtoul(p + 10, nullptr, 16) & 0x0FFFFFFFUL; g_buildLineSet = true; g_fullRefreshReq = true; requestRedraw(); }
         Serial.printf("[VER] build line %07lx (%s)\n", (unsigned long)buildLineBits(), rsBuildId());
@@ -21616,6 +21654,7 @@ void watchBattery() {
     capTick();
     lowBatTick();
     emptyBatteryTick();
+    drainTick();
     contactTick();
     if (g_idleActive) return;
     const bool changed = chg != g_bat.charging || usb != g_bat.usb || wasValid != g_bat.valid ||
