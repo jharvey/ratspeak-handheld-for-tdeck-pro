@@ -663,10 +663,19 @@ void draw(PixelFn px, int x0, int y0, int w, int h, bool dark) {
             const int sy1 = (oy + kTileSize > h) ? h - oy : kTileSize;
             for (int sy = sy0; sy < sy1; sy++) {
                 const uint8_t* row = (t && t->present) ? t->bits + (size_t)sy * (kTileSize / 8) : nullptr;
+                // Dark theme: white lines of 1 px break up on black e-ink (owner photo 2026-12-03),
+                // so the ink is drawn one pixel wider there (right and down); light theme as is.
+                const uint8_t* up = (row && dark && sy > 0) ? row - kTileSize / 8 : nullptr;
                 for (int sx = sx0; sx < sx1; sx++) {
                     bool black;
-                    if (row) black = (row[sx >> 3] & (0x80 >> (sx & 7))) != 0;
-                    else black = ((sx & 15) == 0 && (sy & 15) == 0);   // sparse dots = no tile
+                    if (row) {
+                        black = (row[sx >> 3] & (0x80 >> (sx & 7))) != 0;
+                        if (dark && !black)
+                            black = (sx > 0 && (row[(sx - 1) >> 3] & (0x80 >> ((sx - 1) & 7)))) ||
+                                    (up && (up[sx >> 3] & (0x80 >> (sx & 7))));
+                    } else {
+                        black = ((sx & 15) == 0 && (sy & 15) == 0);   // sparse dots = no tile
+                    }
                     px(x0 + ox + sx, y0 + oy + sy, black != dark);
                 }
             }

@@ -48,6 +48,11 @@ public:
     // Called at the start of every full and partial refresh, for something that belongs on
     // every screen whatever drew it (the build line at the bottom edge). It may set pixels.
     void setPreRefresh(void (*cb)()) { preRefresh_ = cb; }
+    // LVGL draws smoothed (grey) edges; flush() makes each pixel black or white. Light theme:
+    // anything not pure white is ink. Dark theme (white ink on black): anything not pure black
+    // is ink, so thin white text and lines keep their pixels too (owner photo 2026-12-03).
+    void setWhiteInk(bool on) { whiteInk_ = on; }
+    bool whiteInk() const { return whiteInk_; }
 
     // Switch the panel's charge pump off (the image stays). GxEPD2 leaves it on after a
     // refresh; the next refresh turns it back on (~50 ms). Called before light sleep.
@@ -79,5 +84,6 @@ private:
     uint8_t  partialCount_;
     uint8_t  partialMode_ = 2;
     void (*preRefresh_)() = nullptr;
+    bool whiteInk_ = false;
     static constexpr uint8_t kMaxPartialsBeforeFull = 5;
 };

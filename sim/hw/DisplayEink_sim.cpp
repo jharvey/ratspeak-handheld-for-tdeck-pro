@@ -70,7 +70,8 @@ void DisplayEink::flush(const lv_area_t* area, lv_color_t* color_map) {
     const lv_color_t white = lv_color_white();
     for (int32_t y = 0; y < h; y++)
         for (int32_t x = 0; x < w; x++)
-            setPixel((uint16_t)(area->x1 + x), (uint16_t)(area->y1 + y), color_map[y * w + x].full != white.full);
+            setPixel((uint16_t)(area->x1 + x), (uint16_t)(area->y1 + y),
+                     whiteInk_ ? color_map[y * w + x].full == lv_color_black().full : color_map[y * w + x].full != white.full);
     dirty_ = true;
 }
 

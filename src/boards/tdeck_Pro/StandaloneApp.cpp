@@ -4659,12 +4659,11 @@ int textW(const char* s, size_t len = 0) {
     return w > 0 ? w : (int)len * 8;
 }
 
-// Dark theme needs an extra pass so white glyphs survive e-ink.
+// (Dark theme: no extra pass any more; DisplayEink::setWhiteInk keeps white glyphs whole.)
 void text(int x, int y, const char* s, bool bold = false, int maxW = 0) {
     static const int8_t ox[] = {0, 1, 0};
     static const int8_t oy[] = {0, 0, 1};
     int passes = bold ? 2 : 1;
-    if (g_cfg.dark) passes++;
     for (int k = 0; k < passes; k++) {
         lv_obj_t* o = lv_label_create(g_root);
         lv_label_set_text(o, s ? s : "");
@@ -4805,6 +4804,7 @@ void drawLogo(int cx, int cy) {
 
 void clearRoot() {
     g_hitCount = 0;
+    g_display.setWhiteInk(g_cfg.dark);              // smoothed edges count as ink in both themes
     g_display.fillScreen(g_cfg.dark);
     if (!g_root) {
         g_root = lv_scr_act();
@@ -20591,6 +20591,14 @@ void handleSerialLine(char* p) {
     if (!strcmp(p, "codectest")) { codecSelfTest(); return; }
     if (!strcmp(p, "airpack on") || !strcmp(p, "airpack off")) { airPackSet(p[9] == 'n'); return; }
     if (!strcmp(p, "airpack")) { Serial.printf("[MSG] over-air compression %s\n", wiretext::enabled() ? "on" : "off"); return; }
+    if (!strcmp(p, "theme dark") || !strcmp(p, "theme light")) {   // as Settings > Screen > Theme (tests)
+        g_cfg.dark = p[6] == 'd';
+        saveConfig();
+        g_fullRefreshReq = true;                 // whole panel flips polarity
+        requestRedraw();
+        Serial.printf("[CFG] theme %s\n", g_cfg.dark ? "dark" : "light");
+        return;
+    }
     if (!strcmp(p, "stamp material")) {           // for tools/stamp_for.py
         uint8_t m[90];
         if (!annstamp::material(m)) { Serial.println("[STAMP] material: none yet (announce first)"); return; }

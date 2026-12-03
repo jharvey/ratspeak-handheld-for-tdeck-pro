@@ -96,7 +96,7 @@ void DisplayEink::flush(const lv_area_t* area, lv_color_t* color_map) {
     for (int32_t y = 0; y < h; y++) {
         for (int32_t x = 0; x < w; x++) {
             lv_color_t c = color_map[y * w + x];
-            bool black = (c.full != white.full);
+            bool black = whiteInk_ ? (c.full == lv_color_black().full) : (c.full != white.full);
             setPixel((uint16_t)(area->x1 + x),
                      (uint16_t)(area->y1 + y), black);
         }
