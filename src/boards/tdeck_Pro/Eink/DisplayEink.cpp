@@ -160,6 +160,15 @@ void DisplayEink::partialRefresh(uint16_t x, uint16_t y, uint16_t w, uint16_t h,
     SharedSPILock bus;
     parkSpiCs();
     auto& epd = g_epd.epd2;
+    // Tell the panel what it shows now (our copy of the last image) before each partial update.
+    // The update drives a pixel only where the panel's "previous" memory differs from the new
+    // image; after a restart (or a panel sleep) that memory no longer matched the glass, and old
+    // black pixels were never driven white: the new screen came out on top of the old one
+    // (TDP-179C / 17CC after the 2026-12-03 update, once entering idle had no full refresh).
+    if (shadow_)
+        for (int b = 0; b < nb; b++)
+            epd.writeImageToPrevious(shadow_ + (size_t)bFirst[b] * kRowBytes, 0, bFirst[b], EPD_WIDTH,
+                                     (uint16_t)(bLast[b] - bFirst[b] + 1), true);
     if (partialMode_ == 2) {
         // No window: every band goes into the panel's memory, then one update of the whole
         // panel (the library's own note: "usePartialUpdateWindow ... set false for better image").
