@@ -4003,23 +4003,31 @@ uint32_t g_clkSeq = 0;
 int32_t  g_clkLastOff = 0;
 time_t   g_clkLastAt = 0;
 uint8_t  g_clkLastSrc = peerclock::NONE;
-// Option (S.5 Check-in, row 8; console "clock contacts 0|1"; off by default): take the time only
+// Option (M.S.5.7.8 on the Check-in page; console "clock contacts 0|1"; off by default): take the time only
 // from saved contacts, and only from an announce or message whose signature was checked. Without
 // it any radio heard can move the clock (within the limits below): one that sends a wrong time
 // on purpose could shift the check-in windows of the radios around it.
 bool clockContactsOnly() { return bootNvsGetU8("clkcont") == 1; }
 
+// May this sample move the clock? (the option above; console "clocktest" asks the same)
+bool clockSampleTrusted(const peerclock::Sample& s, bool say) {
+    if (!clockContactsOnly()) return true;
+    const char* why = !s.verified ? "signature not checked yet"
+                    : (isSelf(s.peer) || !cardIsSaved(s.peer)) ? "not a saved contact" : nullptr;
+    if (why && say) {
+        char hx[33];
+        hashToHex(s.peer, hx);
+        Serial.printf("[CLOCK] peer %s time from %.8s ignored (%s)%c", s.source == peerclock::ANNOUNCE ? "announce" : "message",
+                      hx, why, 10);
+    }
+    return !why;
+}
+
 void peerClockTick() {
     peerclock::Sample s;
     if (!peerclock::take(g_clkSeq, s)) return;
     if (!g_pwEff.checkin || handheld::ClockConfidence::synchronized()) return;
-    if (clockContactsOnly() && (!s.verified || isSelf(s.peer) || !cardIsSaved(s.peer))) {
-        char hx[33];
-        hashToHex(s.peer, hx);
-        Serial.printf("[CLOCK] peer %s time from %.8s ignored (%s)%c", s.source == peerclock::ANNOUNCE ? "announce" : "message", hx,
-                      !s.verified ? "signature not checked yet" : "not a saved contact", 10);
-        return;
-    }
+    if (!clockSampleTrusted(s, true)) return;
     const time_t now = time(nullptr);
     if (now < 1700000000) return;
     const int64_t est = (int64_t)s.senderSecs + (int64_t)((millis() - s.atMs) / 1000) + 1;   // +airtime
@@ -6472,7 +6480,7 @@ void activateSetting(int idx) {
             g_pw.checkinEvery = power::nextCheckinEvery(g_pw.checkinEvery);
         } else if (idx == 7) {
             bootNvsSetU8("clkcont", clockContactsOnly() ? 0 : 1);
-            toast("Clock from %s", clockContactsOnly() ? "saved contacts only" : "any radio heard");
+            toast("Clock: %s", clockContactsOnly() ? "contacts only" : "any radio");
             requestRedraw();
             break;
         } else break;
@@ -21026,6 +21034,14 @@ void handleSerialLine(char* p) {
         gpsHardReset();
     } else if (!strcmp(p, "pw")) {
         powerStatus();
+    } else if (!strncmp(p, "clocktest ", 10) && strlen(p) >= 10 + 32) {
+        // clocktest <peer hex> [verified 0|1]: would a time from that peer be taken? (sets nothing)
+        peerclock::Sample s;
+        hexToHash(p + 10, s.peer);
+        s.verified = p[42] == ' ' ? atoi(p + 43) != 0 : true;
+        s.source = peerclock::ANNOUNCE;
+        Serial.printf("[CLOCK] test %.8s %s: %s%c", p + 10, s.verified ? "verified" : "unverified",
+                      clockSampleTrusted(s, false) ? "trusted" : "ignored", 10);
     } else if (!strncmp(p, "clock contacts", 14)) {      // clock contacts [0|1]: time only from saved contacts
         if (p[14] == ' ') bootNvsSetU8("clkcont", atoi(p + 15) ? 1 : 0);
         Serial.printf("[CLOCK] time from %s\n", clockContactsOnly() ? "saved contacts only (signature checked)" : "any radio heard");
