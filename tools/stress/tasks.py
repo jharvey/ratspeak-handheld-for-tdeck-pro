@@ -435,7 +435,7 @@ def main():
     ap = argparse.ArgumentParser(description="Timed random-task test (see the top of the file).")
     ap.add_argument("--port", help="a real unit's serial port (else a simulator)")
     ap.add_argument("--wifi", help="a real unit's name: run over the WiFi remote console relay")
-    ap.add_argument("--host", default="debian-build", help="--wifi: ssh name of the relay machine")
+    ap.add_argument("--host", default="kicad-vm", help="--wifi: ssh name of the relay machine (VM105)")
     ap.add_argument("--relay", help=argparse.SUPPRESS)         # on the relay machine itself
     ap.add_argument("--only", help="only these tasks, comma separated")
     ap.add_argument("--sos", action="store_true", help="real unit: also the SOS countdown task (cancelled each time)")
