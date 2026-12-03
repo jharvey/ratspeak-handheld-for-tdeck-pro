@@ -32,7 +32,7 @@ Not so good:
 - Guest networks and PCs set to "Public" often block it.
 Set up:
 1 Radio: M, S, 3 (WiFi), 3 Scan networks, pick one, password.
-2 Radio: row 9 ATAK feed ON, row 10 link = WiFi (the default).
+2 Radio (M, S, 3, then 9 = More): 1 ATAK feed ON, 2 link = WiFi (the default).
 3 Phone: join the same network, open ATAK. Done: the radio and
   its contacts appear within 30 s.
 
@@ -53,7 +53,7 @@ Not so good:
 - While the feed uses Bluetooth, the radio's WiFi stays off
   (both do not fit in its memory at once).
 Set up, radio:
-1 M, S, 3 (WiFi): row 9 ATAK feed ON.
+1 M, S, 3 (WiFi), 9 (More), 1: ATAK feed ON.
 2 Row 10 "ATAK link to phone": Enter -> Bluetooth. The first
   time the radio restarts once.
 3 Row 11 shows the radio's name and PIN:
@@ -67,7 +67,7 @@ Set up, phone (once):
   notifications. (Android 8-11 asks for location instead: that
   is how old Android names Bluetooth scanning.)
 3 Tap Scan for radios, tap RatSpeak-xxxx.
-4 Android asks for a pairing PIN: type the 6 digits from row 11
+4 Android asks for a pairing PIN: type the 6 digits from WiFi row 11 (9, 3)
   (they also pop up on the radio's screen for 30 s).
 5 The app says "connected to RatSpeak-xxxx". Leave it running;
   a small notification shows it is working.
@@ -77,7 +77,7 @@ Set up, ATAK (once, for your markers to reach the radio):
 - Nothing else: ATAK already listens where the app sends
   (127.0.0.1 port 4242). Your own ATAK position reaches the
   radio without any setting.
-Forget a phone: radio row 11, Enter twice; on the phone, forget
+Forget a phone: radio WiFi row 11 (9, 3), Enter twice; on the phone, forget
 "RatSpeak-xxxx" in Android's Bluetooth settings.
 
 ENERGY: WHAT IT COSTS
@@ -111,7 +111,7 @@ WHEN NOT TO USE EITHER
 - Crowded WiFi or no hotspot: Bluetooth or nothing.
 
 TROUBLE?
-- Phone app never finds the radio: radio row 11 must show a PIN
+- Phone app never finds the radio: radio WiFi row 11 (9, 3) must show a PIN
   (not "off in this energy mode": Eco, Saver, Check-in turn
   phone links off; pick Balanced or Full). Bluetooth on in the
   phone. Within a few metres.

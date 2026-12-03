@@ -50,7 +50,6 @@ ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)
 
 # Step budgets in ms (key to finished screen on the unit). --budget-scale multiplies them.
 B_KEY = 2000        # a key that redraws (move, pan, zoom, back)
-B_DIGIT1 = 3500     # 1 on a Settings page with 10 rows or more: it waits for a second digit
 B_OPEN = 4000       # a key that opens a screen that reads storage (map, chat, library file)
 
 
@@ -287,8 +286,7 @@ def tasks(r, rnd, have):
             if not rows:
                 break
             n, title = rnd.choice(rows)
-            if not r.key("setpath", m, n, r"\[UI\] page ",
-                         B_DIGIT1 if n == "1" else B_KEY, "into " + title):
+            if not r.key("setpath", m, n, r"\[UI\] page ", B_KEY, "into " + title):   # (9 may be More)
                 break
             depth += 1
             for _ in range(rnd.randint(0, 3)):

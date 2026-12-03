@@ -406,7 +406,7 @@ def main():
             sim.send("wifi join Coffee-Shop")
             sim.expect(r"\[WIFI\] connected", 60)
             sim.mark()
-            sim.keys("^", "^", "M", "S", "7", "V", "V", "V", "V", "V", "V", "V", "V", "V", "~")
+            sim.keys("^", "^", "M", "S", "7", "9", "2")             # Identity row 10 = 9 (More), 2
             st["pin"] = sim.expect(r"\[WEB\] code (\d{8})", 20).group(1)
             b = raw(("GET / HTTP/1.1\r\nHost: %s\r\n\r\n" % HOST).encode())
             head, _, gz = b.partition(b"\r\n\r\n")
@@ -677,7 +677,7 @@ def main():
             sim.send("web on wrongone")
             sim.expect(r"lock password needed", 10)
             assert refused()
-            keys("^ ^ ^ ^ M S 7 V V V V V V V V V ~ wrongone ~")
+            keys("^ ^ ^ ^ M S 7 9 2 wrongone ~")
             time.sleep(1)
             assert refused(), "opened with a wrong password"
             sim.mark()

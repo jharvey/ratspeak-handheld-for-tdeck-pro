@@ -16,25 +16,16 @@ wait 14000
 serial standby
 expect 3000 option=off after=6 h (test timeout) state=normal
 serial standby test 0
-# Turn it on in Settings > Power: row 11 (the page opens on the mode in use, Balanced = row 2:
-# nine rows down, Enter). Row 12 steps the hours.
+# Turn it on in Settings > Power: row 11 = 9 (More), 3. Row 12 (V, Enter) steps the hours.
 key M
 wait 800
 key S
 wait 800
 key 5
 wait 1200
-key V
-key V
-key V
-key V
-key V
-key V
-key V
-key V
-key V
+key 9
 wait 800
-key ENTER
+key 3
 expect 3000 [STANDBY] option on, after 6 h
 wait 1200
 shot standby-01-option-on.png

@@ -25,8 +25,8 @@ Keys: M = menu. Enter = OK. ^ (Shift) = back. T / V = up / down. Numbers: hold S
    One by one: repeat step 4 with each radio. Peers lists the radios heard in the last 5 min; N opens more (1 h, 24 h, all).
    Send a card: C, row 0 (MyID) or any contact, Enter, 3 (Share), pick who gets it, Enter. The other radio sees [card] name in the chat: Enter on the empty message line saves it. More: Help-4.
    All contacts from one radio to another at once: on the new radio, wizard step 9, 1 (Listen). On the old one: M, S, 7, row 7 Share all contacts, pick the new radio.
-   By SD card: M, S, 7, row 8 Export writes ratdeckpro/contacts.txt; row 9 Import reads it on the other radio (one "name<TAB>address" per line).
-   From a phone or PC browser: M, S, 7, row 10 Phone / PC setup page. Scan the code, or type the address and code. More: Help-3.
+   By SD card: M, S, 7, row 8 Export writes ratdeckpro/contacts.txt; 9, 1 Import reads it on the other radio (one "name<TAB>address" per line).
+   From a phone or PC browser: M, S, 7, 9, 2 Phone / PC setup page. Scan the code, or type the address and code. More: Help-3.
 
 6. NOT HEARING EACH OTHER?
    Announce again on both. Check both antennas. A message to a contact not heard yet waits in the queue until that radio announces. More: Help-3, and Help-5 for GPS.

@@ -191,12 +191,12 @@ struct Config {
     uint8_t  volume      = 80;      // 0..100 %, steps of 20; 80 spares the small speaker
     uint8_t  idleScreen  = 0;       // IdleScreen: splash, map, library page, if-found
     char     found[10][41] = {};    // if-found screen: name, phone, address 1-2, town, state, zip,
-                                    // country, misc 1-2 (S.4.2.9); NVS fnd0..fnd9
+                                    // country, misc 1-2 (S.4.2.9.1); NVS fnd0..fnd9
     bool     touchOff    = true;    // S.1.4: touch screen off, keys only (the default since 2026-11-27)
     bool     haVoice     = false;   // S.3.7: Home Assistant voice satellite (WiFi, ESPHome API)
     uint8_t  haWake      = 0;       // S.3.7 row 7: wake word 0 off, 1 on USB power only, 2 always
     uint8_t  haSensors   = 0;       // S.3.7 row 8: sensors for HA 0 off, 1 battery, 2 battery + position
-    uint8_t  quiet       = 0;       // S.9 row 6: quiet hours preset (kQuiet), 0 = off
+    uint8_t  quiet       = 0;       // S.9.1 row 6: quiet hours preset (kQuiet), 0 = off
     uint8_t  relay       = 0;       // S.8 row 7: relay for other units 0 off, 1 on USB power, 2 always
     char     haKey[45]   = "";      // its ESPHome API encryption key (base64); "" = none
     bool     meshWifi    = true;    // S.3.8: Reticulum over WiFi (AutoInterface: units on the LAN)
@@ -213,8 +213,8 @@ struct Config {
     uint8_t  opMode      = 2;       // S.1 operator mode: 0 Minimal, 1 Typical, 2 Everything (default)
     uint16_t typFeat     = 0x79;    // S.1.5 features Typical shows (Feature bits; kTypicalDefault)
     bool     wizDone     = true;    // setup wizard finished or skipped
-    bool     trackOn     = false;   // breadcrumb track recording (S.2.10)
-    uint8_t  coordFmt    = 0;       // 0 decimal degrees, 1 deg-min-sec, 2 MGRS (S.2.12)
+    bool     trackOn     = false;   // breadcrumb track recording (S.2.9.2)
+    uint8_t  coordFmt    = 0;       // 0 decimal degrees, 1 deg-min-sec, 2 MGRS (S.2.9.4)
     bool     kbLight     = false;
     bool     gpsOn       = true;
     bool     gpsAutoSync = true;
@@ -752,7 +752,7 @@ void learnFullCharge(bool full, bool fallback, int rawSoc) {
 // "time left" count it) divided by the % drop is one estimate. Only drops of 40 % or more
 // count; each is averaged in by the size of its drop (newer ones keep weight: the sum is
 // capped at 300). Per unit in NVS rs_bat (capMah / capW / capN), so a same-unit backup
-// carries it. Runtimes (S.5.12), "time left" and the battery page use it once there is one.
+// carries it. Runtimes (S.5.9.4), "time left" and the battery page use it once there is one.
 constexpr uint16_t kNominalMah = 1450;     // a new battery (published figure)
 uint16_t g_capMah = 0;                     // learned, 0 = not yet
 uint16_t g_capW = 0;                       // sum of the % drops used (weight), capped
@@ -1053,7 +1053,7 @@ BootMark g_bootMarks[16];
 int g_bootMarkN = 0;
 bool g_usbDrive = false;          // the card is a USB drive on the PC: no file access until restart
 void usbDriveStart();
-// SD tools (S.11.5 rows 8-10): back up / restore, firmware update. Defined after the USB block.
+// SD tools (S.9.3.5 rows 8-10): back up / restore, firmware update. Defined after the USB block.
 constexpr int kMaxBackups = 12;
 char g_bkNames[kMaxBackups][24];
 int g_bkCount = 0;
@@ -1087,7 +1087,7 @@ void sdArchiveSet(bool on) {
     if (p.begin("rs_sd", false)) { p.putBool("msgs", on); p.end(); }
 }
 bool g_sdArchiveActive = false;   // the store was started with the card as its archive
-// USB drive mode also offers a COM port with the console (S.11.5 last row; off by default: that
+// USB drive mode also offers a COM port with the console (S.9.3.5 last row; off by default: that
 // port dies with a hung firmware, see hal/UsbDrive.h). NVS rs_sd/drvcom.
 bool usbDriveComEnabled() {
     Preferences p;
@@ -1396,7 +1396,7 @@ uint32_t g_gpsClockSetEpoch = 0;     // when the clock was last set from GPS tim
 // What the receiver hears (from GSV), per constellation talker, plus link health.
 struct GpsSky { char talker[3]; uint8_t inView, heard, heardAcc, bestSnr, bestAcc, inViewAcc; bool seenAcc; uint32_t atMs; };
 GpsSky   g_gpsSky[6] = {};
-// Every satellite of the last second (GSV): S.10.10 GPS signals, console "gpssky" / "gpslive".
+// Every satellite of the last second (GSV): S.9.2.9.2 GPS signals, console "gpssky" / "gpslive".
 // sys: G GPS, R GLONASS, E Galileo, C BeiDou, J QZSS. snr 0 = known but not heard.
 struct GpsSat { char sys; uint8_t id, snr, elev; };
 constexpr int kGpsSatMax = 48;
@@ -2921,7 +2921,7 @@ extern bool g_heldOn;
 extern int g_heldCount;
 void heldSave();
 void heldPrint();
-// Trip check (S.10 Diagnostics > Ready for a trip?, console "trip"): what a person should
+// Trip check (S.9.2 Diagnostics > Ready for a trip?, console "trip"): what a person should
 // have set up before the radio goes away for months. OK / TO DO per line.
 struct TripItem { bool ok; char name[18]; char note[44]; };
 TripItem g_trip[12];
@@ -4146,7 +4146,7 @@ int foundCount() { int n = 0; for (auto& s : g_cfg.found) n += s[0] != 0; return
 
 // Loop steps over 0.2 s (see SLOW_STEP at loop()).
 struct SlowRec { const char* name; uint16_t ms; uint32_t atS; };
-SlowRec  g_slow[12] = {};          // newest slow loop steps (render excluded), Settings S.10
+SlowRec  g_slow[12] = {};          // newest slow loop steps (render excluded), Settings S.9.2
 uint8_t  g_slowHead = 0;
 uint32_t g_slowCount = 0;
 enum Page : uint8_t {
@@ -4156,7 +4156,7 @@ enum Page : uint8_t {
     PG_CHECKIN, PG_TCP, PG_IDS, PG_ID_ONE, PG_WPTS, PG_TRACK, PG_GEOFS, PG_GEOF_NEW, PG_LOWBAT, PG_OFF,
     PG_BACKUPS, PG_FOUND, PG_MODE, PG_HAVOICE, PG_FEATURES, PG_SELFTEST, PG_TRIP, PG_GPSSKY, PG_NETCON
 };
-struct NavFrame { Page page; int sel; int scroll; };
+struct NavFrame { Page page; int sel; int scroll; int more; int num; };
 constexpr int NAV_DEPTH = 6;
 NavFrame g_navStack[NAV_DEPTH];
 int  g_navDepth = 0;
@@ -4168,11 +4168,17 @@ int  g_rtc[5] = {12, 0, 1, 1, 2027};   // staged hour, min, month, day, year
 bool     g_redraw = true;
 uint32_t g_redrawAt = 0;           // debounced redraw deadline (0 = none)
 bool     g_fullRefreshReq = false;
+// A full refresh (the whole panel flashes) only when the owner asks for one: MIC, or the refresh
+// mark in the top left corner (owner 2026-12-03). Code that used to ask for one after a big
+// change (a new page, the map, a game) gets a partial refresh now: g_fullRefreshReq alone is not
+// enough, this must be set too. (Start-up, switched off and battery empty still do a full one.)
+bool     g_fullRefreshUser = false;
+void fullRefreshByOwner() { g_fullRefreshReq = true; g_fullRefreshUser = true; }
 char     g_toast[28] = "";
 uint32_t g_toastUntil = 0;
 bool     g_idleActive = false;
 uint32_t g_lastInputMs = 0;
-// Standby when idle (S.5.11): g_lastUseMs is the last real key or touch (console keys, the
+// Standby when idle (S.5.9.3): g_lastUseMs is the last real key or touch (console keys, the
 // soak test and incoming messages do not count); g_standby = the standby profile is in force.
 uint32_t g_lastUseMs = 0;
 bool     g_standby = false;
@@ -5312,7 +5318,7 @@ void checkinEveryText(char* out, size_t n) {
     else snprintf(out, n, "%u h", (unsigned)(g_pw.checkinEvery / 60));
 }
 
-void buildSettingsRows(Page p) {
+void buildSettingsRowsAll(Page p) {      // every row; buildSettingsRows() then applies More
     g_srowCount = 0;
     g_srowNext = 0;
     char a[34], b[16];
@@ -5380,7 +5386,7 @@ void buildSettingsRows(Page p) {
             static const char* const kFmt[3] = {"Decimal 29.42412,-98.48611", "Deg min sec 29 25'27\"N", "MGRS 14R NT 4984 5508"};
             srow(RK_PICK, "Coordinates", "%s", kFmt[g_cfg.coordFmt % 3]);
             char hd[24];
-            if (!g_home.set) srow(RK_ACTION, "Go Home", "not set (rows 14, 15)");
+            if (!g_home.set) srow(RK_ACTION, "Go Home", "not set (9, 6 or 9, 7)");
             else if (homeText(hd, sizeof(hd))) srow(RK_ACTION, "Go Home", "%s; Enter = arrow", hd);
             else srow(RK_ACTION, "Go Home", "%.4f, %.4f", g_home.lat, g_home.lon);
             srow(RK_ACTION, "Set Home here", "my position; Enter twice");
@@ -5781,7 +5787,7 @@ void buildSettingsRows(Page p) {
         srow(RK_ACTION, "Back to the defaults", "Enter");
         break;
 
-    case PG_FOUND:                                   // S.4.2.9: what the If found idle screen shows
+    case PG_FOUND:                                   // S.4.2.9.1: what the If found idle screen shows
         for (int i = 0; i < 10; i++) {
             const char* e = g_foundField == i ? editingSub(Entry::FoundText) : nullptr;
             if (e) srow(RK_ENTRY, kFoundLabel[i], "%s", e);
@@ -6071,6 +6077,65 @@ void buildSettingsRows(Page p) {
     }
 }
 
+// ---- Single-key menus (owner 2026-12-03): a page whose rows go past 9 shows rows 1-8 and
+// "9 : More"; More shows the next 8 numbered 1-8 (and "9 : More" again if there are still
+// more), so every choice is one key with no wait for a second digit. Back steps out of a More
+// group first. Row numbers (num) stay as in Everything; a row's path is 9 for each More, then
+// its number in its group: Storage (row 11 of Settings) = S.9.1.3. Pages with 9 rows or fewer
+// are as before.
+constexpr uint8_t kMoreNum = 255;    // the num of the "More" row
+int g_moreGroup = 0;                 // which group of 8 the page shows
+bool g_pageHasMore = false;          // the page has rows past 9
+
+void applyMore() {
+    int maxNum = -1;
+    for (int i = 0; i < g_srowCount; i++) if (g_srows[i].num > maxNum) maxNum = g_srows[i].num;
+    g_pageHasMore = maxNum >= 9;
+    if (!g_pageHasMore) { g_moreGroup = 0; return; }
+    if (g_moreGroup * 8 > maxNum) g_moreGroup = maxNum / 8;
+    const int lo = g_moreGroup * 8, hi = lo + 7;
+    char next[34] = "";                           // what More leads to: the next rows' names
+    for (int i = 0; i < g_srowCount; i++) {
+        if (g_srows[i].num <= hi) continue;
+        const char* nm = g_srows[i].title;
+        for (int c = 0; c < 2; c++) { const char* q = strstr(nm, " : "); if (q) nm = q + 3; }
+        if (strlen(next) + strlen(nm) + 2 >= sizeof(next)) { strlcat(next, "...", sizeof(next)); break; }
+        if (next[0]) strlcat(next, ", ", sizeof(next));
+        strlcat(next, nm, sizeof(next));
+    }
+    int k = 0;
+    for (int i = 0; i < g_srowCount; i++) {
+        if (g_srows[i].num < lo || g_srows[i].num > hi) continue;
+        SetRow r = g_srows[i];
+        const char* rest = strstr(r.title, " : ");
+        char t2[sizeof(r.title)];
+        snprintf(t2, sizeof(t2), "%d%s", r.num - lo + 1, rest ? rest : "");
+        strlcpy(r.title, t2, sizeof(r.title));
+        g_srows[k++] = r;
+    }
+    g_srowCount = k;
+    if (maxNum > hi && k < MAX_SET_ROWS) {
+        SetRow& m = g_srows[g_srowCount++];
+        snprintf(m.title, sizeof(m.title), "9 : Menu : More");
+        snprintf(m.sub, sizeof(m.sub), "%s", next);
+        m.kind = RK_MENU;
+        m.num = kMoreNum;
+    }
+}
+
+void moreNext() {
+    g_moreGroup++;
+    g_sel = 0;
+    g_scroll = 0;
+    requestRedraw();
+    Serial.printf("[UI] page %s more %d (depth %d)\n", pageTitle(g_page), g_moreGroup, g_navDepth);
+}
+
+void buildSettingsRows(Page p) {
+    buildSettingsRowsAll(p);
+    if (p == g_page) applyMore();
+}
+
 int settingsRowCount() { buildSettingsRows(g_page); return g_srowCount; }
 
 void clampScroll(int sel, int& scroll, int count) {
@@ -6083,10 +6148,15 @@ void clampScroll(int sel, int& scroll, int count) {
 
 void pushPage(Page p, int sel = 0) {
     if (g_navDepth >= NAV_DEPTH) return;
-    g_navStack[g_navDepth++] = {g_page, g_sel, g_scroll};
+    const int rows = settingsRowCount();          // (the rows of the page we leave, for its path)
+    const int num = g_sel < rows ? g_srows[g_sel].num : g_sel;
+    g_navStack[g_navDepth++] = {g_page, g_sel, g_scroll, g_moreGroup, num};
     g_page = p;
+    g_moreGroup = 0;
     g_sel = sel;
     g_scroll = 0;
+    settingsRowCount();
+    if (g_pageHasMore && sel >= 8) { g_moreGroup = sel / 8; g_sel = sel % 8; }   // (a preselected row in a More group)
     clampScroll(g_sel, g_scroll, settingsRowCount());
     requestRedraw();
     Serial.printf("[UI] page %s (depth %d)\n", pageTitle(p), g_navDepth);   // for tests (timed tasks)
@@ -6096,6 +6166,7 @@ void popPage() {
     if (g_navDepth == 0) return;
     const NavFrame& f = g_navStack[--g_navDepth];
     g_page = f.page;
+    g_moreGroup = f.more;
     g_sel = f.sel;
     g_scroll = f.scroll;
     clampScroll(g_sel, g_scroll, settingsRowCount());
@@ -6105,9 +6176,13 @@ void popPage() {
 
 void settingsPath(char* out, size_t n) {
     size_t len = snprintf(out, n, "S");
-    for (int i = 0; i < g_navDepth && len < n; i++)
-        len += snprintf(out + len, n - len, ".%d", g_navStack[i].sel + 1);
-    if (entryActive() && len < n) snprintf(out + len, n - len, ".%d", g_sel + 1);
+    auto add = [&](int more, int num) {           // ".9" for each More, then the number in its group
+        for (int g = 0; g < more && len < n; g++) len += snprintf(out + len, n - len, ".9");
+        if (len < n) len += snprintf(out + len, n - len, ".%d", num - more * 8 + 1);
+    };
+    for (int i = 0; i < g_navDepth && len < n; i++) add(g_navStack[i].more, g_navStack[i].num);
+    if (g_moreGroup && !entryActive()) for (int g = 0; g < g_moreGroup && len < n; g++) len += snprintf(out + len, n - len, ".9");
+    if (entryActive() && len < n) add(g_moreGroup, g_sel < g_srowCount ? g_srows[g_sel].num : g_sel);
 }
 
 void loadRtcStaging() {
@@ -6125,7 +6200,7 @@ void activateSetting(int idx) {
     switch (g_page) {
     case PG_ROOT: {
         static const Page kSub[11] = {PG_MODE, PG_TIME, PG_WIFI, PG_SCREEN, PG_POWER, PG_BATTERY, PG_IDENTITY,
-                                      PG_LORA, PG_ALERTS, PG_DIAG, PG_STORAGE};   // S.11 Storage: by scrolling
+                                      PG_LORA, PG_ALERTS, PG_DIAG, PG_STORAGE};   // S.9.3 Storage: by scrolling
         if (minimalMode() && idx != 0) break;
         if (idx >= 0 && idx < 11) pushPage(kSub[idx], idx == 0 ? g_cfg.opMode : idx == 4 ? g_pw.mode : 0);
         break;
@@ -6580,7 +6655,7 @@ void activateSetting(int idx) {
             if (g_cfg.idleScreen == IDLE_ROTATE && minimalMode()) g_cfg.idleScreen = IDLE_SPLASH;
             saveConfig();
             Serial.printf("[IDLE] screen %s\n", kIdleScreenName[g_cfg.idleScreen]);
-            if (g_cfg.idleScreen == IDLE_FOUND && !foundCount()) toast("Fill in row 9: If-found details");
+            if (g_cfg.idleScreen == IDLE_FOUND && !foundCount()) toast("Fill in 9, 1: If-found details");
             requestRedraw();
         } else if (idx == 8) {
             pushPage(PG_FOUND);
@@ -6934,7 +7009,7 @@ void stampBuildLine() {
 // until a chat is opened.
 char g_lostNote[48] = "";
 bool keepAllowed();
-const char* storageNote() { return g_chargeLimit == 2 ? "IN STORAGE MD --> M.S.6.15" : nullptr; }
+const char* storageNote() { return g_chargeLimit == 2 ? "IN STORAGE MD --> M.S.6.9.7" : nullptr; }
 
 void drawFooter() {
     const char* third = "";
@@ -7493,7 +7568,7 @@ void renderEnergyGraph() {
     drawFooter();
 }
 
-// ---- GPS signals (S.10.10) -------------------------------------------------------------
+// ---- GPS signals (S.9.2.9.2) -------------------------------------------------------------
 // A bar per satellite the receiver hears, by system, strongest first: height = signal strength
 // (dB-Hz, 0-50). The dotted line is 25: a first fix needs about four satellites above it. The
 // satellite number is under each bar, the exact strengths per system are below. Redrawn every
@@ -7601,7 +7676,7 @@ void gpsSkyTick() {
     requestRedraw();
 }
 
-// ---- SD tools: back up / restore, firmware update (S.11.5 rows 8-10) ------------------------
+// ---- SD tools: back up / restore, firmware update (S.9.3.5 rows 8-10) ------------------------
 // Backup: /backups/<YYYYMMDD-HHMM>/ on the card holds a copy of every file in the unit's
 // flash (flash/...), the settings, keys and message index from NVS (nvs.txt: one
 // "namespace<TAB>key<TAB>type<TAB>hex" per line) and info.txt, written last: a backup
@@ -8402,7 +8477,7 @@ void fwUpdateKey() {
     fwUpdate();
 }
 
-// ---- USB drive mode (S.11.5 row 6) -------------------------------------------------------
+// ---- USB drive mode (S.9.3.5 row 6) -------------------------------------------------------
 // The SD card becomes a USB drive on the PC (hal/UsbDrive). The firmware unmounts the card
 // and keeps its hands off it (sdMount() refuses) until the restart that ends the mode:
 // Eject on the PC (restarts by itself), or Enter / ^ on the unit. Messages still arrive and
@@ -9267,7 +9342,7 @@ void fmtAge(uint32_t s, char* out, size_t n) {
     else snprintf(out, n, "%u h", (unsigned)((s + 1800) / 3600));
 }
 
-// ---- Coordinate formats (S.2.12) ---------------------------------------------------
+// ---- Coordinate formats (S.2.9.4) ---------------------------------------------------
 // Decimal degrees "29.42412,-98.48611", DMS "29 25'27"N 98 29'10"W", or MGRS to 10 m
 // "14R NT 4984 5508" (WGS84 / UTM; Norway + Svalbard zone exceptions). Messages always
 // carry decimal degrees (machine-readable); MGRS is added to manual shares as text.
@@ -9345,7 +9420,7 @@ void gpsPosText(char* out, size_t n) {
         fmtCoord(g_gpsLat, g_gpsLon, c, sizeof(c));
         char acc[20];
         gpsAccText(acc, sizeof(acc));
-        if (gpsAccM() > 300) snprintf(out, n, "%s rough", c);          // S.10.10 has the number
+        if (gpsAccM() > 300) snprintf(out, n, "%s rough", c);          // S.9.2.9.2 has the number
         else if (acc[0]) snprintf(out, n, "%s %s", c, acc);
         else snprintf(out, n, "%s %usat", c, (unsigned)g_gpsSats);
         return;
@@ -9790,7 +9865,7 @@ int cposSlot(const uint8_t dest[16]) {
     return i;
 }
 
-// ---- Arrival alerts (Settings S.9 Alerts > Arrival alerts) ---------------------------------
+// ---- Arrival alerts (Settings S.9.1 Alerts > Arrival alerts) ---------------------------------
 // "Tell me when <contact> is within <distance> of <me | waypoint>": checked whenever their
 // shared position arrives. A beep (+ vibration) and a 15 s message; once = then removed,
 // repeat = again after they have been 25 % further away. Up to 8, NVS rs_geof.
@@ -10481,7 +10556,7 @@ void webTick() {
 
 void webKey(const KeyEvent& ev) {
     if (ev.up) { webClose("key"); return; }
-    if (ev.fn) { g_fullRefreshReq = true; requestRedraw(); return; }
+    if (ev.fn) { fullRefreshByOwner(); requestRedraw(); return; }   // MIC = full refresh
     const char c = (char)toupper((unsigned char)ev.character);
     if (g_webAp && (ev.space || c == ' ' || c == 'N' || ev.enter)) { g_webPage2 = !g_webPage2; requestRedraw(); }
     else if (c == 'H' && (!g_webAp || (g_pwEff.wifi && !g_wifiUserOff && wifiHasAutoCreds()))) {
@@ -10717,12 +10792,12 @@ void mapContactsFeed() {
 // Waypoints: named places (up to 32, NVS rs_wpt), drawn as diamonds. Map keys: P = mark a
 // waypoint at the map centre (name it, Enter), N = next waypoint (centred, selected, a
 // dashed guide line from your position, footer "W2 Ballfield 2.1km SW"), Del twice =
-// remove the selected one. Settings S.2.9 lists them (Enter = show on the map).
-// Track: Settings S.2.10 on/off. Records a point when the GPS fix moved > 25 m (fresh fix
+// remove the selected one. Settings S.2.9.1 lists them (Enter = show on the map).
+// Track: Settings S.2.9.2 on/off. Records a point when the GPS fix moved > 25 m (fresh fix
 // only; in Balanced / Saver it asks the GPS for a visit every ~2 min, so points are
 // sparser and the battery cost stays low). Last 1000 points in RAM, all of them appended
 // to <SD>/ratdeckpro/tracks/track.bin (uint32 epoch, float lat, float lon); dotted line on
-// the map. S.2.11 clears it.
+// the map. S.2.9.3 clears it.
 
 void wptSave() {
     Preferences p;
@@ -14878,7 +14953,7 @@ bool wizPick(int k) {
         case WZ_IDLE:
             if (k < 1 || k > IDLE_COUNT) return false;
             g_cfg.idleScreen = (uint8_t)(k - 1); saveConfig();
-            if (g_cfg.idleScreen == IDLE_FOUND) {      // the name right away; the rest in S.4.2.9
+            if (g_cfg.idleScreen == IDLE_FOUND) {      // the name right away; the rest in S.4.2.9.1
                 g_foundField = 0;
                 startEntry(Entry::FoundText, g_cfg.found[0]);
                 g_entryReplace = true;
@@ -15026,7 +15101,7 @@ void renderWizard() {
 }
 
 // ---- Track back, GPX export -------------------------------------------------------------
-// Track back (Atlas B, Settings S.2.10): from the track point nearest to you, walk the
+// Track back (Atlas B, Settings S.2.9.2): from the track point nearest to you, walk the
 // recorded points backwards; the guide line (and G's arrow) points at the next one, which
 // moves on when you are within 25 m; at the first point: "Back at the start".
 constexpr float kTbReach = 25.0f, kTbStep = 30.0f;
@@ -15041,7 +15116,7 @@ int tbStepBack(int from) {                  // the first earlier point at least 
 bool tbStart() {
     trackLoad();
     double la, lo;
-    if (g_trackN < 2) { toast("No track yet (S.2.10)"); return false; }
+    if (g_trackN < 2) { toast("No track yet (S.2.9.2)"); return false; }
     if (!ownPosition(la, lo)) { toast("No position yet"); return false; }
     int best = 0;
     float bd = 1e30f;
@@ -15293,9 +15368,9 @@ void navOpen() {
     Serial.printf("[NAV] open kind=%d idx=%d\n", (int)g_navKind, g_navIdx);
 }
 
-// The arrow to Home, from anywhere (S.2 row 13, map Alt+H, console "home go").
+// The arrow to Home, from anywhere (S.2.9.5, map Alt+H, console "home go").
 void homeGo() {
-    if (!g_home.set) { toast("Home is not set: M, S, 2, row 14"); requestRedraw(); return; }
+    if (!g_home.set) { toast("Home not set: M, S, 2, 9, 6"); requestRedraw(); return; }
     if (g_tbOn) tbStop("going home");
     if (!mapview::isOpen()) openMap();
     g_mapSel = -1;
@@ -15599,8 +15674,8 @@ void render() {
         lv_refr_now(nullptr);
         drawLogo(W / 2, 36);
         g_redraw = false;
-        if (g_fullRefreshReq) { g_fullRefreshReq = false; g_display.fullRefresh(); }
-        else g_display.refreshIfDirty();
+        if (g_fullRefreshReq && g_fullRefreshUser) { g_fullRefreshReq = g_fullRefreshUser = false; g_display.fullRefresh(); }
+        else { g_fullRefreshReq = false; g_display.refreshIfDirty(); }
         keyboardSetNumLayer(false);
         Serial.printf("[UI] lock frame %ums\n", (unsigned)(millis() - t0));
         return;
@@ -15645,8 +15720,8 @@ void render() {
     // Clear the request first: keys queued during the panel refresh may ask again.
     g_redraw = false;
     g_redrawAt = 0;
-    if (g_fullRefreshReq) { g_fullRefreshReq = false; g_display.fullRefresh(); }
-    else g_display.refreshIfDirty();
+    if (g_fullRefreshReq && g_fullRefreshUser) { g_fullRefreshReq = g_fullRefreshUser = false; g_display.fullRefresh(); }
+    else { g_fullRefreshReq = false; g_display.refreshIfDirty(); }
     syncNumLayer();
     if (g_digitPend >= 0 && !g_digitPendAt) g_digitPendAt = millis() | 1;   // the waiting digit is shown
     const uint32_t sinceKey = g_lastInputMs ? millis() - g_lastInputMs : 0;
@@ -16010,7 +16085,7 @@ void paintIdleFound() {
         }
     } else {
         label(0, y, W, 20, "not entered yet");
-        label(0, y + 22, W, 20, "configure M.S.4.2.9");
+        label(0, y + 22, W, 20, "configure M.S.4.2.9.1");
         y += 44;
         if (verse) { label(0, y, W, 20, kFoundVerse); y += 22; }
     }
@@ -16717,6 +16792,7 @@ void goScreen(ScreenId s) {
     if (s == SCR_SETTINGS) {          // doc: M -> S always lands on the Settings root
         g_navDepth = 0;
         g_page = PG_ROOT;
+        g_moreGroup = 0;              // (rows 1-8, not a More group left open last time)
         g_sel = 0;
         g_scroll = 0;
     }
@@ -16803,7 +16879,10 @@ void activateCurrent() {
             requestRedraw();
             break;
         case SCR_SETTINGS:
-            if (settingsRowCount() && g_sel < g_srowCount) activateSetting(g_srows[g_sel].num);
+            if (settingsRowCount() && g_sel < g_srowCount) {
+                if (g_srows[g_sel].num == kMoreNum) moreNext();
+                else activateSetting(g_srows[g_sel].num);
+            }
             break;
         default:
             activateListRow(g_listSel);
@@ -16862,17 +16941,16 @@ void digitPressed(int d) {
             settingsOpenRow(first - 1);            // no such row: two separate picks, as typed
             if (g_screen != SCR_SETTINGS) return;
         }
-        bool twoDigit = false;                     // rows d0..d9 on this page?
-        if (d >= 1) for (int k = d * 10 - 1; k <= d * 10 + 8 && !twoDigit; k++) twoDigit = settingsShownRow(k) >= 0;
-        if (twoDigit) {
-            g_digitPend = d;
-            g_digitPendAt = 0;                         // render() starts the time
-            const int row = settingsShownRow(d - 1);   // show where it will go if nothing follows
-            if (row >= 0) { g_sel = row; clampScroll(g_sel, g_scroll, settingsRowCount()); }
-            requestRedraw();
+        // One key, always (owner 2026-12-03): 1-8 the rows of the group shown, 9 = More when the
+        // page has one, else row 9; 0 does nothing.
+        settingsRowCount();
+        if (d == 0) return;
+        if (d == 9 && g_pageHasMore) {
+            for (int i = 0; i < g_srowCount; i++)
+                if (g_srows[i].num == kMoreNum) { g_sel = i; moreNext(); return; }
             return;
         }
-        settingsOpenRow(d == 0 ? 9 : d - 1);       // 1..9 = rows 1..9, 0 = row 10
+        settingsOpenRow(g_moreGroup * 8 + d - 1);
         return;
     }
     if (g_screen == SCR_HOME) return;
@@ -16917,6 +16995,15 @@ void goBack() {
     if (mapview::isOpen() && !entryActive()) { closeMap(); return; }    // map over a list: map first
     if (g_filter[0] && !entryActive() && isListScreen(g_screen)) { g_filter[0] = 0; loadRows(g_screen); requestRedraw(); return; }
     if (entryActive())           { cancelEntry(); return; }
+    if (g_screen == SCR_SETTINGS && g_moreGroup > 0) {      // out of a More group first
+        g_moreGroup--;
+        g_sel = settingsRowCount() - 1;                     // (on its "9 : More" row)
+        g_scroll = 0;
+        clampScroll(g_sel, g_scroll, g_srowCount);
+        requestRedraw();
+        Serial.printf("[UI] page %s more %d (depth %d)\n", pageTitle(g_page), g_moreGroup, g_navDepth);
+        return;
+    }
     if (g_screen == SCR_SETTINGS && g_navDepth > 0) { popPage(); return; }
 }
 
@@ -17176,7 +17263,7 @@ void commitEntry() {
         lockNoteRight();
         if (g_entryArg == 1) {
             endEntry();
-            if (vault::encState() != vault::ENC_OFF) { toast("First: encryption off (S.11.7)"); return; }
+            if (vault::encState() != vault::ENC_OFF) { toast("First: encryption off (S.9.3.7)"); return; }
             if (!vault::setPassword(nullptr)) { toast("Vault error"); return; }
             wifiSaveAll();                       // re-seal saved WiFi passwords with the new key
             if (g_cfg.idleMode == 2) { g_cfg.idleMode = 1; saveConfig(); }
@@ -17221,7 +17308,7 @@ void commitEntry() {
         toast(arg == 2 ? "Password set; lock on" : "Password set");
         return;
     }
-    case Entry::PassEnc: {                       // S.11.7: arg 0 = encryption on, 1 = off
+    case Entry::PassEnc: {                       // S.9.3.7: arg 0 = encryption on, 1 = off
         if (lockWaitS()) { toast("Wrong too often: wait %u s", (unsigned)lockWaitS()); return; }
         if (!vault::checkPassword(g_buf)) { lockNoteWrong(); endEntry(); toast("Wrong password"); return; }
         lockNoteRight();
@@ -17233,7 +17320,7 @@ void commitEntry() {
         memset(pw, 0, sizeof(pw));
         return;
     }
-    case Entry::PassWeb: {                       // S.7.10: the setup page behind the lock password
+    case Entry::PassWeb: {                       // S.7.9.2: the setup page behind the lock password
         if (lockWaitS()) { toast("Wrong too often: wait %u s", (unsigned)lockWaitS()); return; }
         const bool ok = vault::checkPassword(g_buf);
         endEntry();
@@ -17242,7 +17329,7 @@ void commitEntry() {
         webOpen(false);
         return;
     }
-    case Entry::BackupPw: {                      // S.11.5 Back up now: arg 0 = password, 1 = again
+    case Entry::BackupPw: {                      // S.9.3.5 Back up now: arg 0 = password, 1 = again
         if (g_entryArg == 0 && !g_bufLen) {
             if (vault::encState() != vault::ENC_OFF) { toast("Needs a password (8+)"); return; }
             if (!confirmTwice(1158, "NOT encrypted")) return;
@@ -17272,7 +17359,7 @@ void commitEntry() {
         memset(pw, 0, sizeof(pw));
         return;
     }
-    case Entry::RestorePw: {                     // S.11.5 Restore backup: arg = which
+    case Entry::RestorePw: {                     // S.9.3.5 Restore backup: arg = which
         const int i = g_entryArg;
         char pw[33];
         strlcpy(pw, g_buf, sizeof(pw));
@@ -17811,7 +17898,7 @@ void handleKey(const KeyEvent& ev) {
         else if (havoice::startTalk()) toast("HA: listening, speak now");
         return;
     }
-    if (ev.fn) { g_fullRefreshReq = true; requestRedraw(); return; }   // MIC = full refresh
+    if (ev.fn) { fullRefreshByOwner(); requestRedraw(); return; }   // MIC = full refresh
     if (g_mk != MK_NONE) { markKey(ev); return; }
     if (g_layOpen) { layKey(ev); return; }
     if (g_rtOpen) { rtKey(ev); return; }
@@ -18010,7 +18097,7 @@ void handleTouch(int16_t x, int16_t y) {
     }
     Serial.printf("[TOUCH] %d,%d act=%u arg=%d\n", x, y, hit->act, hit->arg);
     switch (hit->act) {
-        case H_REFRESH:    g_fullRefreshReq = true; requestRedraw(); break;
+        case H_REFRESH:    fullRefreshByOwner(); requestRedraw(); break;
         case H_MENU:       if (g_menuOpen) closeMenu(); else openMenu(); break;
         case H_MENU_GO:    if (hit->arg >= 0 && hit->arg < kMenuCount && menuShown(hit->arg)) menuGo(hit->arg); break;
         case H_TAB:        goScreen((ScreenId)hit->arg); break;
@@ -18040,7 +18127,8 @@ void handleTouch(int16_t x, int16_t y) {
         case H_ROW:
             if (g_screen == SCR_SETTINGS) {          // settings: tap = activate
                 g_sel = hit->arg;
-                activateSetting(hit->arg < g_srowCount ? g_srows[hit->arg].num : hit->arg);
+                if (hit->arg < g_srowCount && g_srows[hit->arg].num == kMoreNum) moreNext();
+                else activateSetting(hit->arg < g_srowCount ? g_srows[hit->arg].num : hit->arg);
                 requestRedraw();
             } else if (hit->arg == g_listSel) {      // lists: tap selected row = Enter
                 activateListRow(hit->arg);
@@ -18412,7 +18500,7 @@ void checkinTick() {
     requestRedraw();                             // sendMessage cleared the widget tree
 }
 
-// ---- Standby when idle (S.5.11 / S.5.12, console "standby") ---------------------------
+// ---- Standby when idle (S.5.9.3 / S.5.9.4, console "standby") ---------------------------
 // With the option on, standbyHours without a real key or touch puts the standby profile in
 // force (power::standbyProfile: GPS, WiFi, key light off; LoRa still listens) and shows the
 // idle screen. It stays until a real key or touch: incoming messages, console commands and
@@ -19264,7 +19352,7 @@ void mapNetTick() {
 // A line a minute, and one when the fix comes or goes or USB power changes, in
 // <SD>/ratdeckpro/field.log (no card: /field.log in the flash, moved to /field.old at 300 KB):
 // what the GPS, the power and the battery did on a trip, to read afterwards (USB drive mode,
-// console "fieldlog dump"). Not in Minimal mode; off with "fieldlog 0" or S.10 row 11.
+// console "fieldlog dump"). Not in Minimal mode; off with "fieldlog 0" or S.9.2.9.3.
 // The position itself is written only with "fieldlog pos 1" (off by default: the log is about the
 // GPS and the power, and a card or a USB drive read by someone else must not hold where the radio
 // has been); without it the line says pos=fix. On the card it is moved to field.old at 1 MB too.
@@ -19706,7 +19794,7 @@ void soakTick() {
         g_cfg.idleScreen = (uint8_t)((g_cfg.idleScreen + 1) % IDLE_COUNT);
         saveConfig();
         soakLog("SETTING idle screen -> %s", kIdleScreenName[g_cfg.idleScreen]);
-        if (g_idleActive) { paintIdle(); g_display.fullRefresh(); }
+        if (g_idleActive) { paintIdle(); g_display.refreshIfDirty(); }   // (no flash: owner rule)
     }
     if (g_soak.listen && (int32_t)(now - g_soak.nextListen) >= 0) {   // status to the listener
         const bool first = g_soak.reports == 0;
@@ -20046,7 +20134,7 @@ void codecSelfTest() {
 #endif
 }
 
-// Over-air text compression (WireText.h; S.11.8, console "airpack on|off"). OFF by default:
+// Over-air text compression (WireText.h; S.9.3.8, console "airpack on|off"). OFF by default:
 // other LXMF apps cannot read packed texts. Receiving always unpacks. NVS rs_msg "airpack".
 void airPackSet(bool on) {
     wiretext::setEnabled(on);
@@ -20583,6 +20671,19 @@ void handleSerialLine(char* p) {
     }
     if (!strcmp(p, "contacts export")) { Serial.printf("[CONTACTS] exported %d\n", contactsExport()); return; }
     if (!strcmp(p, "contacts import")) { Serial.printf("[CONTACTS] imported %d\n", contactsImport()); return; }
+    if (!strcmp(p, "setdump")) {              // every Settings page and its rows (number as in Everything, kind, name)
+        for (int pg = 0; pg <= (int)PG_BACKUPS; pg++) {
+            if (pg == PG_ENERGY_GRAPH) continue;
+            buildSettingsRowsAll((Page)pg);
+            for (int i = 0; i < g_srowCount; i++) {
+                const char* nm = g_srows[i].title;
+                for (int c = 0; c < 2; c++) { const char* q = strstr(nm, " : "); if (q) nm = q + 3; }
+                Serial.printf("[SETDUMP] %s|%d|%s|%s\n", pageTitle((Page)pg), g_srows[i].num + 1, kKindName[g_srows[i].kind], nm);
+            }
+        }
+        buildSettingsRows(g_page);
+        return;
+    }
     if (!strcmp(p, "setcheck")) {             // every Settings row whose title or value is wider than a row
         int bad = 0;
         for (int pg = 0; pg <= (int)PG_BACKUPS; pg++) {
@@ -20790,13 +20891,13 @@ void handleSerialLine(char* p) {
         return;
     }
     if (!strcmp(p, "fwsigned") || !strncmp(p, "fwsigned ", 9)) {   // fwsigned [0|1]: signed updates only
-        if (p[8] && g_fromNet) Serial.println("[OTA] changed on the radio (S.3.12) or the USB console only");
+        if (p[8] && g_fromNet) Serial.println("[OTA] changed on the radio (S.3.9.4) or the USB console only");
         else if (p[8]) sysimg::setSignedOnly(p[9] == '1');
         Serial.printf("[OTA] signed updates only: %s\n", sysimg::signedOnly() ? "on" : "off");
         return;
     }
     if (!strncmp(p, "crypt ", 6)) {                    // crypt on|off <lock password> (USB only; bench)
-        if (g_fromNet) { Serial.println("[CRYPT] on the USB console or S.11.7 only"); return; }
+        if (g_fromNet) { Serial.println("[CRYPT] on the USB console or S.9.3.7 only"); return; }
         const bool on = !strncmp(p + 6, "on ", 3);
         const char* pw = p + (on ? 9 : 10);
         if ((!on && strncmp(p + 6, "off ", 4)) || !lockHasPassword() || lockWaitS()) { Serial.println("[CRYPT] crypt on|off <lock password>"); return; }
@@ -21058,7 +21159,7 @@ void handleSerialLine(char* p) {
         Serial.printf("[SUN] today: %s%c", sun, 10);
         return;
     }
-    if (!strcmp(p, "trip")) { tripRun(); return; }             // S.10 Ready for a trip?
+    if (!strcmp(p, "trip")) { tripRun(); return; }             // S.9.2 Ready for a trip?
     if (!strncmp(p, "held", 4) && (p[4] == 0 || p[4] == ' ')) {   // held | held on | off | clear
         const char* a = p[4] ? p + 5 : "";
         if (!strcmp(a, "on")) g_heldOn = true;
@@ -21120,8 +21221,8 @@ void handleSerialLine(char* p) {
     }
     if (!strncmp(p, "standby", 7) && (p[7] == 0 || p[7] == ' ')) {
         // standby                 print the option and the state
-        // standby on | off        the option (saved), like S.5.11
-        // standby after <hours>   1, 3, 6, 12 or 24 (saved), like S.5.12
+        // standby on | off        the option (saved), like S.5.9.3
+        // standby after <hours>   1, 3, 6, 12 or 24 (saved), like S.5.9.4
         // standby now             enter standby at once (bench; works with the option off)
         // standby wake            leave it, as a key press would
         // standby test <secs>     bench: idle timeout in seconds instead of hours (0 = back to hours; not saved)
@@ -21605,7 +21706,7 @@ void handleSerialLine(char* p) {
             clearRoot(); lv_refr_now(nullptr); g_display.markDirty(); g_display.fullRefresh();
         }
         if (g_idleActive) { paintIdle(); g_display.fullRefresh(); }
-        else { g_fullRefreshReq = true; requestRedraw(); }
+        else { fullRefreshByOwner(); requestRedraw(); }
         Serial.println("[EINK] panel cleaned");
     } else if (!strcmp(p, "eink") || !strncmp(p, "eink ", 5)) {
         // eink [0|1|2]: how partial updates are sent (Eink/DisplayEink.h setPartialMode);
@@ -21831,7 +21932,7 @@ void handleSerialLine(char* p) {
     } else if (!strncmp(p, "backup ", 7)) {            // backup <password>: one encrypted file
         backupNow(p + 7);
     } else if (!strncmp(p, "restore ", 8)) {
-        // "restore <folder name in /backups> | newest": as S.11.5 > Restore backup, without
+        // "restore <folder name in /backups> | newest": as S.9.3.5 > Restore backup, without
         // asking twice.
         sdMount();
         sdToolsScan(true);
@@ -21851,12 +21952,12 @@ void handleSerialLine(char* p) {
         for (int i = 0; i < g_bkCount; i++) Serial.printf(" %s", g_bkNames[i]);
         Serial.println();
     } else if (!strcmp(p, "fwupdate")) {
-        // As S.11.5 > Update firmware, without asking twice.
+        // As S.9.3.5 > Update firmware, without asking twice.
         sdMount();
         sdToolsScan(true);
         fwUpdate();
     } else if (!strcmp(p, "usbdrive com") || !strcmp(p, "usbdrive com 0") || !strcmp(p, "usbdrive com 1")) {
-        // Drive + COM port option (S.11.5 last row): usbdrive com | usbdrive com <0|1>
+        // Drive + COM port option (S.9.3.5 last row): usbdrive com | usbdrive com <0|1>
         if (p[12]) usbDriveComSet(p[13] == '1');
         Serial.printf("[USB] drive + COM port: %s%c", usbDriveComEnabled() ? "on" : "off", 10);
     } else if (!strcmp(p, "usbdrive stat")) {
@@ -21865,7 +21966,7 @@ void handleSerialLine(char* p) {
         else Serial.printf("[USB] last drive + COM port run: %lu bytes to the PC, %lu from it, %lu writes with the port open, %lu cut short%c",
                            (unsigned long)st[1], (unsigned long)st[2], (unsigned long)st[3], (unsigned long)st[4], 10);
     } else if (!strcmp(p, "usbdrive") || (!strncmp(p, "usbdrive ", 9) && atoi(p + 9) > 0)) {
-        // The SD card becomes a USB drive on the PC (as S.11.5 row 6); this COM port goes away.
+        // The SD card becomes a USB drive on the PC (as S.9.3.5 row 6); this COM port goes away.
         // usbdrive <seconds>: back to normal by itself after that time (for tests).
         usbDriveStart();
         if (g_usbDrive && p[8]) g_usbDriveStopAt = millis() + (uint32_t)atoi(p + 9) * 1000u;
@@ -22288,7 +22389,7 @@ void batLeftText(char* out, size_t n) {
     else snprintf(out, n, "about %.1f days in %s", h10 / 240.0f, power::modeName(g_pw.mode));
 }
 
-// Low-battery notice (S.6 row 12): once per discharge, at the chosen %, one contact gets
+// Low-battery notice (S.6.9.4): once per discharge, at the chosen %, one contact gets
 // "Battery dying (9%). Last position ..."; check-in mode queues it for the window.
 void lowBatTick() {
     if (!g_bat.valid) return;
@@ -22369,7 +22470,7 @@ void tripRun() {
     }
     tripAdd(maps, "Maps", maps ? "on the card (check your area: A)" : "none on the card");
     char hd[24];
-    if (!g_home.set) tripAdd(false, "Home point", "not set (S.2 rows 14, 15)");
+    if (!g_home.set) tripAdd(false, "Home point", "not set (S.2.9.6 / 9.7)");
     else if (homeText(hd, sizeof(hd))) tripAdd(true, "Home point", "set, %s from here", hd);
     else tripAdd(true, "Home point", "set");
     int contacts = 0;
@@ -22377,9 +22478,9 @@ void tripRun() {
         if (node.hash.size() == 16 && node.saved && !isSelf(node.hash.data())) contacts++;
     tripAdd(contacts > 0, "Contacts", contacts ? "%d saved" : "none saved (meet a radio: Help-3)", contacts);
     tripAdd(g_ashareCount > 0, "Daily contact to", g_ashareCount ? "%d with auto-share" : "nobody: chat, MIC, row 2", g_ashareCount);
-    tripAdd(g_offc.on, "Daily contact", g_offc.on ? "on, %02u:00 for %u min" : "off (S.5 row 13)",
+    tripAdd(g_offc.on, "Daily contact", g_offc.on ? "on, %02u:00 for %u min" : "off (S.5.9.5)",
             (unsigned)(g_offc.atMin / 60), (unsigned)g_offc.stayMin);
-    tripAdd(foundCount() > 0, "If-found details", foundCount() ? "%d lines" : "empty (S.4, 2, row 9)", foundCount());
+    tripAdd(foundCount() > 0, "If-found details", foundCount() ? "%d lines" : "empty (S.4.2.9.1)", foundCount());
     tripAdd(plan, "Emergency plan", plan ? "in the Library (is it filled in?)" : lib ? "no Emergency-plan.txt" : "Library is empty");
     Serial.printf("[TRIP] %d checks, %d to do%c", g_tripN, g_tripTodo, 10);
     for (int i = 0; i < g_tripN; i++)
@@ -22641,7 +22742,7 @@ void watchIdle() {
         return;
     }
     if (g_cfg.idleMode == 0) return;
-    if (gpsSkyPageOpen()) return;                      // S.10.10 GPS signals is watched, not typed on
+    if (gpsSkyPageOpen()) return;                      // S.9.2.9.2 GPS signals is watched, not typed on
     // The setup page: typed on elsewhere, and it goes off by itself. A lock waits 3 minutes.
     if (g_webOpen && (!lockOnIdle() || millis() - g_lastInputMs < 180000UL)) return;
     // Keys still waiting (the loop was busy drawing): the user is typing. Going idle here made
@@ -22701,7 +22802,7 @@ void vaultWait() {
 }
 
 // ---- Encrypted storage: the password at the start (security/DataCrypt) -------------------------
-// With "Encrypt stored data" on (S.11.7) nothing can be opened before the password is typed: the
+// With "Encrypt stored data" on (S.9.3.7) nothing can be opened before the password is typed: the
 // radio waits here, before the storage and the radio chip are started. On the keys, or on the USB
 // console "unlock <password>". Wrong tries count as at the lock. Then, if it was just switched on
 // or off, everything is converted.

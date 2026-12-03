@@ -168,10 +168,10 @@ count).
 3. Charge it full again.
 
 After this the % and the time left are much more accurate. Do it again if the % starts to
-look wrong. Battery page row 10 resets the calibration.
+look wrong. Battery page row 10 (**9**, **2**) resets the calibration.
 
 When a radio switches itself off empty it also learns where its battery is really empty
-(Battery page row 17, "Empty point"): that % reads 0 % from then on, so the last hours are
+(Battery page row 17: **9**, **9**, **1**, "Empty point"): that % reads 0 % from then on, so the last hours are
 shown right. On the bench this can be done without unplugging: console `bench empty` turns the
 charger's input off while USB stays plugged in, the radio runs from its battery to the empty
 point, learns it, and turns charging back on by itself; it never switches off. If it should die
@@ -211,9 +211,10 @@ on the way (a voltage dip, a crash), the charger chip turns charging back on by 
 
 There is no S key on its own: Settings is always **M**, then **S**.
 
-Numbers pick rows. In Settings a number opens that row at once (**0** = row 10; rows after
-10: **T** / **V** to them, then **Enter**). In lists a number selects the row and **Enter**
-opens it.
+Numbers pick rows. In Settings a number opens that row at once, one key each: a page with more
+than 9 rows shows rows 1 to 8 and **9** = **More**, which shows the next ones numbered 1 to 8 again
+(and **9** = More again if there are still more); **^** goes back. In lists a number selects the
+row and **Enter** opens it.
 
 While you type, letter keys type letters. Press **^** first to use them as keys again.
 
@@ -252,9 +253,9 @@ drawn: it is redrawn every minute. Pick which screen: **M**, **S**, **4** (Scree
   with nothing to show are left out (no card, no position, If found not filled in; locked:
   no Map or Library page). Under 1 % on battery it stays on If found. Not in Minimal mode.
 - **Library page:** the page you last read.
-- **If found:** "IF FOUND, PLEASE RETURN TO:" with your details (row 9) and the radio's
+- **If found:** "IF FOUND, PLEASE RETURN TO:" with your details (row 9: **9**, **1**) and the radio's
   address. It stays readable even with a flat battery. The last line is a Bible reference to
-  look up, Deuteronomy 22:1-3. Put your own text in row 10 (Misc 2) to replace it, or **-** for
+  look up, Deuteronomy 22:1-3. Put your own text in row 10 (**9**, **2**: Misc 2) to replace it, or **-** for
   no line. (Not in Minimal mode.)
 
 ### 3.4 Password lock
@@ -340,7 +341,7 @@ Inbox, until a chat is opened. Below 5 % battery the store stops moving old mess
 make room (a power cut in the middle of that could cost more); a new message that needs room is
 then refused instead.
 
-**Compress over air** (S.11.8, OFF by default): your messages go over the radio packed, often to
+**Compress over air** (S.9.3.8, OFF by default): your messages go over the radio packed, often to
 less than half (a 66-letter message took 27 bytes). Shorter messages take less air time and fit
 one radio packet more often. Every RatSpeak radio with this firmware reads them, whatever its
 own setting, and says so when it announces itself: a message is packed only for a radio that
@@ -401,7 +402,7 @@ it. Other LXMF apps see "Contact card: name" and the address.
 All contacts to one radio at once: **M**, **S**, **7**, row 7 (Share all contacts). Export
 or import them through the SD card: rows 8 and 9. From a phone or PC, with a web page the radio
 serves over WiFi (phone on the same WiFi, or on the radio's own; asks for the lock password if one
-is set): row 10 ([how to](HowTo.md#set-up-contacts-and-groups-from-a-phone-or-pc)).
+is set): row 10, **9**, **2** ([how to](HowTo.md#set-up-contacts-and-groups-from-a-phone-or-pc)).
 
 ### 4.5 Groups
 
@@ -442,10 +443,10 @@ The other radio shows **[loc]** or **[bat]**; **Enter** on the empty message lin
 map there. Your position shows on their Atlas. Sideband gets one-time shares as telemetry too,
 and Sideband's telemetry puts its sender on the RatSpeak map.
 
-**Low-battery notice:** **M**, **S**, **6**, row 12. Pick the % and the contact. Once per
+**Low-battery notice:** **M**, **S**, **6**, **9**, **4** (row 12). Pick the % and the contact. Once per
 discharge they get your battery % and last position. Off by default.
 
-**Charge limit (a longer battery life):** **M**, **S**, **6**, row 14 **Charge to**. A lithium battery ages
+**Charge limit (a longer battery life):** **M**, **S**, **6**, **9**, **6** (row 14) **Charge to**. A lithium battery ages
 mostly while it sits full, so the radio can stop charging lower:
 
 | Choice | Charges to | For |
@@ -470,7 +471,7 @@ still plugged in, until it is back at its level (80 % or 55 %); the Battery page
 A full charge you ask for yourself is not run down again. Running the battery empty is never
 needed.
 
-In **Storage**, row 15 reads **Leave storage**: one **Enter** charges the radio to 100 % now and
+In **Storage**, row 15 (**9**, **7**) reads **Leave storage**: one **Enter** charges the radio to 100 % now and
 sets Long life from then on, for a radio you take out of the drawer.
 
 **Charging speed:** the radio charges gently, at about 0.7 A (half the battery's capacity per
@@ -479,7 +480,7 @@ hour: about two hours for a full charge), because fast charging ages the battery
 to gentle by itself when that charge is done. Storage always charges gently.
 
 **Empty point:** when the radio switches itself off with an empty battery, it remembers the %
-it showed then and from then on reads that point as 0 %, so the last stretch is honest (row 17).
+it showed then and from then on reads that point as 0 %, so the last stretch is honest (row 17: **9**, **9**, **1**).
 
 **From Home Assistant:** with "Sensors for HA" on (**M**, **S**, **3**, the Home Assistant rows), the
 radio also offers a list **Charge to** in Home Assistant: Full, Long life, Storage, and "Full once,
@@ -548,11 +549,11 @@ stays readable.
 
 **Waypoints:** bring the place to the middle, **Alt+P**, type a name, **Enter**. **P** steps
 through them; **Alt+SYM** twice removes the selected one. The list: **M**, **S**, **2**,
-row 9. Up to 32.
+**9**, **1** (row 9). Up to 32.
 
 **Home point:** one saved place the arrow can always point to. Set it with **M**, **S**, **2**,
-row 14 (Set Home here: your position now) or row 15 (Set Home = map centre: move or search
-the map to the place first), **Enter** twice. Then row 13 (Go Home), or on the map **G** with
+**9**, **6** (row 14, Set Home here: your position now) or **9**, **7** (row 15, Set Home = map
+centre: move or search the map to the place first), **Enter** twice. Then **9**, **5** (row 13, Go Home), or on the map **G** with
 nothing selected, or **Alt+H**, shows a big arrow, the distance and the compass direction.
 While you walk the arrow is relative to your direction of travel; standing still it is
 north-up. The idle screen shows "Home 212 mi NE". Row 16 on the same page shows sunrise and
@@ -560,11 +561,11 @@ sunset today at your position (good to a minute or two).
 
 **Route points from a computer:** plan a route in any mapping program, save it as GPX with
 waypoints or route points, and copy the file to the SD card folder `ratdeckpro/routes/`.
-Then **M**, **S**, **2**, row 10 (Track), row 5 "Import route points". Each point becomes a
+Then **M**, **S**, **2**, **9**, **2** (row 10, Track), row 5 "Import route points". Each point becomes a
 waypoint with its name (up to 32 in all). On the map **P** steps to the next one and **G**
 shows the arrow and distance to it. Recorded tracks inside the file are not imported.
 
-**Breadcrumb track:** **M**, **S**, **2**, row 10 (Track), **1** (Record track). A point about
+**Breadcrumb track:** **M**, **S**, **2**, **9**, **2** (row 10, Track), **1** (Record track). A point about
 every 25 m, drawn as a dotted line. **B** on the Atlas guides you back. The Track page also
 exports it as GPX to the card and clears it (**Enter** twice).
 
@@ -603,7 +604,7 @@ Phones running ATAK (or WinTAK, iTAK) can see this radio, its contacts' shared p
 and the markers, with no TAK server. LoRa carries them between radios. Only the last few
 metres, from the radio to the phone, go over WiFi or Bluetooth.
 
-Turn it on: **M**, **S**, **3** (WiFi), row 9 "ATAK feed (CoT)", **Enter**. Every 30 s the
+Turn it on: **M**, **S**, **3** (WiFi), **9**, **1** (row 9) "ATAK feed (CoT)", **Enter**. Every 30 s the
 radio sends Cursor-on-Target events and takes in what ATAK sends: ATAK users show as squares
 on the Atlas (up to 16), and their markers as markers from ATAK (at most 12 of the 24).
 
@@ -628,7 +629,7 @@ the radio once):
 
 For your own ATAK markers to reach the radio, add an output in ATAK once: Settings, Network
 Preferences, Manage Outputs, address 127.0.0.1, port 4349, UDP. Your ATAK position reaches it
-without that. To forget paired phones: row 11, **Enter** twice.
+without that. To forget paired phones: row 11 (**9**, **3**), **Enter** twice.
 
 Either link keeps the radio awake (no light sleep): expect about 13 hours of battery with the
 feed on (measured with WiFi), not days.
@@ -761,7 +762,7 @@ Advanced feature on first.)
 
 ### 4.19 Back up and restore
 
-1. **M**, **S**, row 11 (Storage, **V** down to it, **Enter**), **5** (SD card).
+1. **M**, **S**, **9** (More), **3** (Storage), **5** (SD card).
 2. **8** Back up now: a password (8+, typed twice) makes one encrypted file; **Enter** twice on
    the empty line makes an open backup. Messages, contacts, settings and your identity are in it.
 3. **9** Restore backup: **Enter** twice on one, then its password. The radio restarts as it was
@@ -787,7 +788,7 @@ saved ones, or erase one. Each step asks for **Enter** twice and restarts the ra
 
 A radio with an SD card can fetch map packs over WiFi from the remote-console relay (4.11, row
 12; it must be set up there first), at home or through the internet relay (a phone's hotspot):
-**Settings > Storage, row 9** (M.S.11.9) **Maps over WiFi**, **Enter** starts, **Enter** again stops.
+**Settings > Storage, row 9** (M.S.9.3.9) **Maps over WiFi**, **Enter** starts, **Enter** again stops.
 The row shows how far it is. It fetches only what the card does not have yet, checks every file
 and writes it under a temporary name first, so stopping, a dropped connection or running out of
 battery leaves nothing half done; starting again carries on. The relay serves one radio at a
@@ -805,14 +806,14 @@ big set takes a while).
 ### 4.21 Update the firmware from the SD card
 
 1. On a PC copy the new `.bin` into the folder `firmware` on the card.
-2. Battery 30 % or more, or on a charger. **M**, **S**, Storage, **5** (SD card), **0**
-   (row 10, Update firmware), **Enter** again.
+2. Battery 30 % or more, or on a charger. **M**, **S**, **9**, **3** (Storage), **5** (SD card),
+   **9**, **2** (row 10, Update firmware), **Enter** again.
 3. About half a minute, then it restarts. Do not switch it off meanwhile.
 
 If the new firmware does not start properly, the radio goes back to the old one by itself.
 
 Official images are **signed**. Checking that is a switch, **off** by default: **M**, **S**, **3**
-(WiFi), row 12 (Remote console), row 8 **Signed updates only**. With it on, the radio takes nothing
+(WiFi), **9**, **4** (row 12, Remote console), row 8 **Signed updates only**. With it on, the radio takes nothing
 else over WiFi and nothing older than its security level, and from the card an unsigned file (your
 own build) needs **0** and **Enter** a second time. It can only be changed on the radio itself.
 USB flashing is never checked. Your own signing key: `tools/sign_fw.py --make-key`, the public
@@ -841,7 +842,7 @@ The radio uses a position as soon as it is roughly right, and says how good it i
   QZSS). It redraws every 2 seconds. About 25 is enough for a fix; under 15 the signal is weak
   (indoors, in a car without a view of the sky). While this page is open the radio stays awake
   (for up to 30 minutes after the last key).
-- **Field log** (Diagnostics, row 11, on by default except in Minimal): a line a minute on the
+- **Field log** (Diagnostics, row 11: **9**, **3**; on by default except in Minimal): a line a minute on the
   SD card (`ratdeckpro/field.log`, or in flash without a card): fix level and error,
   satellites heard and the strongest ones, whether there was a fix, USB or battery, battery %,
   energy mode. Also a line when the fix comes or goes and when USB is plugged in or out. Useful
@@ -854,9 +855,10 @@ The radio uses a position as soon as it is roughly right, and says how good it i
 
 ## 5. Settings reference
 
-**M**, then **S**. A row's number opens it. Rows 10 and up: type both digits (**1** **0** =
-row 10, **1** **2** = row 12). After the **1** it waits 2 seconds for the second digit, which needs no
-**SYM** (**MIC** = 0); **Enter** opens row 1 at once, **^** drops the digit. **0** alone is row 10. Or **T** / **V**, then **Enter**. Kinds: Menu (opens a page), Toggle, Pick (**Enter**
+**M**, then **S**. A row's number opens it, one key each. On a page with more than 9 rows,
+**9** is **More**: the rows after 8 follow, numbered from 1 again (row 10 = **9**, **2**; row 14 =
+**9**, **6**; row 17 = **9**, **9**, **1**); **^** goes back. The tables below keep the full row
+numbers. Or **T** / **V**, then **Enter**. Kinds: Menu (opens a page), Toggle, Pick (**Enter**
 steps to the next value), Entry (type a value), Action, Info. Rows a mode hides keep their
 numbers. In Typical, LoRa (8) and Diagnostics (10) are shown only with "Advanced" on (Mode,
 row 5); in Minimal only row 1 (Mode) is there.
@@ -910,7 +912,7 @@ USB it counts what goes in and shows 100 % only when the charger says the batter
 After each run down to empty the radio measures its battery again. Console `batsoc` shows the
 numbers behind it.
 
-**Time left:** Battery row 11, and "~34h" on the idle screen. It is measured from the real
+**Time left:** Battery row 11 (**9**, **3**), and "~34h" on the idle screen. It is measured from the real
 drain after 30 minutes on battery.
 
 **Energy modes** (**M**, **S**, **5**):
@@ -957,15 +959,15 @@ contacts only** takes it only from your saved contacts, and only from an announc
 whose signature checked out. Use that where strangers' radios could be heard: one that sends a
 wrong time on purpose could otherwise shift your check-in windows so that you miss messages.
 
-**Full power on USB** (row 10, on by default): on USB power the radio runs Full whatever mode
+**Full power on USB** (row 10: **9**, **2**; on by default): on USB power the radio runs Full whatever mode
 is picked.
 
-**Standby when idle** (rows 11 and 12, off by default): after 1, 3, 6 (default), 12 or 24 hours
+**Standby when idle** (rows 11 and 12: **9**, **3** / **9**, **4**; off by default): after 1, 3, 6 (default), 12 or 24 hours
 without a key, GPS, WiFi, touch and the key light go off and the radio wakes every 5 minutes.
 LoRa keeps listening, so messages still arrive. A key ends standby.
 
-**Switch off (row 13), for storage:** for a radio that is put away for weeks or months and
-used now and then. **M**, **S**, **5**, move to row 13 with **V**, **Enter** (the Switch off page opens), then **Enter** twice on row 1
+**Switch off (row 13: **9**, **5**), for storage:** for a radio that is put away for weeks or months and
+used now and then. **M**, **S**, **5**, **9**, **5** (the Switch off page opens), then **Enter** twice on row 1
 "Switch off now". The screen
 shows **SWITCHED OFF / HOLD TOP BUTTON 2 S = ON** and keeps showing it with no power.
 
@@ -1064,9 +1066,9 @@ saved WiFi passwords are only usable after unlocking.
 
 **The ATAK phone does not see the radio.** WiFi link: both must be on the same WiFi network
 and the network must let multicast through. Windows PCs on a "Public" network block it.
-Bluetooth link: the bridge app must show "connected"; check the radio's row 11 (not "off in
+Bluetooth link: the bridge app must show "connected"; check the radio's WiFi row 11 (**9**, **3**; not "off in
 this energy mode"); keep the phone within about 10 m. If pairing keeps failing, forget the
-radio in Android's Bluetooth settings and forget phones on the radio (row 11, Enter twice),
+radio in Android's Bluetooth settings and forget phones on the radio (WiFi row 11: **9**, **3**, Enter twice),
 then pair again.
 
 **I forgot the password.** It cannot be recovered. The only way back is to erase the radio

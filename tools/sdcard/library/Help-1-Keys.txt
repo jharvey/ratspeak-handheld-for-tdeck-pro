@@ -31,6 +31,6 @@ On the idle screen any key wakes the radio.
 
 Mode (M, S, 1): 1 Minimal (only Inbox, Contacts, Settings), 2 Typical (the features picked on row 5), 3 Everything. 4 turns the touch screen on or off (off when new: keys only).
 
-Settings rows 10 and up: type both digits (1 then 0 = row 10, 1 then 2 = row 12). A 1 alone opens row 1 after a moment. 0 alone = row 10.
+Settings: one key for every choice. A page with more than 9 rows shows rows 1 to 8 and 9 = More; More shows the next rows numbered 1 to 8 again (9 = More again if there are still more). ^ goes back.
 
-SETTINGS ROWS 10 AND UP: type both digits. SYM+W (1), then within 2 seconds the plain key: MIC = 0, W = 1, E = 2 ... Enter opens row 1 at once, ^ drops the digit.
+SETTINGS ROWS AFTER 8: 9 = More, then the row's number in that list (row 10 = 9, 2; row 14 = 9, 6). Digits need SYM (SYM+W = 1).

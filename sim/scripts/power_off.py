@@ -6,7 +6,7 @@
 
 Five runs on the same data folder (the simulator ends where the real radio goes into deep
 sleep; the next run is the wake-up, its cause given by RS_SIM_WAKE):
-  1. boot, Power page row 13 "Switch off", Enter twice -> "[POWER] off ..."
+  1. boot, Power page row 13 "Switch off" (9, 5), Enter twice -> "[POWER] off ..."
   2. power comes back (a solar panel, the restart button): stays off, never reaches ready
   3. the 12 h battery look: stays off
   4. the top button, held: starts, reports the time it was off, the flag is cleared
@@ -29,30 +29,10 @@ key S
 wait 800
 key 5
 wait 1200
-key V
-wait 250
-key V
-wait 250
-key V
-wait 250
-key V
-wait 250
-key V
-wait 250
-key V
-wait 250
-key V
-wait 250
-key V
-wait 250
-key V
-wait 250
-key V
-wait 250
-key V
-wait 250
+key 9
+wait 800
 shot poweroff-01-row.png
-key ENTER
+key 5
 wait 1000
 shot poweroff-01b-page.png
 key ENTER

@@ -1,0 +1,37 @@
+# Single-key menus (owner 2026-12-03): a page with rows past 9 shows rows 1-8 and "9 : More";
+# More shows the rest numbered 1-8. Settings: 9 = More (Alerts, Diagnostics, Storage), 3 =
+# Storage (S.9.3). Back from Storage returns to the More group; Back again to rows 1-8.
+expect 60000 [BOOT] ready
+serial wiz skip
+wait 2000
+key M
+wait 800
+key S
+expect 3000 [UI] -> Settings
+wait 800
+shot more-01-settings.png
+key 9
+expect 3000 [UI] page Settings more 1
+wait 800
+shot more-02-more.png
+key 3
+expect 3000 [UI] page Storage
+wait 800
+shot more-03-storage.png
+key 9
+wait 800
+shot more-04-storage-9.png
+key BACK
+wait 800
+key BACK
+expect 3000 [UI] page Settings (depth 0)
+wait 800
+key BACK
+expect 3000 [UI] page Settings more 0
+wait 800
+shot more-05-back.png
+key 9
+expect 3000 [UI] page Settings more 1
+key 2
+expect 3000 [UI] page Diagnostics
+quit

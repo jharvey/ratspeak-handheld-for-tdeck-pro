@@ -23,7 +23,7 @@ WHERE WE MEET
 > 3. If you must leave the area, go towards:
 
 GETTING HOME
-Home is saved in this radio: M, S, 2, row 13 "Go Home" shows an arrow and the distance.
+Home is saved in this radio: M, S, 2, 9, 5 "Go Home" shows an arrow and the distance.
 > Route 1 (main roads):
 > Route 2 (if route 1 is closed):
 > Safe places on the way (friends, family, with address):
@@ -34,8 +34,8 @@ WHAT I CARRY
 
 USING THIS RADIO (short)
 Switch on: hold the top side button 2 seconds.
-Map: A (or M, then A). Arrow home: M, S, 2, row 13.
+Map: A (or M, then A). Arrow home: M, S, 2, 9, 5.
 Message: C (contacts), pick a name, type, Enter. Quick answers: MIC, then Q.
 SOS: hold the top side button 3 seconds (sends your position to your SOS contacts).
-Switch off when done: M, S, 5, row 13. Off, the battery lasts months; on, a day or two.
+Switch off when done: M, S, 5, 9, 5. Off, the battery lasts months; on, a day or two.
 More: the Help pages in this Library, Help-16 for storage and solar.

@@ -73,7 +73,7 @@ expect 40000 [BAT] calibration done: back on USB power
 serial chglimit 1
 expect 3000 [BAT] charge limit: Long life (about 80%), 4.048 V
 usb off
-# On the Battery page: row 14 steps through the three, row 15 is the one full charge.
+# On the Battery page: row 14 (9, 6) steps through the three, row 15 (9, 7) is the one full charge.
 key SPACE
 wait 800
 key M
@@ -82,10 +82,10 @@ key S
 wait 800
 key 6
 wait 1000
-key 1
-wait 300
-key 5
-wait 2500
+key 9
+wait 800
+key 7
+wait 1500
 expect 3000 [BAT] charge limit: Long life (about 80%) (full once), 4.208 V
 wait 1500
 shot chg-01-battery-page.png

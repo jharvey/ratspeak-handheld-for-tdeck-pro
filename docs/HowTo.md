@@ -232,7 +232,7 @@ Linux. No app, no internet, no account.
 
 **At home (radio and phone on the same WiFi):**
 
-1. On the radio: **M**, **S**, **7** (Identity), **V** down to row 10 (Phone / PC setup page),
+1. On the radio: **M**, **S**, **7** (Identity), **9** (More), **2** (row 10, Phone / PC setup page),
    **Enter**.
 2. Phone: point the camera at the code and open the link. PC: type the address the radio
    shows, then its 8-digit code.
@@ -565,7 +565,7 @@ while switched off). A forgotten password means everything on the radio is lost.
 1. Set a lock password of **8 or more** characters (above). Longer is much better: whoever has the
    radio can try passwords on a computer.
 2. Make a backup with a password (below), and charge or plug in.
-3. **M**, **S**, **V** down to row 11 (Storage), **Enter**, row **7** (Encrypt stored data),
+3. **M**, **S**, **9** (More), **3** (Storage), **7** (Encrypt stored data),
    **Enter** twice, the password, **Enter**. The radio restarts and asks for the password.
 4. Type it. It encrypts for about 6 minutes; leave it on. If it is cut off, it carries on after
    the next start.
@@ -599,10 +599,10 @@ choose otherwise.
 1. **M**, **S**, **6** (Battery). Row 14, **Charge to**: **Enter** steps through
    **Long life (about 80%)**, **Storage (about 50%)** and **Full (100%)**.
 2. **Storage** is for a radio put away for months, or one that stays on USB all the time (a Home
-   Assistant voice unit). The inbox and an open chat then say **IN STORAGE MD --> M.S.6.15**.
-3. Out of storage in one step: **M**, **S**, **6**, row 15 **Leave storage** (type **1**, **5**).
+   Assistant voice unit). The inbox and an open chat then say **IN STORAGE MD --> M.S.6.9.7**.
+3. Out of storage in one step: **M**, **S**, **6**, **9**, **7** (row 15) **Leave storage**.
    The radio charges to 100 % once, then keeps to Long life.
-4. Before a trip, with Long life: row 15 **Full charge once**.
+4. Before a trip, with Long life: the same row 15 (**9**, **7**) **Full charge once**.
 5. The radio makes a full charge by itself every 90 days (Storage: every 180), then runs from its
    battery until it is back at its level. That keeps the battery gauge right.
 
@@ -622,7 +622,7 @@ Video: [Charging_and_battery.mp4](videos/Charging_and_battery.mp4)
 
 1. Plug a USB-C charger in. The battery icon at the top left shows the charging sign.
 2. **M**, **S**, **6** (Battery): voltage, charge in %, the current going in (+) or out (-).
-3. **V** goes down: row 9 Full-charge cal, row 11 Time left (measured from your own use).
+3. **V** goes down, then **9** (More): row 9 Full-charge cal, row 11 Time left (measured from your own use).
 
 New radio, or the % looks wrong? Charge it full, use it until it switches itself off, and
 charge it full again. After that the % is right.
@@ -647,7 +647,7 @@ Video: [Low_battery_notice.mp4](videos/Low_battery_notice.mp4) (two radios, side
 
 The radio tells one contact when its battery gets low: the battery % and its last position.
 
-1. **M**, **S**, **6** (Battery). **V** down to row 12, Low-battery notice, **Enter**.
+1. **M**, **S**, **6** (Battery), **9** (More), **4** (row 12, Low-battery notice).
 2. **2** (Send to): pick the contact by its number, **Enter**. The bottom line confirms,
    for example "Low battery -> MOM at 10%".
 3. Row 1 of the same page (Send at) changes the % or turns the notice off.
@@ -698,7 +698,7 @@ Mark a place with a type and a short note (a hazard, a camp, water, a meet-up) a
 5. **J** in the marker list shows the contacts who shared a position, nearest first.
 
 ATAK: phones running ATAK can see this unit, its contacts and the markers:
-**M**, **S**, **3** (WiFi), row 9 "ATAK feed (CoT)", **Enter** turns it on.
+**M**, **S**, **3** (WiFi), **9** (More), **1** (row 9) "ATAK feed (CoT)", **Enter** turns it on.
 The next row, "ATAK link to phone", switches between WiFi and Bluetooth (switching to
 Bluetooth restarts the radio once). Bluetooth needs the Android app `firmware/RatSpeak-ATAK-bridge.apk`: scan, tap the radio and
 type the 6-digit PIN the radio shows (see tools/android/atak-bridge/README.md).
@@ -722,7 +722,7 @@ Video: [Atlas_breadcrumb_track.mp4](videos/Atlas_breadcrumb_track.mp4)
 
 The radio remembers the way you walked, so you can find the way back.
 
-1. **M**, **S**, **2** (Time & Location), **0** (row 10, Track), **1** (Record track).
+1. **M**, **S**, **2** (Time & Location), **9** (More), **2** (row 10, Track), **1** (Record track).
 2. Walk. The radio drops a point about every 25 m; the Atlas shows them as a dotted line.
 3. On the Atlas, **B** is track back: the top line shows the distance to the next point.
    **G** shows a big arrow; **B** again stops it.
@@ -756,7 +756,7 @@ their location with you.
 
 Video: [SD_backup_and_restore.mp4](videos/SD_backup_and_restore.mp4)
 
-1. **M**, **S**, **V** down to row 11 (Storage), **Enter**, then **5** (SD card).
+1. **M**, **S**, **9** (More), **3** (Storage), **5** (SD card).
 2. **8** (Back up now). Type a password of 8 or more characters, **Enter**, the same again:
    messages, contacts, settings and your identity go to the card as one **encrypted** file.
    (**Enter** on the empty line, twice, makes an open backup anyone with the card can read.)
@@ -774,9 +774,9 @@ read back.
 Video: [Firmware_update_from_SD.mp4](videos/Firmware_update_from_SD.mp4)
 
 1. On a PC, copy the new `.bin` file into the folder `firmware` on the SD card.
-2. Battery at 30 % or more, or on a charger. **M**, **S**, **V** down to row 11 (Storage),
-   **Enter**, **5** (SD card).
-3. **0** (row 10, Update firmware), then **Enter** again to install. It takes about half a
+2. Battery at 30 % or more, or on a charger. **M**, **S**, **9** (More), **3** (Storage),
+   **5** (SD card).
+3. **9** (More), **2** (row 10, Update firmware), then **Enter** again to install. It takes about half a
    minute, then the radio restarts. Do not switch it off meanwhile.
    With "Signed updates only" on (off by default; Settings, WiFi, Remote console, row 8),
    "not signed! 0 again" means the file is not an official build (or was changed): **0** twice
@@ -814,11 +814,10 @@ Video: [Library_and_games.mp4](videos/Library_and_games.mp4); notes:
 Video: [Settings_tour.mp4](videos/Settings_tour.mp4)
 
 One pass through every Settings row: 1 Mode, 2 Time & Location, 3 WiFi, 4 Screen & I/O,
-5 Power, 6 Battery, 7 Identity, 8 LoRa, 9 Alerts, 10 Diagnostics, 11 Storage. Rows 10 and
-up take both digits: **1** **0** opens row 10, **1** **1** row 11 (**0** alone is row 10 too).
-After a **1** the bottom line reads "1_ next digit, or Enter" and waits 2 seconds. Only the first
-digit needs **SYM** (SYM + **W** = 1); the second is the plain key: **MIC** = 0, **W E R** = 1 2 3,
-**S D F** = 4 5 6, **Z X C** = 7 8 9. **Enter** opens row 1 at once, **^** drops the digit.
+5 Power, 6 Battery, 7 Identity, 8 LoRa, then **9** More: 1 Alerts, 2 Diagnostics, 3 Storage.
+Every choice is one key: a page with more than 9 rows shows rows 1 to 8 and **9** = **More**,
+which shows the next ones numbered 1 to 8 again (and **9** = More again if needed); **^** goes
+back. Digits need **SYM** (SYM + **W** = 1).
 
 ---
 
@@ -854,7 +853,7 @@ More on the card: `library/Help-12-Voice-messages.txt`.
 3. The radio keeps its last position across a restart (shown with its age) and gives the GPS
    what it learned about the satellites, so the next fix comes sooner.
 
-**Field log:** Diagnostics, row 11 (on by default except in Minimal). A line a minute on the
+**Field log:** Diagnostics, row 11: **9**, **3** (on by default except in Minimal). A line a minute on the
 SD card in `ratdeckpro/field.log`: fix level, satellites and their strength, position, USB or
 battery, battery %. Read it on a PC after a drive or a walk.
 

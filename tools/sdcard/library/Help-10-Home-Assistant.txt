@@ -54,7 +54,7 @@ WAKE WORD
 ANNOUNCEMENTS
 - HA can announce to the unit (Assist satellite "announce" action): the text shows at the
   bottom with a chime. The unit cannot play HA's audio file (no MP3 player), so the words
-  are shown, not spoken. During quiet hours (S.9, last row) there is no chime.
+  are shown, not spoken. During quiet hours (S.9.1, last row) there is no chime.
 
 CHARGE LIMIT FROM HA
 - With "Sensors for HA" on, HA also gets a list "Charge to": Full, Long life, Storage,
