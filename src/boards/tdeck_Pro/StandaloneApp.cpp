@@ -143,6 +143,7 @@ uint8_t soakPeerCount();
 void soakToggle();
 bool fieldLogOn();
 void fieldLogTick();
+void mapNetTick();
 void bootNvsSetU8(const char* k, uint8_t v);
 uint8_t bootNvsGetU8(const char* k);
 // Hardware self-test (Settings > Diagnostics > Check this unit, console "selftest").
@@ -6019,6 +6020,17 @@ void buildSettingsRows(Page p) {
         if (e) srow(RK_ENTRY, "Lock password", "%s", e);
         else srow(RK_TOGGLE, "Encrypt stored data", "%s", vault::encState() == vault::ENC_ON ? "ON: password at each start" : "OFF");
         srow(RK_TOGGLE, "Compress over air", "%s", wiretext::enabled() ? "ON: RatSpeak radios only" : "OFF (every app reads them)");
+        {   // Maps over WiFi from the relay (console mapnet); not in Minimal, needs a card
+            char st[200];
+            netcon::mapStatus(st, sizeof(st));
+            const netcon::MapPhase mp = netcon::mapPhase();
+            const char* sp = strchr(st, ':');
+            if (minimalMode()) {}
+            else if (mp == netcon::MAP_LISTING || mp == netcon::MAP_CHECK || mp == netcon::MAP_GETTING)
+                srow(RK_ACTION, "Maps over WiFi", "%.24s (Enter=stop)", sp ? sp + 2 : st);
+            else srow(RK_ACTION, "Maps over WiFi", "%s", !g_sdMounted ? "needs an SD card" : mp == netcon::MAP_IDLE ? "Enter: fetch from relay"
+                                                         : sp ? sp + 2 : st);
+        }
         break;
 
     case PG_SD:
@@ -6779,6 +6791,13 @@ void activateSetting(int idx) {
         } else if (idx == 7) {
             airPackSet(!wiretext::enabled());
             toast(wiretext::enabled() ? "Packed: only RatSpeak radios read them" : "Plain text on the air");
+        } else if (idx == 8 && !minimalMode()) {
+            const netcon::MapPhase mp = netcon::mapPhase();
+            if (mp == netcon::MAP_LISTING || mp == netcon::MAP_CHECK || mp == netcon::MAP_GETTING) { netcon::mapStop(); toast("Maps over WiFi: stopping"); }
+            else if (!g_sdMounted && !sdMount()) toast("Maps over WiFi need an SD card");
+            else if (netcon::mapStart("")) toast("Maps over WiFi: started");
+            else { char st[200]; netcon::mapStatus(st, sizeof(st)); const char* w = strrchr(st, ';'); toast("Maps: %.30s", w ? w + 2 : st); }
+            requestRedraw();
         }
         break;
 
@@ -18519,6 +18538,7 @@ void powerTick() {
     digitPendTick();
     gpsSkyTick();
     fieldLogTick();
+    mapNetTick();
     annstamp::tick(g_bat.usb ? 4000 : 1500);   // Reticulum 1.6 announce stamp, a little at a time
     chessTick();
     txLateTick();
@@ -19140,6 +19160,105 @@ void soakLog(const char* fmt, ...) {
         LittleFS.remove("/soak.old");
         LittleFS.rename("/soak.log", "/soak.old");
     }
+}
+
+// ---- Maps over WiFi: the card side (netcon map download, remote/NetConsole.h) ------------
+// Only this code touches the card for it (main loop): marking which files of the set the card
+// does not have yet (a folder listing per packs/<z>/<X>, a few milliseconds at a time), then
+// writing each fetched file to <name>.tmp a slice at a time and renaming it when complete.
+struct MapNetCard {
+    size_t i = 0;                    // checking: the next entry
+    int dirZ = -1; uint32_t dirX = 0;
+    std::vector<std::pair<uint32_t, uint32_t>> have;   // y, size in the folder being checked
+    uint32_t needFiles = 0; uint64_t needBytes = 0;
+    File out; size_t written = 0; bool writing = false; int tries = 0;
+} g_mapCard;
+
+void mapNetTick() {
+    using namespace netcon;
+    const MapPhase ph = mapPhase();
+    if (ph == MAP_CHECK) {
+        size_t n = 0;
+        MapEntry* list = mapEntries(&n);
+        if (!list) return;
+        if (g_mapCard.i == 0) { g_mapCard = MapNetCard(); }
+        if (!g_sdMounted && !sdMount()) { mapStop(); Serial.println("[MAPNET] no SD card"); return; }
+        const uint32_t t0 = millis();
+        while (g_mapCard.i < n && millis() - t0 < 25) {
+            MapEntry& e = list[g_mapCard.i];
+            if ((int)e.z != g_mapCard.dirZ || e.x != g_mapCard.dirX) {
+                g_mapCard.dirZ = e.z; g_mapCard.dirX = e.x;
+                g_mapCard.have.clear();
+                char dir[64];
+                snprintf(dir, sizeof(dir), SD_PATH_ROOT "/packs/%u/%lu", (unsigned)e.z, (unsigned long)e.x);
+                if (File d = g_sdStore.openDir(dir)) {
+                    for (File f = d.openNextFile(); f; f = d.openNextFile()) {
+                        unsigned long y = 0; int used = 0;
+                        const char* nm = strrchr(f.name(), '/');
+                        nm = nm ? nm + 1 : f.name();
+                        if (sscanf(nm, "%lu.rmp%n", &y, &used) == 1 && !nm[used]) g_mapCard.have.push_back({(uint32_t)y, (uint32_t)f.size()});
+                    }
+                }
+            }
+            e.need = 1;
+            for (auto& h : g_mapCard.have) if (h.first == e.y && h.second == e.size) { e.need = 0; break; }
+            if (e.need) { g_mapCard.needFiles++; g_mapCard.needBytes += e.size; }
+            g_mapCard.i++;
+        }
+        if (g_mapCard.i < n) return;
+        const uint64_t freeB = g_sdStore.totalBytes() - g_sdStore.usedBytes();
+        if (g_mapCard.needBytes + (200ull << 20) > freeB) {
+            Serial.printf("[MAPNET] the card has %lu MB free, the set needs %lu MB more: not started\n",
+                          (unsigned long)(freeB >> 20), (unsigned long)(g_mapCard.needBytes >> 20));
+            mapStop();
+            return;
+        }
+        mapChecked(g_mapCard.needFiles, g_mapCard.needBytes);
+        g_mapCard.i = 0;
+        return;
+    }
+    if (ph != MAP_GETTING) { if (ph != MAP_CHECK) g_mapCard.i = 0; return; }
+    MapFile* f = mapFile();
+    if (!f || f->state != 1 || !f->e) return;
+    char path[72], tmp[80];
+    snprintf(path, sizeof(path), SD_PATH_ROOT "/packs/%u/%lu/%lu.rmp", (unsigned)f->e->z, (unsigned long)f->e->x, (unsigned long)f->e->y);
+    snprintf(tmp, sizeof(tmp), "%s.tmp", path);
+    if (!g_mapCard.writing) {
+        char dir[64];
+        snprintf(dir, sizeof(dir), SD_PATH_ROOT "/packs/%u/%lu", (unsigned)f->e->z, (unsigned long)f->e->x);
+        g_sdStore.ensureDir(dir);
+        g_mapCard.out = g_sdStore.openFile(tmp, FILE_WRITE);
+        if (!g_mapCard.out) {                           // (the bus may be busy: try again next pass)
+            if (++g_mapCard.tries > 200) { Serial.printf("[MAPNET] cannot open %s\n", tmp); f->state = 3; }
+            return;
+        }
+        g_mapCard.tries = 0;
+        g_mapCard.written = 0;
+        g_mapCard.writing = true;
+    }
+    // The card shares its bus with the screen and LoRa: a write that cannot get the bus in time
+    // (a screen refresh takes ~0.7 s) writes nothing and is tried again next pass; only many
+    // failures in a row count.
+    const uint32_t t0 = millis();
+    while (g_mapCard.written < f->len && millis() - t0 < 80) {
+        const size_t k = std::min((size_t)32768, f->len - g_mapCard.written);
+        const size_t w = g_mapCard.out.write(f->data + g_mapCard.written, k);
+        g_mapCard.written += w;
+        if (w == k) { g_mapCard.tries = 0; continue; }
+        if (++g_mapCard.tries > 200) {
+            Serial.printf("[MAPNET] write of %s stuck at %u of %u bytes\n", tmp, (unsigned)g_mapCard.written, (unsigned)f->len);
+            g_mapCard.out.close(); g_mapCard.writing = false; g_sdStore.remove(tmp); f->state = 3;
+        }
+        return;
+    }
+    if (g_mapCard.written < f->len) return;
+    g_mapCard.out.close();
+    g_mapCard.writing = false;
+    g_sdStore.remove(path);
+    bool ok = false;
+    for (int i = 0; i < 20 && !(ok = g_sdStore.rename(tmp, path)); i++) delay(50);
+    if (!ok) Serial.printf("[MAPNET] rename %s failed\n", tmp);
+    f->state = ok ? 2 : 3;
 }
 
 // ---- Field log -----------------------------------------------------------------------------
@@ -20591,6 +20710,18 @@ void handleSerialLine(char* p) {
     if (!strcmp(p, "codectest")) { codecSelfTest(); return; }
     if (!strcmp(p, "airpack on") || !strcmp(p, "airpack off")) { airPackSet(p[9] == 'n'); return; }
     if (!strcmp(p, "airpack")) { Serial.printf("[MSG] over-air compression %s\n", wiretext::enabled() ? "on" : "off"); return; }
+    if (!strncmp(p, "mapnet", 6) && (p[6] == 0 || p[6] == ' ')) {
+        // mapnet <set> | stop | status: maps over WiFi from the relay (remote/NetConsole.h)
+        char st[200];
+        if (!strcmp(p, "mapnet stop")) netcon::mapStop();
+        else if (p[6] == ' ' && strcmp(p + 7, "status")) {
+            if (!g_sdMounted && !sdMount()) { Serial.println("[MAPNET] no SD card (a radio without one: tools/maptiles/area_send.py)"); return; }
+            if (!netcon::mapStart(strcmp(p + 7, "start") ? p + 7 : "")) { netcon::mapStatus(st, sizeof(st)); Serial.println(st); return; }   // "start": the relay's first set
+        }
+        netcon::mapStatus(st, sizeof(st));
+        Serial.println(st);
+        return;
+    }
     if (!strcmp(p, "theme dark") || !strcmp(p, "theme light")) {   // as Settings > Screen > Theme (tests)
         g_cfg.dark = p[6] == 'd';
         saveConfig();

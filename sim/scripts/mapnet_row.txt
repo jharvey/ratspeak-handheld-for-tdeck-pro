@@ -1,0 +1,20 @@
+# Settings > Storage, row 9 "Maps over WiFi" (M.S.11.9): shown, and Enter answers (the simulator
+# has no relay link: it says why it cannot start). The download itself is tested on a radio
+# (console mapnet; tools/test/relay_link_test.py for the relay side).
+expect 60000 [BOOT] ready
+serial wiz skip
+wait 2000
+key M
+wait 800
+key S
+wait 800
+key 1
+key 1
+wait 1500
+shot mapnet-01-storage.png
+key 9
+wait 1500
+shot mapnet-02-enter.png
+serial mapnet status
+expect 3000 [MAPNET]
+quit

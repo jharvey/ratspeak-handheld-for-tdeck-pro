@@ -9,7 +9,7 @@ greeting, and the old unencrypted form (refused unless <dir>/allow_v1 exists). P
 shared key, with another radio's unit key or a changed MAC; the shared-key form (RSCON2) only
 while <dir>/allow_master exists. Exit 0 = PASS.
 """
-import hashlib, hmac, importlib.util, os, secrets, socket, subprocess, sys, tempfile, time
+import hashlib, hmac, importlib.util, os, secrets, socket, subprocess, sys, tempfile, time, zlib
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 RELAY = os.environ.get("RS_RELAY") or os.path.join(HERE, "..", "netcon", "relay.py")
@@ -160,6 +160,50 @@ try:
     check("RSCON3 with the shared key refused", refuses(lambda: Radio(key=KEY, word="RSCON3", mac=M1)))
     check("RSCON3 with another radio's key refused", refuses(lambda: Radio(key=relay.unit_key(KEY, M2), word="RSCON3", mac=M1)))
     check("RSCON3 with a MAC that is not hex refused", refuses(lambda: Radio(key=UK1, word="RSCON3", mac="zz20ba3515aa")))
+    # Maps over WiFi (RSMAP3).
+    os.makedirs(D + "/maps/testset/packs/9/1", exist_ok=True)
+    PACK = secrets.token_bytes(50000)
+    open(D + "/maps/testset/packs/9/1/2.rmp", "wb").write(PACK)
+
+    def lines(r, cmd):
+        r.s.sendall(r.seal(cmd.encode() + b"\n"))
+        out, buf = [], b""
+        while True:
+            while b"\n" not in buf:
+                buf += r.get()
+            l, buf = buf.split(b"\n", 1)
+            if l == b"END":
+                return out, buf
+            out.append(l.decode())
+    m = Radio(key=UK1, word="RSMAP3", mac=M1)
+    sets, _ = lines(m, "SETS")
+    check("maps: the set is listed", sets == ["SET testset 1 50000"])
+    files, _ = lines(m, "LIST testset")
+    check("maps: the file list with CRC-32", files == ["F packs/9/1/2.rmp 50000 %08x" % (zlib.crc32(PACK) & 0xffffffff)])
+
+    def get(r, path, off):
+        r.s.sendall(r.seal(("GET testset %s %d\n" % (path, off)).encode()))
+        buf = b""
+        while b"\n" not in buf:
+            buf += r.get()
+        head, buf = buf.split(b"\n", 1)
+        if not head.startswith(b"DATA "):
+            return head
+        n = int(head.split()[1])
+        while len(buf) < n:
+            buf += r.get()
+        return buf
+    check("maps: a file from an offset", get(m, "packs/9/1/2.rmp", 30000) == PACK[30000:])
+    check("maps: nothing outside the set", get(m, "../../key", 0).startswith(b"NO"))
+    check("maps: only .rmp files", get(m, "packs/9/1", 0).startswith(b"NO"))
+
+    def busy():
+        b = Radio(key=relay.unit_key(KEY, M2), word="RSMAP3", mac=M2)
+        return b.get()
+    check("maps: one radio at a time (the second gets BUSY)", (busy() or b"").startswith(b"BUSY"))
+    m.s.sendall(m.seal(b"BYE\n"))
+    time.sleep(0.5)
+    check("maps: the shared key is refused", refuses(lambda: Radio(key=KEY, word="RSMAP3", mac=M1)))
     os.remove(D + "/allow_master")
     check("RSCON2 (shared key) refused without allow_master", refuses(lambda: Radio()))
     check("RSCON3 still accepted", not refuses(lambda: Radio(key=UK1, word="RSCON3", mac=M1)))

@@ -22,6 +22,7 @@
 #include <string.h>
 #include "hal/SysImage.h"
 #include <esp32s3/rom/miniz.h>        // the inflater in the ESP32-S3's ROM
+#include <esp32/rom/crc.h>             // crc32_le (maps over WiFi)
 
 namespace netcon {
 namespace {
@@ -725,6 +726,151 @@ int fwSession(Conn& c, FwRx& x, char* why, size_t cap) {
     return 1;
 }
 
+// ---- Maps over WiFi (see NetConsole.h) ---------------------------------------------------
+char g_mapSet[32] = "";
+volatile MapPhase g_mapPhase = MAP_IDLE;
+volatile bool g_mapStop = false;
+TaskHandle_t g_mapTask = nullptr;
+char g_mapWhy[96] = "";
+MapEntry* g_mapList = nullptr;
+size_t g_mapN = 0, g_mapCap = 0;
+volatile uint32_t g_mapNeedFiles = 0, g_mapGotFiles = 0;
+volatile uint64_t g_mapNeedBytes = 0, g_mapGotBytes = 0;
+uint32_t g_mapT0 = 0;
+MapFile g_mapFile = {};
+uint8_t* g_mapBufs[2] = {};
+size_t g_mapBufCaps[2] = {};
+
+bool mapLine(Conn& c, char* l, size_t cap, uint32_t ms) { return recvLine(c, l, cap, ms); }
+
+// The whole of a reply's n bytes into out.
+bool recvExact(Conn& c, uint8_t* out, size_t n, uint32_t ms) {
+    uint32_t t0 = millis();
+    size_t got = 0;
+    while (got < n) {
+        if (g_mapStop) return false;
+        const int r = c.recv(out + got, n - got);
+        if (r > 0) { got += r; t0 = millis(); continue; }
+        if (r < 0 || millis() - t0 > ms) return false;
+        vTaskDelay(pdMS_TO_TICKS(5));
+    }
+    return true;
+}
+
+// One session; 1 = all done, 0 = stop (g_mapWhy), -1 = connection lost (try again).
+int mapSession(Conn& c) {
+    char l[160];
+    if (g_mapPhase == MAP_LISTING && !g_mapSet[0]) {    // no set named: the relay's first one
+        if (!sendAll(c, "SETS\n", 5, 5000)) return -1;
+        for (;;) {
+            if (!mapLine(c, l, sizeof(l), 120000)) { snprintf(g_mapWhy, sizeof(g_mapWhy), "relay sent no sets"); return -1; }
+            if (!strncmp(l, "BUSY", 4)) { snprintf(g_mapWhy, sizeof(g_mapWhy), "relay busy with another radio: try later"); return 0; }
+            if (!strcmp(l, "END")) break;
+            char name[32];
+            if (!g_mapSet[0] && sscanf(l, "SET %31s", name) == 1) strlcpy(g_mapSet, name, sizeof(g_mapSet));
+        }
+        if (!g_mapSet[0]) { snprintf(g_mapWhy, sizeof(g_mapWhy), "the relay has no map sets"); return 0; }
+    }
+    if (g_mapPhase == MAP_LISTING) {
+        snprintf(l, sizeof(l), "LIST %s\n", g_mapSet);
+        if (!sendAll(c, l, strlen(l), 5000)) return -1;
+        g_mapN = 0;
+        for (;;) {
+            if (!mapLine(c, l, sizeof(l), 120000)) { snprintf(g_mapWhy, sizeof(g_mapWhy), "relay sent no file list"); return -1; }
+            if (!strncmp(l, "BUSY", 4)) { snprintf(g_mapWhy, sizeof(g_mapWhy), "relay busy with another radio (%s): try later", l + 4); return 0; }
+            if (!strcmp(l, "END")) break;
+            int z = 0; unsigned long x = 0, y = 0, size = 0, crc = 0; int used = 0;
+            if (sscanf(l, "F packs/%d/%lu/%lu.rmp %lu %lx%n", &z, &x, &y, &size, &crc, &used) != 5) continue;
+            if (g_mapN == g_mapCap) {
+                const size_t cap = g_mapCap ? g_mapCap * 2 : 1024;
+                void* p = heap_caps_realloc(g_mapList, cap * sizeof(MapEntry), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+                if (!p) { snprintf(g_mapWhy, sizeof(g_mapWhy), "no memory for the file list"); return 0; }
+                g_mapList = (MapEntry*)p;
+                g_mapCap = cap;
+            }
+            g_mapList[g_mapN++] = MapEntry{(uint32_t)x, (uint32_t)y, (uint32_t)size, (uint32_t)crc, (uint8_t)z, 1};
+        }
+        if (!g_mapN) { snprintf(g_mapWhy, sizeof(g_mapWhy), "set '%s' is empty or not on the relay", g_mapSet); return 0; }
+        Serial.printf("[MAPNET] %s: %u files on the relay; checking the card\n", g_mapSet, (unsigned)g_mapN);
+        g_mapPhase = MAP_CHECK;
+        uint32_t ping = millis();
+        while (g_mapPhase == MAP_CHECK && !g_mapStop) {     // the main loop looks at the card
+            vTaskDelay(pdMS_TO_TICKS(200));
+            if (millis() - ping > 60000) {                  // (the relay waits 5 min for a word)
+                ping = millis();
+                if (!sendAll(c, "PING\n", 5, 5000) || !mapLine(c, l, sizeof(l), 20000)) return -1;
+            }
+        }
+        if (g_mapStop || g_mapPhase != MAP_GETTING) return 0;
+    }
+    // Two buffers: the next file comes over the network while the main loop writes the last one.
+    int k = 0;
+    MapEntry* handed = nullptr;                   // the file the main loop is writing (from g_mapBufs[k ^ 1])
+    auto settle = [&]() -> bool {                 // wait until the handed file is on the card
+        if (!handed) return true;
+        while (g_mapFile.state == 1 && !g_mapStop) vTaskDelay(pdMS_TO_TICKS(5));
+        if (g_mapFile.state != 2) { snprintf(g_mapWhy, sizeof(g_mapWhy), g_mapStop ? "stopped" : "card write failed (full?)"); return false; }
+        handed->need = 0;
+        g_mapGotFiles++;
+        g_mapGotBytes += handed->size;
+        handed = nullptr;
+        return true;
+    };
+    for (size_t i = 0; i < g_mapN && !g_mapStop; i++) {
+        MapEntry& e = g_mapList[i];
+        if (!e.need || &e == handed) continue;
+        if (e.size > g_mapBufCaps[k]) {
+            free(g_mapBufs[k]);
+            g_mapBufs[k] = (uint8_t*)heap_caps_malloc(e.size, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+            g_mapBufCaps[k] = g_mapBufs[k] ? e.size : 0;
+            if (!g_mapBufs[k]) { snprintf(g_mapWhy, sizeof(g_mapWhy), "no memory for a %lu KB file", (unsigned long)(e.size >> 10)); return 0; }
+        }
+        snprintf(l, sizeof(l), "GET %s packs/%u/%lu/%lu.rmp 0\n", g_mapSet, (unsigned)e.z, (unsigned long)e.x, (unsigned long)e.y);
+        if (!sendAll(c, l, strlen(l), 5000)) return -1;
+        if (!mapLine(c, l, sizeof(l), 60000)) return -1;
+        unsigned long n = 0;
+        if (sscanf(l, "DATA %lu", &n) != 1) { Serial.printf("[MAPNET] %u/%lu/%lu: %s (skipped)\n", (unsigned)e.z, (unsigned long)e.x, (unsigned long)e.y, l); e.need = 0; continue; }
+        if (n != e.size) { snprintf(g_mapWhy, sizeof(g_mapWhy), "a file changed on the relay: start again"); return 0; }
+        if (!recvExact(c, g_mapBufs[k], n, 60000)) return -1;
+        if ((crc32_le(0, g_mapBufs[k], n) & 0xffffffff) != e.crc) { Serial.println("[MAPNET] CRC wrong: fetched again"); i--; continue; }
+        if (!settle()) return 0;                  // the previous one first
+        g_mapFile.e = &e; g_mapFile.data = g_mapBufs[k]; g_mapFile.len = n; g_mapFile.state = 1;
+        handed = &e;
+        k ^= 1;
+    }
+    if (!settle() || g_mapStop) { if (g_mapStop) snprintf(g_mapWhy, sizeof(g_mapWhy), "stopped"); return 0; }
+    sendAll(c, "BYE\n", 4, 3000);
+    return 1;
+}
+
+void mapTask(void*) {
+    Cfg c;
+    portENTER_CRITICAL(&g_cfgMux);
+    c = g_cfg;
+    portEXIT_CRITICAL(&g_cfgMux);
+    int res = 0;
+    for (int attempt = 0; attempt <= 20 && !g_mapStop; attempt++) {
+        if (attempt) { Serial.printf("[MAPNET] %s: trying again (%d)\n", g_mapWhy, attempt); vTaskDelay(pdMS_TO_TICKS(5000)); }
+        Conn conn;
+        if (c.host[0]) conn.s = dialPlain(c);
+        if (!conn.open() && c.pub[0]) dialTls(conn, c.pub);
+        if (!conn.open()) { snprintf(g_mapWhy, sizeof(g_mapWhy), "%s", g_err[0] ? g_err : "relay not reachable"); res = -1; }
+        else if (!handshake(conn, c, "RSMAP2")) { snprintf(g_mapWhy, sizeof(g_mapWhy), "%s", g_err); res = -1; }
+        else res = mapSession(conn);
+        conn.close();
+        if (res >= 0) break;
+    }
+    while (g_mapFile.state == 1) vTaskDelay(pdMS_TO_TICKS(20));   // (never free a buffer being written)
+    for (int b = 0; b < 2; b++) { free(g_mapBufs[b]); g_mapBufs[b] = nullptr; g_mapBufCaps[b] = 0; }
+    g_mapFile = {};
+    if (res == 1) snprintf(g_mapWhy, sizeof(g_mapWhy), "done: %lu files, %lu KB in %lu s", (unsigned long)g_mapGotFiles,
+                           (unsigned long)(g_mapGotBytes >> 10), (unsigned long)((millis() - g_mapT0) / 1000));
+    Serial.printf("[MAPNET] %s\n", g_mapWhy);
+    g_mapPhase = res == 1 ? MAP_DONE : MAP_FAILED;
+    g_mapTask = nullptr;
+    vTaskDelete(nullptr);
+}
+
 void fwTask(void*) {
     Cfg c;
     portENTER_CRITICAL(&g_cfgMux);
@@ -846,6 +992,44 @@ int read() {
     return c;
 }
 
+bool mapStart(const char* set) {
+    const Cfg c = cfg();
+    if (g_mapTask) { snprintf(g_mapWhy, sizeof(g_mapWhy), "already running"); return false; }
+    if (g_fwTask) { snprintf(g_mapWhy, sizeof(g_mapWhy), "a firmware update is running"); return false; }
+    if (!isUnitKey(c.key) || (!c.host[0] && !c.pub[0])) { snprintf(g_mapWhy, sizeof(g_mapWhy), "remote console not set up"); return false; }
+    if (!g_linkUp) { snprintf(g_mapWhy, sizeof(g_mapWhy), "no WiFi"); return false; }
+    strlcpy(g_mapSet, set, sizeof(g_mapSet));
+    g_mapStop = false;
+    g_mapNeedFiles = g_mapGotFiles = 0;
+    g_mapNeedBytes = g_mapGotBytes = 0;
+    g_mapT0 = millis();
+    g_mapPhase = MAP_LISTING;
+    snprintf(g_mapWhy, sizeof(g_mapWhy), "starting");
+    if (xTaskCreatePinnedToCore(mapTask, "mapnet", 12 * 1024, nullptr, 1, &g_mapTask, 0) != pdPASS) {
+        g_mapPhase = MAP_FAILED;
+        snprintf(g_mapWhy, sizeof(g_mapWhy), "no memory for the task");
+        return false;
+    }
+    return true;
+}
+void mapStop() { if (g_mapTask) g_mapStop = true; }
+MapPhase mapPhase() { return g_mapPhase; }
+MapEntry* mapEntries(size_t* n) { *n = g_mapPhase == MAP_CHECK ? g_mapN : 0; return g_mapList; }
+void mapChecked(uint32_t files, uint64_t bytes) {
+    g_mapNeedFiles = files;
+    g_mapNeedBytes = bytes;
+    Serial.printf("[MAPNET] %lu files (%lu MB) to fetch\n", (unsigned long)files, (unsigned long)(bytes >> 20));
+    g_mapPhase = files ? MAP_GETTING : MAP_GETTING;   // (nothing needed: the session just says BYE)
+}
+MapFile* mapFile() { return g_mapPhase == MAP_GETTING ? &g_mapFile : nullptr; }
+void mapStatus(char* out, size_t cap) {
+    static const char* kPh[] = {"idle", "listing", "checking the card", "fetching", "done", "stopped"};
+    const uint32_t s = (millis() - g_mapT0) / 1000;
+    snprintf(out, cap, "[MAPNET] %s %s: %lu of %lu files, %lu of %lu MB, %lu KB/s; %s", g_mapSet, kPh[g_mapPhase],
+             (unsigned long)g_mapGotFiles, (unsigned long)g_mapNeedFiles, (unsigned long)(g_mapGotBytes >> 20),
+             (unsigned long)(g_mapNeedBytes >> 20), (unsigned long)(s ? (g_mapGotBytes >> 10) / s : 0), g_mapWhy);
+}
+
 bool fwStart(const char* marker) {
     if (g_fwState == FW_RUNNING) { strlcpy(g_fwWhy, "already running", sizeof(g_fwWhy)); return false; }
     const Cfg c = cfg();
@@ -853,6 +1037,7 @@ bool fwStart(const char* marker) {
     if (!g_linkUp) { strlcpy(g_fwWhy, "no WiFi", sizeof(g_fwWhy)); return false; }
     char why[48];
     if (!sysimg::otaCheck(64 * 1024, why, sizeof(why))) { strlcpy(g_fwWhy, why, sizeof(g_fwWhy)); return false; }
+    if (g_mapTask) { strlcpy(g_fwWhy, "a map download is running", sizeof(g_fwWhy)); return false; }
     strlcpy(g_fwMarker, marker ? marker : "", sizeof(g_fwMarker));
     strlcpy(g_fwWhy, "starting", sizeof(g_fwWhy));
     g_fwState = FW_RUNNING;

@@ -33,6 +33,7 @@
 // starts again. Runs in its own task, so the radio keeps working during the download.
 #include <stddef.h>
 #include <stdint.h>
+#include <stdio.h>
 
 // Writes bytes to the console so the WiFi copy gets them too. A plain Serial.write() on
 // the Serial object is bound by the compiler straight to HWCDC::write (the object's type
@@ -60,7 +61,24 @@ struct Cfg {
     char pub[64] = "";          // internet relay, "host[:port]" (port 443 if left out); TLS
 };
 
+// Maps over WiFi (relay: tools/netcon/relay.py, greeting RSMAP3, own key only). The task asks
+// the relay for a set's file list, the main loop (mapnetTick in StandaloneApp.cpp: the SD card is
+// only used from there) marks the files the card does not have yet, the task fetches them one
+// at a time into PSRAM and checks each one's CRC-32, the main loop writes it to the card. A
+// relay serving another radio answers BUSY. Stopping keeps nothing half done: a file is written
+// to a temporary name and renamed when complete.
+struct MapEntry { uint32_t x, y, size, crc; uint8_t z, need; };
+enum MapPhase { MAP_IDLE, MAP_LISTING, MAP_CHECK, MAP_GETTING, MAP_DONE, MAP_FAILED };
+struct MapFile { const MapEntry* e; const uint8_t* data; size_t len; volatile int state; };   // 1 full, 2 written, 3 failed
+
 #if defined(SIMULATOR)
+inline bool mapStart(const char*) { return false; }
+inline void mapStop() {}
+inline void mapStatus(char* out, size_t cap) { snprintf(out, cap, "[MAPNET] not in simulator"); }
+inline MapPhase mapPhase() { return MAP_IDLE; }
+inline MapEntry* mapEntries(size_t* n) { *n = 0; return nullptr; }
+inline void mapChecked(uint32_t, uint64_t) {}
+inline MapFile* mapFile() { return nullptr; }
 inline void load() {}
 inline Cfg cfg() { return Cfg(); }
 inline void set(const Cfg&) {}
@@ -91,6 +109,13 @@ enum FwState { FW_IDLE, FW_RUNNING, FW_DONE, FW_FAILED };
 bool fwStart(const char* marker);   // marker: text every RatSpeak build contains
 FwState fwState();
 const char* fwWhy();                // progress or the reason it failed
+bool mapStart(const char* set);     // false: not now (mapStatus says why)
+void mapStop();
+void mapStatus(char* out, size_t cap);
+MapPhase mapPhase();
+MapEntry* mapEntries(size_t* n);    // in MAP_CHECK: the list, for the main loop to mark .need
+void mapChecked(uint32_t files, uint64_t bytes);   // main loop: marking done (what is needed)
+MapFile* mapFile();                 // in MAP_GETTING: a file to write when state == 1
 #endif
 
 }  // namespace netcon

@@ -25,6 +25,17 @@ while the file <dir>/allow_master exists. Remove it once every radio is updated.
 The older unencrypted form (RSCON1 / RSFW1, firmware before 2026-12-01) is accepted only while
 the file <dir>/allow_v1 exists. Remove it once every radio is updated.
 
+Maps over WiFi: the unit (console "mapnet <set>") opens a connection with the greeting RSMAP3
+(own key only), the same key check, then asks, one line at a time:
+  SETS                 -> SET <name> <files> <bytes> ... END     (the folders in <dir>/maps)
+  LIST <set>           -> F <path> <size> <crc32 hex> ... END    (path under the set: packs/...)
+  GET <set> <path> <offset>  -> DATA <n> and n bytes, or NO <why>
+  BYE
+One map session at a time: a second unit gets BUSY (it tries again later), so a home line or a
+phone's hotspot carries one radio's maps at a time. A set is a folder (or a link to one, e.g. on
+the NAS) holding packs/<z>/<X>/<Y>.rmp as on a card; its list with sizes and CRC-32s is kept
+in <dir>/maps/.<set>.manifest and made again when the folder changed.
+
 Firmware update over WiFi: the unit (console "fwnet") opens a second connection with the
 greeting RSFW2 instead of RSCON2, the same key check, then
   relay -> unit    IMG <size> <sha256>  and the image   (<dir>/fw/image.bin, put there by
@@ -227,7 +238,7 @@ class Relay:
         unit = None
         try:
             hello = (await asyncio.wait_for(reader.readline(), 10)).decode(errors="replace").split()
-            v3 = (len(hello) == 6 and hello[0] in ("RSCON3", "RSFW3") and len(hello[5]) == 12 and
+            v3 = (len(hello) == 6 and hello[0] in ("RSCON3", "RSFW3", "RSMAP3") and len(hello[5]) == 12 and
                   all(c in "0123456789abcdef" for c in hello[5]))
             v2 = (len(hello) == 5 and hello[0] in ("RSCON2", "RSFW2") and
                   os.path.exists(os.path.join(self.dir, "allow_master")))
@@ -255,6 +266,9 @@ class Relay:
                 return
             if v2:
                 reader = writer = Sealed(reader, writer, key, hello[0], nu, nr)
+            if hello[0] == "RSMAP3":
+                await self.serve_maps(reader, writer, name, ip)
+                return
             if hello[0].startswith("RSFW"):
                 await self.serve_fw(reader, writer, name, ip, build)
                 return
@@ -282,6 +296,95 @@ class Relay:
                 unit.close("disconnected")
                 print(ts(), "disconnected", unit.name, flush=True)
             writer.close()
+
+    # ---- maps over WiFi --------------------------------------------------------------------
+    def map_sets(self):
+        d = os.path.join(self.dir, "maps")
+        try:
+            return sorted(n for n in os.listdir(d) if not n.startswith(".") and os.path.isdir(os.path.join(d, n)))
+        except OSError:
+            return []
+
+    def manifest(self, name):
+        """[(path, size, crc32)] of a set; kept in .<set>.manifest, made again when files changed."""
+        root = os.path.join(self.dir, "maps", name)
+        cache = os.path.join(self.dir, "maps", "." + name + ".manifest")
+        files = []
+        for dp, dn, fn in os.walk(root, followlinks=True):
+            dn.sort()
+            for f in sorted(fn):
+                if f.endswith(".rmp"):
+                    p = os.path.join(dp, f)
+                    files.append((os.path.relpath(p, root).replace(os.sep, "/"), os.path.getsize(p), os.path.getmtime(p)))
+        old = {}
+        try:
+            for line in open(cache):
+                p, size, mtime, crc = line.split()
+                old[p] = (int(size), float(mtime), crc)
+        except (OSError, ValueError):
+            pass
+        out, changed = [], False
+        for p, size, mtime in files:
+            o = old.get(p)
+            if o and o[0] == size and abs(o[1] - mtime) < 1:
+                crc = o[2]
+            else:
+                crc = "%08x" % (zlib.crc32(open(os.path.join(root, p), "rb").read()) & 0xffffffff)
+                changed = True
+            out.append((p, size, mtime, crc))
+        if changed or len(out) != len(old):
+            with open(cache + ".tmp", "w") as f:
+                for p, size, mtime, crc in out:
+                    f.write("%s %d %.0f %s\n" % (p, size, mtime, crc))
+            os.replace(cache + ".tmp", cache)
+        return [(p, size, crc) for p, size, mtime, crc in out]
+
+    async def serve_maps(self, reader, writer, name, ip):
+        if getattr(self, "_map_busy", None):
+            writer.write(b"BUSY %s\n" % self._map_busy.encode())
+            await writer.drain()
+            print(ts(), "maps", name, "busy: serving", self._map_busy, flush=True)
+            return
+        self._map_busy = name
+        sent, t0 = 0, time.time()
+        try:
+            print(ts(), "maps", name, ip, "connected", flush=True)
+            while True:
+                line = (await asyncio.wait_for(reader.readline(), 300)).decode(errors="replace").split()
+                if not line or line[0] == "BYE":
+                    break
+                if line[0] == "SETS":
+                    for s in self.map_sets():
+                        m = await asyncio.get_running_loop().run_in_executor(None, self.manifest, s)
+                        writer.write(("SET %s %d %d\n" % (s, len(m), sum(x[1] for x in m))).encode())
+                    writer.write(b"END\n")
+                elif line[0] == "LIST" and len(line) == 2 and line[1] in self.map_sets():
+                    m = await asyncio.get_running_loop().run_in_executor(None, self.manifest, line[1])
+                    for p, size, crc in m:
+                        writer.write(("F %s %d %s\n" % (p, size, crc)).encode())
+                        if len(m) > 200:
+                            await writer.drain()
+                    writer.write(b"END\n")
+                elif line[0] == "GET" and len(line) == 4 and line[1] in self.map_sets() and line[3].isdigit():
+                    root = os.path.realpath(os.path.join(self.dir, "maps", line[1]))
+                    path = os.path.realpath(os.path.join(root, line[2]))
+                    if not path.startswith(root + os.sep) or not path.endswith(".rmp") or not os.path.isfile(path):
+                        writer.write(b"NO not in the set\n")
+                    else:
+                        data = open(path, "rb").read()[int(line[3]):]
+                        writer.write(b"DATA %d\n" % len(data))
+                        for i in range(0, len(data), 16384):
+                            writer.write(data[i:i + 16384])
+                            await writer.drain()
+                        sent += len(data)
+                else:
+                    writer.write(b"NO what?\n")
+                await writer.drain()
+        except (asyncio.TimeoutError, ConnectionError, OSError) as e:
+            print(ts(), "maps", name, "ended:", e or type(e).__name__, flush=True)
+        finally:
+            self._map_busy = None
+            print(ts(), "maps", name, "done: %d KB in %.0f s" % (sent >> 10, time.time() - t0), flush=True)
 
     async def serve_fw(self, reader, writer, name, ip, build):
         """Sends <dir>/fw/image.bin (and its SHA-256) to a unit that asked for it."""
