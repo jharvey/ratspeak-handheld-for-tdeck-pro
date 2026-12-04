@@ -144,6 +144,10 @@ function files() {
     for (const z of ["10", "11", "12", "13", "14"]) if (zs.includes(z)) want("z" + z + "_" + b10 + "_10x10.tar");
     for (const z of ["15", "16"]) if (zs.includes(z)) want("z" + z + "_" + b + "_1x1.tar");   // zoom 15+ per 1x1 box
   }
+  // the world file is in every item: link it from the continent picked (any other file's item)
+  const w = out.get("z03-09_world.tar");
+  const other = [...out.entries()].find(([n]) => n !== "z03-09_world.tar");
+  if (w && other) out.set("z03-09_world.tar", [other[1][0], w[1], w[2]]);
   return [...out.entries()].sort((a, b) => a[0].localeCompare(b[0]));
 }
 function url(name, v) {
