@@ -622,7 +622,7 @@ Video: [Charging_and_battery.mp4](videos/Charging_and_battery.mp4)
 
 1. Plug a USB-C charger in. The battery icon at the top left shows the charging sign.
 2. **M**, **S**, **6** (Battery): voltage, charge in %, the current going in (+) or out (-).
-3. **V** goes down, then **9** (More): row 9 Full-charge cal, row 11 Time left (measured from your own use).
+3. **V** goes down, then **9** (More): row 9 Full-charge cal, row 11 Time left (measured from your own use; Enter opens what switching WiFi, GPS, LoRa or Bluetooth on or off would give).
 
 New radio, or the % looks wrong? Charge it full, use it until it switches itself off, and
 charge it full again. After that the % is right.

@@ -2962,6 +2962,8 @@ MarkView g_mk = MK_NONE;            // marker pages (J on the Atlas)
 bool g_navOpen = false;              // bearing + distance screen (G on the Atlas)
 int  batHoursLeft10(int* dataMin);
 void batLeftText(char* out, size_t n);
+struct PartsOn;
+void timeLeftRows();
 bool g_rtOn = false, g_rtOpen = false; // range test running / its screen shown
 void rtStart(const uint8_t peer[16], int everySecs);
 void rtStop();
@@ -4169,7 +4171,8 @@ enum Page : uint8_t {
     PG_BATTERY, PG_BATLOG, PG_IDENTITY, PG_LORA, PG_ALERTS, PG_DIAG, PG_STORAGE, PG_SD,
     PG_WIFI_SCAN, PG_WIFI_SAVED, PG_WIFI_NET, PG_WIFI_JOIN, PG_POWER, PG_POWER_CUSTOM, PG_ENERGY, PG_ENERGY_GRAPH,
     PG_CHECKIN, PG_TCP, PG_IDS, PG_ID_ONE, PG_WPTS, PG_TRACK, PG_GEOFS, PG_GEOF_NEW, PG_LOWBAT, PG_OFF,
-    PG_BACKUPS, PG_FOUND, PG_MODE, PG_HAVOICE, PG_FEATURES, PG_SELFTEST, PG_TRIP, PG_GPSSKY, PG_NETCON
+    PG_BACKUPS, PG_FOUND, PG_MODE, PG_HAVOICE, PG_FEATURES, PG_SELFTEST, PG_TRIP, PG_GPSSKY, PG_NETCON,
+    PG_TIMELEFT
 };
 struct NavFrame { Page page; int sel; int scroll; int more; int num; };
 constexpr int NAV_DEPTH = 6;
@@ -5273,6 +5276,7 @@ const char* pageTitle(Page p) {
         case PG_IDLE:     return "Idle splash";
         case PG_BATTERY:  return "Battery";
         case PG_BATLOG:   return "Battery log";
+        case PG_TIMELEFT: return "Time left";
         case PG_IDENTITY: return "Identity";
         case PG_LORA:     return "LoRa";
         case PG_ALERTS:   return "Alerts";
@@ -5830,7 +5834,7 @@ void buildSettingsRowsAll(Page p) {      // every row; buildSettingsRows() then 
         {
             char t[48];
             batLeftText(t, sizeof(t));
-            srow(RK_INFO, "Time left (measured)", "%s", t);
+            srow(RK_MENU, "Time left", "%s", t);
         }
         srow(RK_MENU, "Low-battery notice", "%s", g_cfg.lowBatPct ? "on" : "off");
         if (g_capMah) srow(RK_INFO, "Learned capacity", "%u mAh, %u%% of new", (unsigned)g_capMah,
@@ -5855,6 +5859,10 @@ void buildSettingsRowsAll(Page p) {      // every row; buildSettingsRows() then 
                                             : g_chargeFast ? "ON: about 1.5 A, until this charge is done" : "OFF: gentle, about 0.7 A");
         srow(RK_INFO, "Empty point", g_emptyPct ? "%u%% (learned: reads 0%%)" : "not learned yet (once empty)",
              (unsigned)g_emptyPct);
+        break;
+
+    case PG_TIMELEFT:                                // S.6.9.3: by what is switched on
+        timeLeftRows();
         break;
 
     case PG_OFF: {
@@ -6727,7 +6735,8 @@ void activateSetting(int idx) {
         break;
 
     case PG_BATTERY:
-        if (idx == 11) pushPage(PG_LOWBAT);
+        if (idx == 10) pushPage(PG_TIMELEFT);
+        else if (idx == 11) pushPage(PG_LOWBAT);
         else if (idx == 7) pushPage(PG_BATLOG);
         else if (idx == 9 && g_fullSoc < 100) { saveBatteryCal(100); readBattery(); toast("Calibration reset"); }
         else if (idx == 13) { chargeLimitSet((uint8_t)((g_chargeLimit + 1) % 3)); requestRedraw(); }
@@ -20689,8 +20698,8 @@ void handleSerialLine(char* p) {
     if (!strcmp(p, "contacts export")) { Serial.printf("[CONTACTS] exported %d\n", contactsExport()); return; }
     if (!strcmp(p, "contacts import")) { Serial.printf("[CONTACTS] imported %d\n", contactsImport()); return; }
     if (!strcmp(p, "setdump")) {              // every Settings page and its rows (number as in Everything, kind, name)
-        for (int pg = 0; pg <= (int)PG_BACKUPS; pg++) {
-            if (pg == PG_ENERGY_GRAPH) continue;
+        for (int pg = 0; pg <= (int)PG_TIMELEFT; pg++) {
+            if (pg == PG_ENERGY_GRAPH || (pg > (int)PG_BACKUPS && pg != PG_TIMELEFT)) continue;
             buildSettingsRowsAll((Page)pg);
             for (int i = 0; i < g_srowCount; i++) {
                 const char* nm = g_srows[i].title;
@@ -20703,8 +20712,8 @@ void handleSerialLine(char* p) {
     }
     if (!strcmp(p, "setcheck")) {             // every Settings row whose title or value is wider than a row
         int bad = 0;
-        for (int pg = 0; pg <= (int)PG_BACKUPS; pg++) {
-            if (pg == PG_ENERGY_GRAPH) continue;
+        for (int pg = 0; pg <= (int)PG_TIMELEFT; pg++) {
+            if (pg == PG_ENERGY_GRAPH || (pg > (int)PG_BACKUPS && pg != PG_TIMELEFT)) continue;
             buildSettingsRows((Page)pg);
             for (int i = 0; i < g_srowCount; i++) {
                 const int tw = textW(g_srows[i].title), sw = textW(g_srows[i].sub);
@@ -22404,6 +22413,106 @@ void batLeftText(char* out, size_t n) {
     else if (h10 < 0) snprintf(out, n, "learning: %d of 30 min", mins);
     else if (h10 < 480) snprintf(out, n, "about %d h in %s", (h10 + 5) / 10, power::modeName(g_pw.mode));
     else snprintf(out, n, "about %.1f days in %s", h10 / 240.0f, power::modeName(g_pw.mode));
+}
+
+// ---- Time left by what is switched on (S.6.9.3 "Time left", owner 2026-12-03) -----------------
+// Not one figure per energy mode but: what this radio has on now (WiFi, Bluetooth, GPS, LoRa)
+// and what switching one of them on or off would give. The start is what it really drew on
+// battery lately (the energy monitor's measurement, as "measured" above); a change is that plus
+// the model's difference between the two set-ups (power::estimateMa: bench currents, and that
+// a joined WiFi or a powered GPS keeps the CPU from sleeping). Without a measurement yet, the
+// model alone. Hours from the charge now (on USB: from full).
+struct PartsOn { bool wifi, ble, gps, lora; };
+
+PartsOn partsNow() {
+    const power::Profile& p = power::selected(g_pw);
+    PartsOn o;
+    o.wifi = WiFi.getMode() != WIFI_OFF;
+    o.ble = cotble::active();
+    o.gps = g_cfg.gpsOn && p.gps != power::GPS_OFF;
+    o.lora = p.lora;
+    return o;
+}
+
+float partsModelMa(const PartsOn& o) {
+    power::Profile p = power::selected(g_pw);       // on battery the chosen mode runs (USB: Full)
+    if (!o.lora) { p.lora = false; p.loraOnUse = false; p.checkin = false; }
+    else p.lora = true;
+    if (!o.gps) p.gps = power::GPS_OFF;
+    else if (p.gps == power::GPS_OFF || !g_cfg.gpsOn) p.gps = power::GPS_15MIN;   // switched on: a fix every 15 min
+    const int extra = o.wifi ? power::kWifiAwakeMa + (o.ble ? power::kBleAwakeMa : 0) : o.ble ? power::kBleAwakeMa : -1;
+    return power::estimateMa(p, extra);
+}
+
+// Measured mean draw on battery lately (mA), -1 = under 30 min of data. *hours: how much.
+float partsMeasuredMa(float* hours) {
+    uint32_t sec = 0, mah10 = 0;
+    const energy::Record cur = energy::current(millis(), -1);
+    sec += cur.measuredS; mah10 += cur.measured10;
+    for (int i = 0; i < energy::count() && i < 6; i++) {    // the last ~6 h: the set-up now, mostly
+        const energy::Record& r = energy::closed(i);
+        sec += r.measuredS; mah10 += r.measured10;
+    }
+    if (hours) *hours = sec / 3600.0f;
+    if (sec < 1800 || !mah10) return -1;
+    return (mah10 / 10.0f) * 3600.0f / sec;
+}
+
+float partsMa(const PartsOn& o) {
+    const float model = partsModelMa(o);
+    const float meas = partsMeasuredMa(nullptr);
+    if (meas < 0) return model;
+    float ma = meas + (model - partsModelMa(partsNow()));
+    if (ma < model * 0.5f) ma = model * 0.5f;           // a change never drops below half the model
+    return ma;
+}
+
+void partsLeftText(const PartsOn& o, char* out, size_t n) {
+    const float ma = partsMa(o);
+    const int pct = g_bat.valid && !g_bat.usb ? g_bat.pct : 100;
+    const float h = ma > 0.5f ? batCapacityMah(nullptr) * pct / 100.0f / ma : 0;
+    char t[16];
+    if (h >= 48) snprintf(t, sizeof(t), "~%.1f days", h / 24.0f);
+    else snprintf(t, sizeof(t), "~%d h", (int)(h + 0.5f));
+    snprintf(out, n, "%s%s, %d mA", t, g_bat.valid && !g_bat.usb ? "" : " from full", (int)(ma + 0.5f));
+}
+
+void partsListText(const PartsOn& o, char* out, size_t n) {      // what is on, short: "WiFi GPS LoRa"
+    snprintf(out, n, "%s%s%s%s", o.wifi ? "WiFi " : "", o.gps ? "GPS " : "", o.lora ? "LoRa " : "", o.ble ? "BT " : "");
+    const size_t l = strlen(out);
+    if (!l) snprintf(out, n, "nothing");
+    else out[l - 1] = 0;
+}
+
+// The page: 1 measured, 2 now (what is on), 3-6 one part switched the other way, 7 WiFi and
+// GPS both off, 8 what the figures are based on. Info rows only: nothing here switches anything.
+void timeLeftRows() {
+    const PartsOn now = partsNow();
+    char a[48], b[48];
+    batLeftText(a, sizeof(a));
+    srow(RK_INFO, "Measured", "%s", a);
+    partsListText(now, b, sizeof(b));
+    partsLeftText(now, a, sizeof(a));
+    srow(RK_INFO, "Now", "%s; on: %s", a, b);
+    PartsOn o = now; o.wifi = !now.wifi;
+    partsLeftText(o, a, sizeof(a));
+    srow(RK_INFO, now.wifi ? "WiFi off" : "WiFi on", "%s", a);
+    o = now; o.gps = !now.gps;
+    partsLeftText(o, a, sizeof(a));
+    srow(RK_INFO, now.gps ? "GPS off" : "GPS on (a fix every 15 min)", "%s", a);
+    o = now; o.lora = !now.lora;
+    partsLeftText(o, a, sizeof(a));
+    srow(RK_INFO, now.lora ? "LoRa off (no messages)" : "LoRa always on", "%s", a);
+    o = now; o.ble = !now.ble;
+    partsLeftText(o, a, sizeof(a));
+    srow(RK_INFO, now.ble ? "Bluetooth off" : "Bluetooth on (ATAK)", "%s", a);
+    o = now; o.wifi = false; o.gps = false; o.ble = false;
+    partsLeftText(o, a, sizeof(a));
+    srow(RK_INFO, "WiFi, GPS, Bluetooth off", "%s", a);
+    float hrs = 0;
+    const float meas = partsMeasuredMa(&hrs);
+    if (meas >= 0) srow(RK_INFO, "Based on", "%.1f h on battery, %u mAh", hrs, (unsigned)batCapacityMah(nullptr));
+    else srow(RK_INFO, "Based on", "model (30 min to measure)");
 }
 
 // Low-battery notice (S.6.9.4): once per discharge, at the chosen %, one contact gets

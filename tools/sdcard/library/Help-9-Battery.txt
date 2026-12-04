@@ -17,7 +17,7 @@ WiFi joined, or the ATAK feed on Bluetooth, keeps the radio awake in every mode:
 
 Idle screen (M, S, 4, 2, row 8): Splash, Map, Library page or If found. All show the time, battery, date and unread messages at the top. The e-ink keeps the last picture with no power at all, so an If found screen stays readable on a flat battery.
 
-Time left: M, S, 6, 9, 3 ("about 34 h in Balanced"), also on the idle screen (~34h). It is measured from the real drain after 30 min on battery.
+Time left: M, S, 6, 9, 3 ("about 34 h in Balanced"), also on the idle screen (~34h). It is measured from the real drain after 30 min on battery. That row opens a page: the time left now (and what is on: WiFi, GPS, LoRa, Bluetooth) and what switching each of them the other way would give, from what this radio really draws.
 
 Battery % wrong, a new radio, or RatSpeak just put on it for the first time? The % is only a guess until one full cycle: charge it full, use it until it switches itself off, charge it full again. Later updates keep this. Until then the low-battery notice and the firmware update over WiFi (refused under 10 % unless a charger is supplying power) can be off too.
 

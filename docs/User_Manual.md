@@ -871,7 +871,7 @@ row 5); in Minimal only row 1 (Mode) is there.
 | 4 | **Screen & I/O** | 1 Theme (White paper / Black ink) · 2 Idle splash · 3 Key backlight |
 | 4.2 | Idle splash | 1 Off · 2 On, no password · 3 On + password · 4 Timeout (10-99999 s) · 5 Set / Change password · 6 Remove password · 7 Lock now · 8 Idle screen · 9 If-found details · 10 If found: my address shown / hidden |
 | 5 | **Power** | 1 Full power · 2 Balanced · 3 Eco · 4 Saver · 5 Ultra-low · 6 On demand · 7 Check-in (and its schedule) · 8 Custom · 9 Energy monitor · 10 Full power on USB · 11 Standby when idle · 12 Standby after · 13 Switch off (storage; daily contact) · 14 Now · 15 Battery draw · 16 Capacity the times use |
-| 6 | **Battery** | 1 Voltage · 2 Charge · 3 Avg current · 4 Status · 5 USB power · 6 Gauge flags · 7 Capacity · 8 Battery log · 9 Full-charge cal · 10 Reset calibration · 11 Time left (measured) · 12 Low-battery notice · 13 Learned capacity · 14 Charge to · 15 Full charge once · 16 Fast charge · 17 Empty point |
+| 6 | **Battery** | 1 Voltage · 2 Charge · 3 Avg current · 4 Status · 5 USB power · 6 Gauge flags · 7 Capacity · 8 Battery log · 9 Full-charge cal · 10 Reset calibration · 11 Time left (a page) · 12 Low-battery notice · 13 Learned capacity · 14 Charge to · 15 Full charge once · 16 Fast charge · 17 Empty point |
 | 7 | **Identity** | 1 Address 1-16 · 2 Display name · 3 Address 17-32 · 4 Announce ID · 5 Identities · 6 Run setup wizard · 7 Share all contacts · 8 Export contacts (SD) · 9 Import contacts (SD) · 10 Phone / PC setup page |
 | 8 | **LoRa** (Advanced) | 1 Radio · 2 Frequency · 3 Link preset (Long Fast, Long Slow, Medium, Fast Short) · 4 Last RSSI · 5 Last SNR · 6 Range test · 7 Relay for others |
 | 9 | **Alerts** | 1 Beep on message · 2 Vibrate on message · 3 Volume · 4 Test alert · 5 Arrival alerts · 6 Quiet hours · 7 SOS sends to · 8 SOS button (hold 3 s) |
@@ -913,7 +913,14 @@ After each run down to empty the radio measures its battery again. Console `bats
 numbers behind it.
 
 **Time left:** Battery row 11 (**9**, **3**), and "~34h" on the idle screen. It is measured from the real
-drain after 30 minutes on battery.
+drain after 30 minutes on battery. Row 11 opens a page that works it out by what is switched on,
+not by energy mode: 1 Measured, 2 Now (with what is on: WiFi, GPS, LoRa, Bluetooth), then the time
+left if you switched one of them the other way (3 WiFi, 4 GPS, 5 LoRa, 6 Bluetooth), 7 with WiFi,
+GPS and Bluetooth all off, 8 what it is based on. It starts from what this radio really drew on
+battery over the last hours and adds or takes away what the part costs (a joined WiFi or a
+powered GPS also keeps the CPU awake, so switching one off saves more than the part itself).
+Before 30 minutes on battery it uses the bench figures alone. Nothing on the page switches
+anything: change WiFi in S.3, GPS in S.2, LoRa and the rest with the energy mode (S.5).
 
 **Energy modes** (**M**, **S**, **5**):
 
