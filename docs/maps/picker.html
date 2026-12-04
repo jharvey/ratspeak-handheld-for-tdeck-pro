@@ -1,0 +1,241 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>RatSpeak Map Picker</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<!--
+  Pick the map files for a RatSpeak T-Deck Pro: by place, by a point and a radius, or by clicking
+  1 x 1 degree boxes; choose zoom levels; get the file list, links and a download script.
+  Reads catalog.json next to it (tools/maptiles/ia_catalog.py). Files are on archive.org in
+  items ratspeak-maps-rmp3-<continent>, named z<zoom>_<south-west corner>_<size>.tar.
+-->
+<style>
+  :root { --bg:#fbfbf8; --panel:#ffffff; --ink:#1d1d1b; --muted:#6b6b66; --line:#dcdcd5; --accent:#0b6b4f; --sel:#d9480f; }
+  @media (prefers-color-scheme: dark) { :root { --bg:#151514; --panel:#1f1f1d; --ink:#ececE6; --muted:#a3a39b; --line:#3a3a36; --accent:#4fc39a; --sel:#ff8a4c; } }
+  * { box-sizing: border-box; }
+  body { margin:0; font:15px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif; background:var(--bg); color:var(--ink); }
+  header { padding:12px 16px; border-bottom:1px solid var(--line); }
+  header h1 { margin:0; font-size:19px; }
+  header p { margin:4px 0 0; color:var(--muted); font-size:13px; }
+  main { display:grid; grid-template-columns: 360px 1fr; height: calc(100vh - 66px); }
+  #side { overflow:auto; padding:12px 16px; border-right:1px solid var(--line); background:var(--panel); }
+  #map { height:100%; }
+  h2 { font-size:14px; margin:16px 0 6px; text-transform:uppercase; letter-spacing:.04em; color:var(--muted); }
+  input[type=text], input[type=number], select { width:100%; padding:7px 8px; border:1px solid var(--line); border-radius:6px; background:var(--bg); color:var(--ink); font:inherit; }
+  .row { display:flex; gap:6px; align-items:center; }
+  .row > * { flex:1; }
+  button { padding:7px 10px; border:1px solid var(--line); border-radius:6px; background:var(--bg); color:var(--ink); font:inherit; cursor:pointer; }
+  button.primary { background:var(--accent); border-color:var(--accent); color:#fff; }
+  .zooms label { display:inline-flex; gap:4px; margin:2px 10px 2px 0; align-items:center; }
+  .mode label { margin-right:12px; }
+  #summary { font-weight:600; margin:6px 0; }
+  table { width:100%; border-collapse:collapse; font-size:13px; }
+  td { padding:3px 2px; border-bottom:1px solid var(--line); vertical-align:top; }
+  td.n { text-align:right; white-space:nowrap; color:var(--muted); }
+  a { color:var(--accent); }
+  .pending { color:var(--muted); font-style:italic; }
+  textarea { width:100%; height:120px; font:12px/1.3 ui-monospace, Consolas, monospace; background:var(--bg); color:var(--ink); border:1px solid var(--line); border-radius:6px; }
+  .hint { color:var(--muted); font-size:12px; }
+  @media (max-width: 760px) { main { grid-template-columns: 1fr; height:auto; } #map { height:60vh; } #side { border-right:0; } }
+</style>
+</head>
+<body>
+<header>
+  <h1>RatSpeak Map Picker</h1>
+  <p>Choose an area and zoom levels; get the map files for your T-Deck Pro's SD card. Unpack each file at the card's root.</p>
+</header>
+<main>
+<section id="side">
+  <h2>Place</h2>
+  <div class="row"><input id="place" type="text" list="places" placeholder="Maine, Ontario, France ..."><button id="addPlace">Add</button></div>
+  <datalist id="places"></datalist>
+
+  <h2>Map clicks</h2>
+  <div class="mode">
+    <label><input type="radio" name="mode" value="box" checked> toggle a 1&deg; box</label>
+    <label><input type="radio" name="mode" value="radius"> a point + radius</label>
+  </div>
+  <div class="row" style="margin-top:6px"><input id="radius" type="number" min="1" value="50"><select id="unit"><option value="1.609344">miles</option><option value="1">km</option></select></div>
+  <div class="row" style="margin-top:6px"><input id="latlon" type="text" placeholder="or type: 43.66, -70.26"><button id="addPoint">Add</button></div>
+  <p class="hint">In radius mode a click adds every 1&deg; box within that distance.</p>
+
+  <h2>Zoom levels</h2>
+  <div class="zooms" id="zooms"></div>
+  <p class="hint">3-9: the whole world, small. 10-14: per 10&deg; box. 15: per 1&deg; box (USA so far). Higher zoom = more detail, more space.</p>
+
+  <div class="row" style="margin-top:10px"><button id="clear">Clear</button><button id="fit">Show selection</button></div>
+
+  <h2>Files</h2>
+  <div id="summary">Nothing selected yet.</div>
+  <table id="files"></table>
+
+  <h2>Download script</h2>
+  <div class="row"><select id="scriptKind"><option value="ps">Windows PowerShell</option><option value="sh">Linux / macOS (wget)</option><option value="urls">plain list of links</option></select><button id="copy" class="primary">Copy</button></div>
+  <textarea id="script" readonly></textarea>
+  <p class="hint">Unpack every .tar at the root of the SD card (it makes ratdeckpro/packs3/...). Files already on the card are simply replaced.</p>
+  <p class="hint" id="made"></p>
+</section>
+<div id="map"></div>
+</main>
+<script>
+"use strict";
+const ZOOMS = [["w", "3-9"], ["10", "10"], ["11", "11"], ["12", "12"], ["13", "13"], ["14", "14"], ["15", "15"]];
+let CAT = null;
+const sel = new Set();                       // 1x1 boxes, e.g. N43W070
+const map = L.map("map", { worldCopyJump: true }).setView([42, -75], 5);
+L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
+  maxZoom: 12, attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
+}).addTo(map);
+const layer = L.layerGroup().addTo(map);
+let pointMark = null;
+
+function boxName(lon, lat, size) {
+  const lo = Math.floor(lon / size) * size, la = Math.floor(lat / size) * size;
+  return (la >= 0 ? "N" : "S") + String(Math.abs(la)).padStart(2, "0") + (lo >= 0 ? "E" : "W") + String(Math.abs(lo)).padStart(3, "0");
+}
+function boxCorner(b) {                      // N43W070 -> [lon, lat] of the south-west corner
+  const la = parseInt(b.slice(1, 3), 10) * (b[0] === "N" ? 1 : -1);
+  const lo = parseInt(b.slice(4, 7), 10) * (b[3] === "E" ? 1 : -1);
+  return [lo, la];
+}
+function fmt(bytes) {
+  if (bytes >= 1e9) return (bytes / 1e9).toFixed(2) + " GB";
+  if (bytes >= 1e6) return (bytes / 1e6).toFixed(1) + " MB";
+  return Math.max(1, Math.round(bytes / 1e3)) + " KB";
+}
+function zoomsOn() { return ZOOMS.filter(([k]) => document.getElementById("z" + k).checked).map(([k]) => k); }
+
+// distance (km) from a point to the nearest point of a 1x1 box
+function boxDistKm(lat, lon, b) {
+  const [lo, la] = boxCorner(b);
+  const cl = Math.min(Math.max(lat, la), la + 1), co = Math.min(Math.max(lon, lo), lo + 1);
+  const R = 6371, r = Math.PI / 180;
+  const dla = (cl - lat) * r, dlo = (co - lon) * r;
+  const h = Math.sin(dla / 2) ** 2 + Math.cos(lat * r) * Math.cos(cl * r) * Math.sin(dlo / 2) ** 2;
+  return 2 * R * Math.asin(Math.min(1, Math.sqrt(h)));
+}
+function addRadius(lat, lon) {
+  const km = parseFloat(document.getElementById("radius").value || "0") * parseFloat(document.getElementById("unit").value);
+  const dLat = km / 111 + 1, dLon = km / (111 * Math.max(0.05, Math.cos(lat * Math.PI / 180))) + 1;
+  for (let la = Math.floor(lat - dLat); la <= Math.floor(lat + dLat); la++) {
+    if (la < -90 || la > 89) continue;
+    for (let lo = Math.floor(lon - dLon); lo <= Math.floor(lon + dLon); lo++) {
+      const wl = ((lo + 180) % 360 + 360) % 360 - 180;
+      const b = boxName(wl + 0.5, la + 0.5, 1);
+      if (boxDistKm(lat, lon, b) <= km) sel.add(b);
+    }
+  }
+  if (pointMark) layer.removeLayer(pointMark);
+  pointMark = L.circle([lat, lon], { radius: km * 1000, color: "#d9480f", weight: 1, fill: false });
+  update();
+}
+
+function files() {
+  const out = new Map();                    // name -> [item, bytes, up]
+  const zs = zoomsOn();
+  const want = name => { const v = CAT.files[name]; if (v) out.set(name, v); };
+  if (zs.includes("w") && sel.size) want("z03-09_world.tar");
+  for (const b of sel) {
+    const [lo, la] = boxCorner(b);
+    const b10 = boxName(lo + 0.5, la + 0.5, 10);
+    for (const z of ["10", "11", "12", "13", "14"]) if (zs.includes(z)) want("z" + z + "_" + b10 + "_10x10.tar");
+    if (zs.includes("15")) want("z15_" + b + "_1x1.tar");
+  }
+  return [...out.entries()].sort((a, b) => a[0].localeCompare(b[0]));
+}
+function url(name, v) {
+  return CAT.mirror[name] || ("https://archive.org/download/" + CAT.items[v[0]] + "/" + name);
+}
+
+function update() {
+  layer.clearLayers();
+  for (const b of sel) {
+    const [lo, la] = boxCorner(b);
+    L.rectangle([[la, lo], [la + 1, lo + 1]], { color: "#d9480f", weight: 1, fillOpacity: 0.18 })
+      .on("click", () => { if (mode() === "box") { sel.delete(b); update(); } }).addTo(layer);
+  }
+  if (pointMark) pointMark.addTo(layer);
+  const fs = files();
+  const t = document.getElementById("files");
+  t.innerHTML = "";
+  let total = 0, pending = 0;
+  for (const [name, v] of fs) {
+    const up = v[2] === 1;
+    if (up) total += v[1]; else pending++;
+    const tr = t.insertRow();
+    tr.insertCell().innerHTML = up ? '<a href="' + url(name, v) + '">' + name + "</a>" : '<span class="pending">' + name + " (not uploaded yet)</span>";
+    const c = tr.insertCell(); c.className = "n"; c.textContent = fmt(v[1]);
+  }
+  document.getElementById("summary").textContent = sel.size
+    ? sel.size + " box" + (sel.size === 1 ? "" : "es") + ", " + fs.length + " file" + (fs.length === 1 ? "" : "s") + ", " + fmt(total) +
+      (pending ? " (+" + pending + " not uploaded yet)" : "") + " on the card"
+    : "Nothing selected yet.";
+  makeScript(fs.filter(([, v]) => v[2] === 1));
+}
+function makeScript(fs) {
+  const kind = document.getElementById("scriptKind").value;
+  let s = "";
+  if (!fs.length) { document.getElementById("script").value = ""; return; }
+  if (kind === "ps") {
+    s = "# RatSpeak maps: run in an empty folder, then unpack each .tar at the SD card's root\n# (tar -xf <file> -C E:\\  where E: is the card)\n";
+    for (const [n, v] of fs) s += 'Invoke-WebRequest -Uri "' + url(n, v) + '" -OutFile "' + n + '"\n';
+  } else if (kind === "sh") {
+    s = "# RatSpeak maps: then  for f in *.tar; do tar -xf \"$f\" -C /path/to/sdcard; done\n";
+    for (const [n, v] of fs) s += "wget -c '" + url(n, v) + "'\n";
+  } else {
+    for (const [n, v] of fs) s += url(n, v) + "\n";
+  }
+  document.getElementById("script").value = s;
+}
+function mode() { return document.querySelector("input[name=mode]:checked").value; }
+
+map.on("click", e => {
+  const lat = e.latlng.lat, lon = ((e.latlng.lng + 180) % 360 + 360) % 360 - 180;
+  if (mode() === "radius") { addRadius(lat, lon); return; }
+  const b = boxName(lon, lat, 1);
+  if (sel.has(b)) sel.delete(b); else sel.add(b);
+  update();
+});
+document.getElementById("addPlace").onclick = () => {
+  const p = document.getElementById("place").value.trim();
+  const key = CAT && (CAT.places[p] ? p : Object.keys(CAT.places).find(k => k.toLowerCase() === p.toLowerCase() || k.toLowerCase().startsWith(p.toLowerCase() + " (")));
+  if (!key) { alert("No place called \"" + p + "\" in the list."); return; }
+  CAT.places[key].forEach(b => sel.add(b));
+  update(); fit();
+};
+document.getElementById("addPoint").onclick = () => {
+  const m = document.getElementById("latlon").value.match(/(-?\d+(?:\.\d+)?)\s*[, ]\s*(-?\d+(?:\.\d+)?)/);
+  if (!m) { alert("Type latitude, longitude, e.g. 43.66, -70.26"); return; }
+  addRadius(parseFloat(m[1]), parseFloat(m[2])); fit();
+};
+document.getElementById("clear").onclick = () => { sel.clear(); if (pointMark) { layer.removeLayer(pointMark); pointMark = null; } update(); };
+function fit() {
+  if (!sel.size) return;
+  let b = null;
+  for (const x of sel) { const [lo, la] = boxCorner(x); const r = L.latLngBounds([la, lo], [la + 1, lo + 1]); b = b ? b.extend(r) : r; }
+  map.fitBounds(b, { padding: [20, 20] });
+}
+document.getElementById("fit").onclick = fit;
+document.getElementById("scriptKind").onchange = update;
+document.getElementById("copy").onclick = () => { const t = document.getElementById("script"); t.select(); navigator.clipboard.writeText(t.value).catch(() => document.execCommand("copy")); };
+
+const zd = document.getElementById("zooms");
+for (const [k, label] of ZOOMS) {
+  const l = document.createElement("label");
+  l.innerHTML = '<input type="checkbox" id="z' + k + '" checked> ' + label;
+  l.querySelector("input").onchange = update;
+  zd.appendChild(l);
+}
+fetch("catalog.json").then(r => r.json()).then(c => {
+  CAT = c;
+  const dl = document.getElementById("places");
+  for (const p of Object.keys(c.places).sort()) { const o = document.createElement("option"); o.value = p; dl.appendChild(o); }
+  document.getElementById("made").textContent = "Catalog of " + c.made + ": " + Object.keys(c.files).length + " files in " + c.items.length + " items.";
+  update();
+}).catch(e => { document.getElementById("summary").textContent = "Could not load catalog.json (" + e + "). Open this page from the web site, not as a local file."; });
+</script>
+</body>
+</html>
