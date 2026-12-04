@@ -7,7 +7,7 @@
 Each file of files.tsv is packed into a tar in --stage (ratdeckpro/packs3/<z>/<X>/<Y>.rmp inside),
 uploaded with the `ia` tool and deleted; --par at a time (archive.org caps each connection). A
 file already in the item with the same size is skipped, so a stopped run can just be started
-again. places.txt and boxes.json go into every item; the item's metadata is set on its first
+again. README.txt, places.txt and boxes.json go into every item; the item's metadata is set on its first
 file. Log: --log (one line per step). Needs `ia configure` done once (the owner's login).
 """
 import argparse
@@ -43,13 +43,57 @@ def item_files(ia, item):
     return {f["name"]: int(f.get("size", 0) or 0) for f in md.get("files", [])}
 
 
+README = """RatSpeak map packs on archive.org
+================================
+
+Offline maps for RatSpeak on the LilyGO T-Deck Pro (an off-grid Reticulum / LXMF messenger).
+Project: https://github.com/jharvey/ratspeak-handheld-for-tdeck-pro
+
+Items:  ratspeak-maps-<format>-<continent>   e.g. ratspeak-maps-rmp3-north-america
+        format = the pack format (rmp3 here); a later format gets new items, never mixed.
+
+Files:  z<zoom>_<corner>_<size>.tar
+        corner = the box's south-west corner, as SRTM / Copernicus name their tiles:
+                 N43W070 = latitude 43 N, longitude 70 W (S / E for south / east;
+                 2 digits latitude, 3 digits longitude)
+        size   = the box in degrees, 10x10 or 1x1
+        z03-09_world.tar            zoom 3-9, the whole world (in every item)
+        z10_N40W070_10x10.tar       zoom 10 (to 14): 40-50 N, 60-70 W
+        z15_N43W070_1x1.tar         zoom 15: 43-44 N, 69-70 W
+        The file for a position: round latitude and longitude down, to 10 for zoom 10-14,
+        to 1 for zoom 15. Each map pack is in exactly one box (the one its centre is in), so
+        when areas overlap (Maine, then New Hampshire, or "100 miles around here") take each
+        file once. Look at the neighbouring boxes too near a box edge.
+
+places.txt  the 1x1 boxes each country, state or province covers (Natural Earth borders);
+boxes.json  the same for programs: per box its places, Maidenhead square and file names.
+
+Inside every tar: ratdeckpro/packs3/<zoom>/<x>/<y>.rmp - one pack per 16 x 16 web-map tiles
+(the usual z/x/y tile grid; 256 x 256 px, 1 bit per pixel, layers: base, labels, contours,
+woods, ...). Unpack at the root of the radio's SD card. The format is RatSpeak's own (magic
+"RMP3"); the reference decoder is src/boards/tdeck_Pro/MapView.cpp in the project, the tools
+that make the packs are in tools/maptiles.
+
+Sources and credits
+  United States: U.S. Geological Survey, The National Map (public domain).
+  Along the northern US border: Contains information licensed under the Open Government
+    Licence - Canada (Natural Resources Canada, Canada Base Map).
+  Rest of the world: (c) OpenStreetMap contributors, ODbL (openstreetmap.org/copyright),
+    via the Protomaps world build.
+  World contour lines: produced using Copernicus WorldDEM-90 (c) DLR e.V. 2010-2014 and
+    (c) Airbus Defence and Space GmbH 2014-2018 provided under COPERNICUS by the European
+    Union and ESA.
+  Zoom 3-9 world map, places, borders: Natural Earth (public domain).
+"""
+
+
 def metadata(item):
-    cont = CONT_TITLE.get(item.replace("ratspeak-maps-", ""), item)
+    cont = CONT_TITLE.get(item.split("-", 3)[-1], item)
     desc = ("Offline map packs for RatSpeak on the LilyGO T-Deck Pro (an off-grid Reticulum / LXMF messenger): "
-            "%s, zoom 3 to 15 where available. Files are named by zoom and by a latitude / longitude box, given by "
-            "its south-west corner: z03-09.tar is the whole world (small); z10-N40W070.tar to z14-N40W070.tar are "
-            "zoom 10 to 14 for one 10 x 10 degree box (here 40-50 N, 60-70 W); z15-N43W070.tar is zoom 15 for one "
-            "1 x 1 degree box (43-44 N, 69-70 W). For a position, round the latitude and longitude down (to 10, or "
+            "%s, zoom 3 to 15 where available. Files are named z<zoom>_<south-west corner>_<box size>: "
+            "z03-09_world.tar is the whole world (small); z10_N40W070_10x10.tar to z14_N40W070_10x10.tar are "
+            "zoom 10 to 14 for one 10 x 10 degree box (here 40-50 N, 60-70 W); z15_N43W070_1x1.tar is zoom 15 for "
+            "one 1 x 1 degree box (43-44 N, 69-70 W); README.txt explains the scheme. For a position, round the latitude and longitude down (to 10, or "
             "to 1 for zoom 15). places.txt lists the boxes each country, state or province covers (boxes.json the "
             "same for programs, with the Maidenhead square of each box); a box on a border is one file, take it "
             "once. Unpack every tar at the root of the radio's SD card (ratdeckpro/packs3/...). Sources: United "
@@ -144,7 +188,10 @@ def main():
     # the index files first (small), one item at a time, so each item exists with its metadata
     for item in items:
         first = not have[item]
-        for idx in ("places.txt", "boxes.json"):
+        readme = os.path.join(a.plan, "README.txt")
+        with open(readme, "w") as f:
+            f.write(README)
+        for idx in ("README.txt", "places.txt", "boxes.json"):
             ok = upload(a, item, os.path.join(a.plan, idx), idx, first)
             log(a.log, "%s %s/%s" % ("done" if ok else "GAVE UP", item, idx))
             first = False

@@ -4,11 +4,13 @@
     python3 ia_layout.py plan  --maproot /mnt/maps/ratspeak-maps --out plan_dir
     python3 ia_layout.py index --plan plan_dir                  (the place index files only)
 
-One archive.org item per continent (ratspeak-maps-north-america, ...). In each, files by zoom
-and by a latitude / longitude box named by its south-west corner (owner, 2026-12-03):
-  z03-09.tar               zoom 3-9, the whole world (small; the same file in every item)
-  z10-N40W070.tar ... z14-N40W070.tar   zoom 10 to 14, one 10 x 10 degree box (40-50 N, 60-70 W)
-  z15-N43W070.tar          zoom 15, one 1 x 1 degree box (43-44 N, 69-70 W)
+One archive.org item per pack format and continent: ratspeak-maps-rmp3-north-america, ... In each,
+files by zoom and by a latitude / longitude box, named z<zoom>_<south-west corner>_<size> (the
+corner as SRTM / Copernicus name their tiles; owner, 2026-12-03):
+  z03-09_world.tar                         zoom 3-9, the whole world (small; in every item)
+  z10_N40W070_10x10.tar ... z14_N40W070_10x10.tar   zoom 10-14, one 10 x 10 degree box (40-50 N, 60-70 W)
+  z15_N43W070_1x1.tar                      zoom 15, one 1 x 1 degree box (43-44 N, 69-70 W)
+  README.txt                               this scheme, for people and other projects
   places.txt / boxes.json  which 1-degree boxes a state, province or country covers, and back
 A position's file: round the latitude and longitude down (to 10 for zoom 10-14, to 1 for zoom 15).
 Every tar holds ratdeckpro/packs3/<z>/<X>/<Y>.rmp: unpack it at the root of the SD card (the radio
@@ -30,6 +32,7 @@ import os
 import sys
 
 PACK = 16                                   # tiles per pack side (packs3)
+FORMAT = "rmp3"                             # the packs' magic, lower case: part of every item name
 CONT_SLUG = {"North America": "north-america", "South America": "south-america", "Europe": "europe",
              "Africa": "africa", "Asia": "asia", "Oceania": "oceania", "Antarctica": "antarctica",
              "Seven seas (open ocean)": None}
@@ -213,15 +216,16 @@ def cmd_plan(a):
         rel ="ratdeckpro/packs3/%d/%d/%d.rmp" % (z, X, Y)
         src = "us" if root == card else "world"
         if z <= 9:
-            targets = [("ratspeak-maps-" + c, "z03-09.tar") for c in conts]
+            targets = [("ratspeak-maps-%s-%s" % (FORMAT, c), "z03-09_world.tar") for c in conts]
         else:
             lon, lat = pack_center(z, X, Y)
             f = field_of(lon, lat)
             c = fc.get(f) or nearest_continent(f, fc)
-            item = "ratspeak-maps-" + c
+            item = "ratspeak-maps-%s-%s" % (FORMAT, c)
             lon = min(max(lon, -180), 179.999999)
             lat = min(max(lat, -89.999999), 89.999999)
-            name = "z%02d-%s.tar" % (z, box_name(lon, lat, 1 if z >= 15 else 10))
+            size = 1 if z >= 15 else 10
+            name = "z%02d_%s_%dx%d.tar" % (z, box_name(lon, lat, size), size, size)
             if z >= 13:
                 squares[box_name(lon, lat, 1)][z] = item + "/" + name
             targets = [(item, name)]
@@ -286,8 +290,8 @@ def cmd_index(a, countries=None):
     with open(os.path.join(plan, "places.txt"), "w") as f:
         f.write("# RatSpeak map packs: the 1 x 1 degree boxes each place covers, named by their south-west\n"
                 "# corner: N43W070 = 43-44 N, 69-70 W. Files for that box:\n"
-                "#   z15-N43W070.tar                 zoom 15, this box\n"
-                "#   z10-N40W070.tar ... z14-N40W070.tar  zoom 10-14, the 10 x 10 degree box it is in\n"
+                "#   z15_N43W070_1x1.tar                       zoom 15, this box\n"
+                "#   z10_N40W070_10x10.tar ... z14_N40W070_10x10.tar  zoom 10-14, the 10 x 10 degree box it is in\n"
                 "#   (round the latitude and longitude down to 10: 40-50 N, 60-70 W)\n"
                 "# A box on a border is listed under both places; it is one file, get it once.\n"
                 "# Places: Natural Earth (public domain). boxes.json has the same (and the Maidenhead\n"
