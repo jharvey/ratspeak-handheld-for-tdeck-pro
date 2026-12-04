@@ -64,7 +64,7 @@
 
   <h2>Zoom levels</h2>
   <div class="zooms" id="zooms"></div>
-  <p class="hint">3-9: the whole world, small. 10-14: per 10&deg; box. 15: per 1&deg; box (USA so far). Higher zoom = more detail, more space.</p>
+  <p class="hint">3-9: the whole world, small. 10-14: per 10&deg; box. 15-16: per 1&deg; box (USA so far; 16 as it is built). Higher zoom = more detail, more space.</p>
 
   <div class="row" style="margin-top:10px"><button id="clear">Clear</button><button id="fit">Show selection</button></div>
 
@@ -82,7 +82,7 @@
 </main>
 <script>
 "use strict";
-const ZOOMS = [["w", "3-9"], ["10", "10"], ["11", "11"], ["12", "12"], ["13", "13"], ["14", "14"], ["15", "15"]];
+const ZOOMS = [["w", "3-9"], ["10", "10"], ["11", "11"], ["12", "12"], ["13", "13"], ["14", "14"], ["15", "15"], ["16", "16"]];
 let CAT = null;
 const sel = new Set();                       // 1x1 boxes, e.g. N43W070
 const map = L.map("map", { worldCopyJump: true }).setView([42, -75], 5);
@@ -142,7 +142,7 @@ function files() {
     const [lo, la] = boxCorner(b);
     const b10 = boxName(lo + 0.5, la + 0.5, 10);
     for (const z of ["10", "11", "12", "13", "14"]) if (zs.includes(z)) want("z" + z + "_" + b10 + "_10x10.tar");
-    if (zs.includes("15")) want("z15_" + b + "_1x1.tar");
+    for (const z of ["15", "16"]) if (zs.includes(z)) want("z" + z + "_" + b + "_1x1.tar");   // zoom 15+ per 1x1 box
   }
   return [...out.entries()].sort((a, b) => a[0].localeCompare(b[0]));
 }
