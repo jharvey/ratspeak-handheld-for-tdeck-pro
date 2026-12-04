@@ -224,8 +224,8 @@ def cmd_plan(a):
             item = "ratspeak-maps-%s-%s" % (FORMAT, c)
             lon = min(max(lon, -180), 179.999999)
             lat = min(max(lat, -89.999999), 89.999999)
-            size = 1 if z >= 15 else 10
-            name = "z%02d_%s_%dx%d.tar" % (z, box_name(lon, lat, size), size, size)
+            deg = 1 if z >= 15 else 10
+            name = "z%02d_%s_%dx%d.tar" % (z, box_name(lon, lat, deg), deg, deg)
             if z >= 13:
                 squares[box_name(lon, lat, 1)][z] = item + "/" + name
             targets = [(item, name)]
