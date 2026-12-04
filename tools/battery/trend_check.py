@@ -14,7 +14,9 @@ from the current in the following lines (mA x time). With the capacity the run s
 from the first line to empty, scaled by the % shown there, or --cap) that is the true %:
     true % = mAh still to come / capacity
 and the table shows it next to the shown %, the gauge-only and the voltage-only %, so the
-one that tracks best can be seen. No third-party packages.
+one that tracks best can be seen. --coulomb takes the mAh to come from the gauge's own counter
+("rem") instead of mA x time: use it when the relay was cut off for a while and sent the
+buffered lines all at once (they then share one time stamp). No third-party packages.
 """
 import argparse
 import re
@@ -36,6 +38,7 @@ def main():
     ap.add_argument("log")
     ap.add_argument("--from", dest="since", default=None, help='"MM-DD HH:MM": ignore earlier lines')
     ap.add_argument("--every", type=int, default=30, help="minutes between table rows")
+    ap.add_argument("--coulomb", action="store_true", help="mAh to come from the gauge counter, not mA x time")
     ap.add_argument("--cap", type=float, default=None, help="capacity in mAh for the true %% (default: from the run)")
     a = ap.parse_args()
     f = sys.stdin if a.log == "-" else open(a.log, encoding="utf-8", errors="replace")
@@ -47,7 +50,7 @@ def main():
         if m:
             g = m.groups()
             rows.append(dict(t=ts(g[0]), shown=int(g[1]), unscaled=int(g[2]), gauge=float(g[3]), volt=float(g[4]),
-                             v=float(g[5]), ma=int(g[6]), usb=int(g[14])))
+                             v=float(g[5]), ma=int(g[6]), rem=int(g[7]), usb=int(g[14])))
             continue
         m = EMPTY.match(line)
         if m:
@@ -74,6 +77,9 @@ def main():
         ma_next = (-run[k + 1]["ma"] if run[k + 1]["ma"] < 0 else 0) if k + 1 < len(run) else ma
         acc += (ma + ma_next) / 2.0 * (t1 - run[k]["t"]).total_seconds() / 3600.0
         left[k] = acc
+    if a.coulomb:                      # the counter's drop to the last line, plus the bit after it
+        tail = left[-1]
+        left = [r["rem"] - run[-1]["rem"] + tail for r in run]
     first = run[0]
     cap = a.cap or (left[0] * 100.0 / first["shown"] if first["shown"] > 0 else left[0])
     hrs = (end - first["t"]).total_seconds() / 3600.0
