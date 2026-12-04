@@ -22474,7 +22474,7 @@ void partsLeftText(const PartsOn& o, char* out, size_t n) {
     char t[16];
     if (h >= 48) snprintf(t, sizeof(t), "~%.1f days", h / 24.0f);
     else snprintf(t, sizeof(t), "~%d h", (int)(h + 0.5f));
-    snprintf(out, n, "%s%s, %d mA", t, g_bat.valid && !g_bat.usb ? "" : " from full", (int)(ma + 0.5f));
+    snprintf(out, n, "%s, %d mA", t, (int)(ma + 0.5f));      // (on USB: from full, said on row 8)
 }
 
 void partsListText(const PartsOn& o, char* out, size_t n) {      // what is on, short: "WiFi GPS LoRa"
@@ -22493,7 +22493,9 @@ void timeLeftRows() {
     srow(RK_INFO, "Measured", "%s", a);
     partsListText(now, b, sizeof(b));
     partsLeftText(now, a, sizeof(a));
-    srow(RK_INFO, "Now", "%s; on: %s", a, b);
+    char nowT[40];
+    snprintf(nowT, sizeof(nowT), "Now: %s", b);       // what is on goes in the name (the value is short)
+    srow(RK_INFO, nowT, "%s", a);
     PartsOn o = now; o.wifi = !now.wifi;
     partsLeftText(o, a, sizeof(a));
     srow(RK_INFO, now.wifi ? "WiFi off" : "WiFi on", "%s", a);
@@ -22511,8 +22513,10 @@ void timeLeftRows() {
     srow(RK_INFO, "WiFi, GPS, Bluetooth off", "%s", a);
     float hrs = 0;
     const float meas = partsMeasuredMa(&hrs);
-    if (meas >= 0) srow(RK_INFO, "Based on", "%.1f h on battery, %u mAh", hrs, (unsigned)batCapacityMah(nullptr));
-    else srow(RK_INFO, "Based on", "model (30 min to measure)");
+    const bool fromFull = !g_bat.valid || g_bat.usb;
+    if (meas >= 0) srow(RK_INFO, "Based on", "%.1f h measured%s, %u mAh", hrs, fromFull ? ", from full" : "",
+                        (unsigned)batCapacityMah(nullptr));
+    else srow(RK_INFO, "Based on", "model%s, %u mAh", fromFull ? ", from full" : "", (unsigned)batCapacityMah(nullptr));
 }
 
 // Low-battery notice (S.6.9.4): once per discharge, at the chosen %, one contact gets

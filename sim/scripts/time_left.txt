@@ -19,11 +19,11 @@ wait 1500
 shot timeleft-02-page.png
 serial setdump
 serial setcheck
-expect 5000 [SETDUMP] Time left|2|Info|Now
+expect 5000 [SETDUMP] Time left|2|Info|Now: 
 expect 5000 [SETDUMP] Time left|3|Info|WiFi
 expect 5000 [SETDUMP] Time left|8|Info|Based on
 serial ui
-expect 3000 [UI] srow 1 2 : Info : Now
+expect 3000 [UI] srow 1 2 : Info : Now: 
 key BACK
 wait 1000
 key BACK
