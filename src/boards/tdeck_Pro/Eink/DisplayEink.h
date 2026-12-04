@@ -18,6 +18,12 @@ public:
 
     // Push entire buffer to panel (full refresh — clears ghosting)
     void fullRefresh();
+    // The slow full refresh: the panel's own waveform for the room temperature (~3 s) instead
+    // of the fast one (forced to 90 C, ~1 s). Deeper black; for a screen that then stays up
+    // with no power (battery empty, switched off).
+    void fullRefreshDeep();
+    // No partial updates for ms (they wait, dirty): keeps a test screen up (console batempty).
+    void holdPanel(uint32_t ms) { holdUntil_ = (millis() + ms) | 1; }
 
     // Fast localized update (partial window). Only rows inside the window that
     // differ from what the panel already shows are sent; if none differ, the
@@ -79,6 +85,7 @@ private:
     uint8_t* shadow_;          // what the panel currently shows (1 = black)
     uint32_t lastRefreshMs_;
     uint32_t totalRefreshMs_ = 0;
+    uint32_t holdUntil_ = 0;
     bool     ready_;
     bool     dirty_;
     uint8_t  partialCount_;

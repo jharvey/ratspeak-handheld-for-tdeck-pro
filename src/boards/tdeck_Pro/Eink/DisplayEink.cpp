@@ -131,10 +131,40 @@ void DisplayEink::fullRefresh() {
     Serial.printf("[EINK] full %ums\n", (unsigned)lastRefreshMs_);
 }
 
+void DisplayEink::fullRefreshDeep() {
+    if (!ready_ || !framebuffer_) return;
+    if (preRefresh_) preRefresh_();
+    const uint32_t t0 = millis();
+    SharedSPILock bus;
+    parkSpiCs();
+    auto& epd = g_epd.epd2;
+    epd.writeImageForFullRefresh(framebuffer_, 0, 0, EPD_WIDTH, EPD_HEIGHT, true);
+    // GxEPD2's full update forces the temperature to 90 C (TSFIX + TSSET) for its fast waveform,
+    // and the partial update forces 121 C; the fix stays until cleared. Clear it: the panel
+    // reads its own sensor and takes the normal full waveform.
+    epd._writeCommand(0xE0);
+    epd._writeData(0x00);
+    epd._writeCommand(0x50);
+    epd._writeData(0x97);
+    epd._PowerOn();
+    epd._writeCommand(0x12);
+    epd._waitWhileBusy("fullRefreshDeep", 3100);
+    if (shadow_) memcpy(shadow_, framebuffer_, kFbBytes);
+    dirty_ = false;
+    partialCount_ = 0;
+    lastRefreshMs_ = millis() - t0;
+    totalRefreshMs_ += lastRefreshMs_;
+    Serial.printf("[EINK] full deep %ums\n", (unsigned)lastRefreshMs_);
+}
+
 void DisplayEink::partialRefresh(uint16_t x, uint16_t y, uint16_t w, uint16_t h, int maxBands) {
     if (!ready_ || !framebuffer_) return;
     if (preRefresh_) preRefresh_();
     if (w == 0 || h == 0 || x >= EPD_WIDTH || y >= EPD_HEIGHT) return;
+    if (holdUntil_) {
+        if ((int32_t)(millis() - holdUntil_) < 0) return;     // held: stays dirty, drawn later
+        holdUntil_ = 0;
+    }
     if (y + h > EPD_HEIGHT) h = EPD_HEIGHT - y;
     (void)x; (void)w;   // window is widened to full rows (byte-aligned, cheap)
 

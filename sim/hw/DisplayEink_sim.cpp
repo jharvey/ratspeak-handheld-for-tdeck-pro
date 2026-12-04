@@ -79,6 +79,8 @@ void DisplayEink::setBusyCallback(void (*cb)(const void*), const void* param) { 
 void DisplayEink::powerOff() {}
 void DisplayEink::hibernate() {}
 
+void DisplayEink::fullRefreshDeep() { fullRefresh(); }
+
 void DisplayEink::fullRefresh() {
     if (!ready_ || !framebuffer_) return;
     if (preRefresh_) preRefresh_();

@@ -15974,8 +15974,11 @@ void drawIdleFoot(const char* unlockedText) {
     label(0, kIdleMapBottom, W, H - kIdleMapBottom, s, g_locked || dying);
 }
 
+int g_idleGpsTop = 0;                        // top of the lines over the foot: the map's GPS banner,
+                                             // the splash's mode lines (0 = none); idleBanner covers them
 void paintIdle() {
     // Locked: the map (your position) and a library page are not shown; If found is.
+    g_idleGpsTop = 0;
     uint8_t sc = idleScreenNow();
     g_idlePainted = sc;
     if (g_locked && (sc == IDLE_MAP || sc == IDLE_LIBRARY)) sc = IDLE_SPLASH;
@@ -16004,6 +16007,7 @@ void paintIdle() {
         snprintf(st, sizeof(st), "%s | %s | GPS %s", kOpModeName[g_cfg.opMode < 3 ? g_cfg.opMode : 0],
                  power::modeName(g_pw.mode), g_gpsStatus);
         smallCentre(W / 2, 268, st);
+        g_idleGpsTop = 260;
         smallCentre(W / 2, 283, g_cfg.idleScreen == IDLE_ROTATE ? "Idle screens rotate: M.S.4.2.8"
                                                                  : "Other idle screens: M.S.4.2.8");
     }
@@ -16205,6 +16209,7 @@ bool paintIdleMap() {
     else snprintf(when, sizeof(when), g_cfg.hasPos ? "no GPS position yet: saved position" : "no GPS position yet: card start view");
     const int mapBottom = kIdleMapBottom - kIdleGpsH;
     box(0, mapBottom, W, kIdleGpsH + 1, 1);
+    g_idleGpsTop = mapBottom;
     text(4, mapBottom + 1, pos, false, W - 8);
     smallCentre(W / 2, mapBottom + 19, when);
     drawIdleFoot("press a KEY to wake");
@@ -16364,12 +16369,16 @@ void paintIdleEarly() {
     if (noDest) g_destHex[0] = 0;
 }
 
-// A two-line banner over the bottom of the idle screen (on top of its wake / LOCKED line).
+// A two-line banner over the bottom of the idle screen (on top of its wake / LOCKED line). On
+// the map it covers the GPS banner as well: its top edge went through the "fix 6 h old" line
+// (TDP-17CC empty screen, 2026-12-04).
 void idleBanner(const char* line1, const char* line2) {
-    constexpr int bh = 44;                   // clear of If found's last line (ends at y 276)
+    int bh = 44;                             // clear of If found's last line (ends at y 276)
+    if (g_idleGpsTop > 0 && H - g_idleGpsTop > bh) bh = H - g_idleGpsTop;
+    const int y = H - bh + (bh - 44) / 2;
     box(0, H - bh, W, bh, 3);
-    label(0, H - bh + 2, W, 20, line1, true);
-    label(0, H - bh + 22, W, 18, line2);
+    label(0, y + 2, W, 20, line1, true);
+    label(0, y + 22, W, 18, line2);
     lv_refr_now(nullptr);
 }
 
@@ -16410,18 +16419,29 @@ void learnEmptyPoint() {
     soakLog("EMPTY %.3fV %d%%: switching off until USB", g_bat.volts, g_bat.pct);
     Serial.flush();
     bootNvsSetU8("empty", 1);
+#if !defined(SIMULATOR)
+    // Radios off before the last screen: at 3.40 V their current pulls the cell down further
+    // while the panel updates, and that screen came out grey instead of black (TDP-17CC,
+    // 2026-12-04, seen twice). Then a moment for the voltage to come back up.
+    WiFi.disconnect(true);
+    WiFi.mode(WIFI_OFF);
+    static const int kOff[] = {BOARD_LORA_EN, BOARD_GPS_EN, BOARD_6609_EN, BOARD_EPD_BACKLIGHT, BOARD_KEYBOARD_LED,
+                               BOARD_MOTOR_PIN};
+    for (int p : kOff) { pinMode(p, OUTPUT); digitalWrite(p, LOW); }
+    delay(500);
+    readBattery();
+    Serial.printf("[BAT] radios off: %.3f V\n", g_bat.volts);
+#endif
     if (redraw) {
         g_batEmptyShown = true;
         if (early) paintIdleEarly(); else paintIdle();
         idleBanner("BATTERY EMPTY", "PLUG IN A USB CHARGER");
-        g_display.fullRefresh();
+        g_display.fullRefreshDeep();
         bootNvsSetU8("empty", 2);
     }
     g_display.hibernate();
 #if !defined(SIMULATOR)
-    static const int kOff[] = {BOARD_LORA_EN, BOARD_GPS_EN, BOARD_6609_EN, BOARD_EPD_BACKLIGHT, BOARD_KEYBOARD_LED,
-                               BOARD_MOTOR_PIN};
-    for (int p : kOff) { pinMode(p, OUTPUT); digitalWrite(p, LOW); gpio_hold_en((gpio_num_t)p); }
+    for (int p : kOff) gpio_hold_en((gpio_num_t)p);
     gpio_deep_sleep_hold_en();
     // BQ25896 REG09: BATFET_DIS (bit 5) = 1, BATFET_DLY (bit 3) = 0 -> battery off now; plugging
     // in USB turns it back on.
@@ -16613,7 +16633,7 @@ void offDrawScreen() {
     char l1[40] = "SWITCHED OFF";
     if (g_offc.on) snprintf(l1, sizeof(l1), "OFF | CONTACT DAILY %02u:%02u", (unsigned)(g_offc.atMin / 60), (unsigned)(g_offc.atMin % 60));
     idleBanner(l1, "HOLD TOP BUTTON 2 S = ON");
-    g_display.fullRefresh();
+    g_display.fullRefreshDeep();             // stays up with no power: the deeper black
 }
 
 // Switch off now (the owner asked). Saves what is pending first.
@@ -22198,13 +22218,15 @@ void handleSerialLine(char* p) {
             Serial.printf("[ID] slot %u %s %s%s\n", (unsigned)i, v[i].hash.c_str(), v[i].displayName.c_str(),
                           v[i].active ? " (active)" : "");
         Serial.printf("[ID] %u identities, tcp %s\n", (unsigned)v.size(), tcpStatus());
-    } else if (!strcmp(p, "batempty")) {     // preview the empty-battery screen (does not switch off)
+    } else if (!strncmp(p, "batempty", 8) && (!p[8] || p[8] == ' ')) {   // preview the empty-battery screen (does not switch off)
         g_batEmptyShown = true;
         paintIdle();
         g_batEmptyShown = false;
         idleBanner("BATTERY EMPTY", "PLUG IN A USB CHARGER");
-        g_display.fullRefresh();
-        Serial.println("[BAT] empty screen shown (preview; a key wakes)");
+        if (p[8] == ' ' && p[9] == 'f') g_display.fullRefresh();   // "batempty fast": the old way
+        else g_display.fullRefreshDeep();
+        g_display.holdPanel(180000);             // 3 min to look at it before the idle screen returns
+        Serial.println("[BAT] empty screen shown (preview, held 3 min)");
     } else if (!strcmp(p, "id")) {
         Serial.printf("[ID] dest=%s name=%s\n", g_destHex, g_selfName);
     } else if (!strcmp(p, "ver")) {
