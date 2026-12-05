@@ -58,6 +58,11 @@
   .edits { color:var(--accent); }
   .editbar { margin:6px 0; padding:8px; border:1px solid var(--accent); border-radius:6px; font-size:13px; }
   .editing #map { cursor:crosshair; }
+  button.ebtn { padding:3px 8px; font-size:12px; white-space:nowrap; border-color:var(--accent); color:var(--accent); }
+  button.ebtn.on { background:var(--accent); color:#fff; }
+  .mapedit { position:absolute; z-index:1000; top:10px; left:50%; transform:translateX(-50%); max-width:calc(100% - 120px); padding:8px 10px; border-radius:8px; background:var(--panel); color:var(--ink); border:2px solid var(--accent); box-shadow:0 2px 8px rgba(0,0,0,.25); font-size:13px; cursor:default; display:flex; gap:10px; align-items:center; }
+  .mapedit[hidden] { display:none; }
+  .mapedit button { padding:4px 10px; flex:0 0 auto; }
   .steps { margin:0; padding-left:20px; }
   .steps li { margin:4px 0; }
   .steps input[type=file] { margin-top:4px; max-width:100%; }
@@ -82,8 +87,9 @@
   <div class="row"><button id="planCentre" class="primary">Set the centre on the map</button></div>
   <div id="planWhere" class="hint" style="margin:4px 0"></div>
   <table id="planT" class="plan">
-    <tr><th>Show / zoom</th><th>Range (<span class="unitName">miles</span>)</th><th class="n">Size</th><th title="add or remove this zoom's tiles on the map">Edit</th></tr>
+    <tr><th>Show / zoom</th><th>Range (<span class="unitName">miles</span>)</th><th class="n">Size</th><th title="add or remove this zoom's tiles on the map">By hand</th></tr>
   </table>
+  <p id="editTip" class="note">Want more of one area and less of another? Press <b>&#9998; Edit</b> on a zoom's row, then click or drag on the map to add or remove its tiles.</p>
   <div id="editBar" class="editbar" hidden>Editing zoom <b id="editZ"></b> on the map: click a tile to add or remove it; drag for a region (starting on a chosen tile removes, elsewhere adds). Dashed boxes can be added.
     <div class="row" style="margin-top:4px"><button id="editDone" class="primary">Done editing</button><button id="editUndo">Undo this zoom's edits</button></div></div>
   <datalist id="ranges"><option value="off"><option value="25"><option value="50"><option value="100"><option value="250"><option value="500"><option value="1000"><option value="2000"><option value="all"></datalist>
@@ -170,7 +176,7 @@
   <ol>
     <li>Click the map where you spend most time: that is the <b>centre</b>.</li>
     <li>Type your card size and press <b>Fit my card</b>. The page fills the card (leaving 10% free for messages): each zoom reaches half as far as the one below. Or set a range per zoom yourself: miles, <b>all</b> (everywhere) or <b>off</b>.</li>
-    <li>Fine-tune: untick a zoom's box to hide it on the map; press its <b>Edit</b> button, then click tiles to add or remove them, or drag a rectangle for a whole region (starting on a chosen tile removes, elsewhere adds; dashed tiles can be added). <b>Done editing</b> lets you move the map again.</li>
+    <li>Fine-tune: untick a zoom's box to hide it on the map; press its <b>&#9998; Edit</b> button, then click tiles to add or remove them, or drag a rectangle for a whole region (starting on a chosen tile removes, elsewhere adds; dashed tiles can be added). <b>Done editing</b> lets you move the map again.</li>
     <li>The total says which card size the plan needs and whether it fits your card. <b>Everything</b> shows the size of all maps there are.</li>
   </ol>
 
@@ -509,12 +515,13 @@ document.getElementById("clear").onclick = () => { sel.clear(); planOn = false; 
     const tr = t.insertRow();
     tr.innerHTML = '<td><label title="show on the map"><input type="checkbox" id="sh' + z + '" checked><span class="sw" style="background:' + ZCOL[z] + '"></span>' + z + "</label></td>" +
       '<td><input type="text" list="ranges" id="pr' + z + '" value="' + TYPICAL[z] + '" size="6"></td><td class="n" id="sz' + z + '"></td>' +
-      '<td><input type="radio" name="edit" value="' + z + '" title="add / remove zoom ' + z + ' tiles on the map"></td>';
+      '<td><button type="button" class="ebtn" data-z="' + z + '" title="add or remove zoom ' + z + ' tiles by clicking or dragging on the map">&#9998; Edit</button></td>';
   }
-  const changed = e => {
-    if (e && e.target && e.target.name === "edit") { setEdit(+e.target.value); return; }
-    planOn = true; update();
-  };
+  t.addEventListener("click", e => {
+    const b = e.target.closest && e.target.closest("button.ebtn");
+    if (b) setEdit(EDIT === +b.dataset.z ? null : +b.dataset.z);
+  });
+  const changed = () => { planOn = true; update(); };
   t.addEventListener("input", changed);
   t.addEventListener("change", changed);
 })();
@@ -537,13 +544,28 @@ document.getElementById("planFit").onclick = planFit;
 // ---- editing one zoom's tiles on the map: click = one tile, drag = a region ----
 function setEdit(z) {
   EDIT = z;
-  document.querySelectorAll("input[name=edit]").forEach(r => r.checked = +r.value === z);
+  document.querySelectorAll("button.ebtn").forEach(b => {
+    const on = +b.dataset.z === z;
+    b.classList.toggle("on", on);
+    b.innerHTML = on ? "Editing&hellip;" : "&#9998; Edit";
+  });
   document.getElementById("editBar").hidden = z === null;
+  document.getElementById("editTip").hidden = z !== null;
   document.getElementById("editZ").textContent = z;
+  mapEdit.hidden = z === null;
+  if (z !== null) mapEdit.querySelector("b").innerHTML = '<span class="sw" style="background:' + ZCOL[z] + '"></span>zoom ' + z;
   document.body.classList.toggle("editing", z !== null);
   if (z === null) map.dragging.enable(); else { map.dragging.disable(); planOn = true; }
   update();
 }
+// a banner on the map itself while editing, so it is clear what clicks on the map do
+const mapEdit = document.createElement("div");
+mapEdit.className = "mapedit"; mapEdit.hidden = true;
+mapEdit.innerHTML = '<span>Editing <b></b>: click a tile to add or remove it, or drag a box over a region.</span><button class="primary">Done</button>';
+document.getElementById("map").appendChild(mapEdit);
+L.DomEvent.disableClickPropagation(mapEdit);
+L.DomEvent.disableScrollPropagation(mapEdit);
+mapEdit.querySelector("button").onclick = () => setEdit(null);
 document.getElementById("editDone").onclick = () => setEdit(null);
 document.getElementById("editUndo").onclick = () => { if (EDIT !== null) { ADD[EDIT].clear(); REM[EDIT].clear(); update(); } };
 let drag = null;
