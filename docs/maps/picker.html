@@ -480,10 +480,18 @@ function sources() {
   if (!LOCAL) return [];
   return files().filter(([n, v]) => v[2] === 1 && LOCAL.has(n)).map(([n, v]) => ({
     name: n, size: v[1],
-    get: async () => {
+    get: async progress => {                                 // progress(bytes so far) while the server packs it
       const r = await fetch("local/tar/" + encodeURIComponent(n));
       if (!r.ok) throw new Error(n + ": " + r.status + " " + (await r.text()).replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim().slice(0, 160));
-      return await r.blob();
+      const rd = r.body.getReader(), parts = [];
+      let got = 0;
+      for (;;) {
+        const { value, done } = await rd.read();
+        if (done) break;
+        parts.push(value); got += value.length;
+        if (progress) progress(got);
+      }
+      return new Blob(parts);
     }
   }));
 }
@@ -513,9 +521,25 @@ async function sendAll(writeMember, label) {
       $("sendState").textContent = fmt(done) + " of " + fmt(left) + " " + label + ", " + fmt(rate) + "/s" +
         (rate > 0 && done < left ? ", about " + Math.ceil((left - done) / rate / 60) + " min left" : "") + (name ? " - " + name : "");
     };
-    for (const t of todo) {
+    // the next file is read (packed by map_server.py) while this one is sent
+    const fetchOf = i => {
+      const t = todo[i];
+      t.read = 0;
+      return t.get(n => { t.read = n; }).then(f => (t.ready = true, f));
+    };
+    let next = todo.length ? fetchOf(0) : null;
+    for (let k = 0; k < todo.length; k++) {
+      const t = todo[k];
       const start = done;
-      const f = await t.get();
+      if (!t.ready) {                                        // waiting for it: say so, with what has come
+        const tick = setInterval(() => {
+          $("sendState").textContent = "Preparing " + t.name + " (" + fmt(t.read || 0) + " of about " + fmt(t.size) + ")...";
+        }, 300);
+        $("sendState").textContent = "Preparing " + t.name + "...";
+        try { await next; } finally { clearInterval(tick); }
+      }
+      const f = await next;
+      next = k + 1 < todo.length ? fetchOf(k + 1) : null;
       const ms = [];
       for await (const m of tarMembers(f)) if (m.name.startsWith("ratdeckpro/")) ms.push(m);
       const from = Math.min(memo(keyOf(t)), ms.length);

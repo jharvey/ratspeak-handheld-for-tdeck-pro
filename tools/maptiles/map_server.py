@@ -33,7 +33,7 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         super().__init__(*a, directory=PAGE, **k)
 
     def log_message(self, fmt, *args):
-        if "/local/tar/" in (args[0] if args else ""):
+        if args and "/local/tar/" in str(args[0]):
             sys.stderr.write("%s\n" % (fmt % args))
 
     def do_GET(self):
