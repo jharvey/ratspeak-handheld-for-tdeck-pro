@@ -9,6 +9,10 @@
 <!--
   Pick the map files for a RatSpeak T-Deck Pro: by place, by a point and a radius, or by clicking
   1 x 1 degree boxes; choose zoom levels; get the file list, links and a download script.
+  Then "Put them on the T-Deck": the page unpacks the downloaded .tar files itself and writes the
+  packs over the USB cable (Web Serial, the firmware's sdput command, as tools/maptiles/push_tiles.py)
+  or into an SD card's folder (File System Access). The page cannot download the files itself:
+  archive.org and GitHub send no CORS headers.
   Reads catalog.json next to it (tools/maptiles/ia_catalog.py). Files are on archive.org in
   items ratspeak-maps-rmp3-<continent>, named z<zoom>_<south-west corner>_<size>.tar.
 -->
@@ -39,6 +43,10 @@
   .pending { color:var(--muted); font-style:italic; }
   textarea { width:100%; height:120px; font:12px/1.3 ui-monospace, Consolas, monospace; background:var(--bg); color:var(--ink); border:1px solid var(--line); border-radius:6px; }
   .hint { color:var(--muted); font-size:12px; }
+  .steps { margin:0; padding-left:20px; }
+  .steps li { margin:4px 0; }
+  .steps input[type=file] { margin-top:4px; max-width:100%; }
+  progress { width:100%; height:14px; margin:6px 0 2px; accent-color:var(--accent); }
   @media (max-width: 760px) { main { grid-template-columns: 1fr; height:auto; } #map { height:60vh; } #side { border-right:0; } }
 </style>
 </head>
@@ -75,7 +83,22 @@
   <h2>Download script</h2>
   <div class="row"><select id="scriptKind"><option value="ps">Windows PowerShell</option><option value="sh">Linux / macOS (wget)</option><option value="urls">plain list of links</option></select><button id="copy" class="primary">Copy</button></div>
   <textarea id="script" readonly></textarea>
-  <p class="hint">Unpack every .tar at the root of the SD card (it makes ratdeckpro/packs3/...). Files already on the card are simply replaced.</p>
+  <p class="hint">Unpack every .tar at the root of the SD card (it makes ratdeckpro/packs3/...). Files already on the card are simply replaced. Or let step 3 do it.</p>
+
+  <h2>Put them on the T-Deck</h2>
+  <ol class="steps">
+    <li>Download the files above (click the links, or run the script).</li>
+    <li>Choose the downloaded .tar files: <input id="tars" type="file" multiple accept=".tar"></li>
+    <li>Send them:
+      <div class="row" style="margin-top:6px"><button id="viaUsb" class="primary">Over the USB cable</button><button id="viaCard">To an SD card in this computer</button></div>
+    </li>
+  </ol>
+  <p class="hint" id="sendHint">USB: plug the T-Deck in, unlock it, pick its port (on Windows "USB Serial Device", Linux "ttyACM"). USB is slower than a card reader; for big areas use the card. Both need Chrome or Edge on a computer.</p>
+  <div id="sendBox" hidden>
+    <progress id="sendBar" max="1" value="0"></progress>
+    <div class="row"><span id="sendState" class="hint"></span><button id="sendStop" style="flex:0">Stop</button></div>
+    <textarea id="sendLog" readonly style="height:90px"></textarea>
+  </div>
   <p class="hint" id="made"></p>
 </section>
 <div id="map"></div>
@@ -233,6 +256,225 @@ for (const [k, label] of ZOOMS) {
   l.querySelector("input").onchange = update;
   zd.appendChild(l);
 }
+// ---- Put on the T-Deck: unpack the chosen .tar files here, write the packs to the radio -------
+// Members are ratdeckpro/... (GNU tar, long names as "././@LongLink"). Over USB each file goes in
+// 16 KB pieces: "sdput <len> <crc32> </path under ratdeckpro> [offset]", "[SDPUT] ready", the bytes,
+// "[SDPUT] ok". Progress is kept per .tar in localStorage, so after a stop the same files resume.
+async function* tarMembers(file) {
+  let off = 0, longName = null;
+  const dec = new TextDecoder();
+  const str = (b, a, n) => { const s = dec.decode(b.subarray(a, a + n)); const z = s.indexOf("\0"); return z < 0 ? s : s.slice(0, z); };
+  while (off + 512 <= file.size) {
+    const h = new Uint8Array(await file.slice(off, off + 512).arrayBuffer());
+    if (h.every(x => x === 0)) return;                       // end of archive
+    const size = parseInt(str(h, 124, 12).trim() || "0", 8);
+    const type = String.fromCharCode(h[156] || 48);
+    const data = off + 512;
+    off = data + Math.ceil(size / 512) * 512;
+    if (type === "L") { longName = str(new Uint8Array(await file.slice(data, data + size).arrayBuffer()), 0, size); continue; }
+    let name = longName || str(h, 0, 100);
+    const prefix = longName ? "" : str(h, 345, 155);       // POSIX ustar only; GNU keeps other fields there
+    longName = null;
+    if (prefix && str(h, 257, 5) === "ustar" && str(h, 263, 2) === "00") name = prefix + "/" + name;
+    if (type === "0" || type === "\0") yield { name, data, size };
+  }
+}
+const CRC_T = (() => { const t = new Uint32Array(256); for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1; t[n] = c >>> 0; } return t; })();
+function crc32(b) { let c = 0xFFFFFFFF; for (let i = 0; i < b.length; i++) c = CRC_T[(c ^ b[i]) & 255] ^ (c >>> 8); return (c ^ 0xFFFFFFFF) >>> 0; }
+
+const S = { stop: false, busy: false };
+const $ = id => document.getElementById(id);
+function slog(s) { const t = $("sendLog"); t.value += s + "\n"; t.scrollTop = t.scrollHeight; }
+function memo(key, v) {                                      // per-browser progress; may be unavailable
+  try { if (v === undefined) return JSON.parse(localStorage.getItem("rsMapSent") || "{}")[key] || 0;
+        const m = JSON.parse(localStorage.getItem("rsMapSent") || "{}"); m[key] = v; localStorage.setItem("rsMapSent", JSON.stringify(m)); } catch (e) { return 0; }
+}
+
+// Scan the chosen tars once: members, bytes (for the progress bar and the free-space check).
+async function plan() {
+  const fs = [...$("tars").files].filter(f => /\.tar$/i.test(f.name)).sort((a, b) => a.name.localeCompare(b.name));
+  if (!fs.length) throw new Error("choose the downloaded .tar files first (step 2)");
+  const out = [];
+  let total = 0, left = 0;
+  for (const f of fs) {
+    const ms = [];
+    for await (const m of tarMembers(f)) if (m.name.startsWith("ratdeckpro/")) ms.push(m);
+    const key = f.name + ":" + f.size, from = Math.min(memo(key), ms.length);
+    const bytes = ms.reduce((s, m) => s + m.size, 0), rest = ms.slice(from).reduce((s, m) => s + m.size, 0);
+    total += bytes; left += rest;
+    out.push({ f, ms, key, from });
+    slog(f.name + ": " + ms.length + " packs, " + fmt(bytes) + (from ? " (" + from + " sent before, resuming)" : ""));
+  }
+  return { tars: out, total, left };
+}
+
+async function sendAll(writeMember, label) {
+  if (S.busy) return;
+  S.busy = true; S.stop = false;
+  $("sendBox").hidden = false; $("sendLog").value = "";
+  try {
+    const p = await plan();
+    if (writeMember.prepare) await writeMember.prepare(p);
+    let done = 0;
+    const t0 = performance.now();
+    const show = name => {
+      $("sendBar").value = p.left ? done / p.left : 1;
+      const s = (performance.now() - t0) / 1000, rate = done / Math.max(s, 0.1);
+      $("sendState").textContent = fmt(done) + " of " + fmt(p.left) + " " + label + ", " + fmt(rate) + "/s" +
+        (rate > 0 && done < p.left ? ", about " + Math.ceil((p.left - done) / rate / 60) + " min left" : "") + (name ? " - " + name : "");
+    };
+    for (const t of p.tars) {
+      for (let i = t.from; i < t.ms.length; i++) {
+        if (S.stop) { slog("Stopped. Choose the same files and send again to go on."); return; }
+        const m = t.ms[i];
+        await writeMember(t.f, m, n => { done += n; show(m.name.slice(11)); });
+        memo(t.key, i + 1);
+      }
+      slog(t.f.name + " done");
+    }
+    show("");
+    slog("All done: " + fmt(p.left) + " " + label + ". " + (writeMember.after || ""));
+  } catch (e) {
+    if (S.stop) slog("Stopped. Choose the same files and send again to go on.");
+    else slog("Error: " + (e && e.message || e));
+  } finally {
+    if (writeMember.close) await writeMember.close().catch(() => {});
+    S.busy = false;
+  }
+}
+
+// -- over the USB cable (Web Serial) --
+function usbWriter(port) {
+  const enc = new TextEncoder();
+  let buf = "", lines = [], wake = null, reader = null, writer = null;
+  const pump = async () => {
+    const dec = new TextDecoder();
+    try {
+      for (;;) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        buf += dec.decode(value, { stream: true });
+        let i;
+        while ((i = buf.indexOf("\n")) >= 0) { lines.push(buf.slice(0, i).replace(/\r$/, "")); buf = buf.slice(i + 1); }
+        if (lines.length > 200) lines = lines.slice(-200);
+        if (wake) wake();
+      }
+    } catch (e) { /* port closed */ }
+  };
+  const waitFor = async (rx, ms) => {                  // first new line matching rx, or null
+    const end = performance.now() + ms;
+    for (;;) {
+      while (lines.length) { const l = lines.shift(); const m = l.match(rx); if (m) return m; }
+      const left = end - performance.now();
+      if (left <= 0) return null;
+      await new Promise(r => { wake = r; setTimeout(r, Math.min(left, 200)); });
+      wake = null;
+    }
+  };
+  const cmd = async s => { lines = []; await writer.write(enc.encode(s + "\n")); };
+  const w = async (file, m, step) => {
+    const rel = m.name.slice(10);                        // "/packs3/12/..." (under /ratdeckpro)
+    for (let off = 0; off < m.size || (m.size === 0 && off === 0);) {
+      const n = Math.min(16384, m.size - off);
+      if (n <= 0) break;                                 // sdput cannot write empty files; packs never are
+      const piece = new Uint8Array(await file.slice(m.data + off, m.data + off + n).arrayBuffer());
+      const crc = crc32(piece).toString(16).padStart(8, "0");
+      let ok = false;
+      for (let tries = 0; tries < 4 && !ok; tries++) {
+        if (S.stop) throw new Error("stopped");
+        await cmd("sdput " + n + " " + crc + " " + rel + (off ? " " + off : ""));
+        const r = await waitFor(/\[SDPUT\] (ready|err.*)|\[CMD\] locked/, 6000);
+        if (!r) continue;
+        if (r[0].includes("locked")) throw new Error("the T-Deck is locked: unlock it on its screen, then send again");
+        if (r[1] !== "ready") {
+          if (/no SD/.test(r[1])) throw new Error("the T-Deck has no SD card");
+          continue;
+        }
+        await writer.write(piece);
+        const a = await waitFor(/\[SDPUT\] (ok|err.*)/, 10000);
+        // "err offset (file is N)" with N = this piece's end: it arrived before, only its answer was lost
+        const f = a && a[1].match(/offset \(file is (\d+)\)/);
+        if (a && (a[1] === "ok" || (f && +f[1] === off + n))) ok = true;
+        else await new Promise(r => setTimeout(r, 1000));
+      }
+      if (!ok) throw new Error("could not write " + rel + " at " + off);
+      off += n; step(n);
+    }
+  };
+  w.prepare = async p => {
+    await port.open({ baudRate: 115200, bufferSize: 65536 });
+    await port.setSignals({ dataTerminalReady: true, requestToSend: false }).catch(() => {});   // no reset
+    reader = port.readable.getReader(); writer = port.writable.getWriter();
+    pump();
+    await new Promise(r => setTimeout(r, 300));
+    await cmd("sdinfo");
+    // the second [SD] line comes after a fresh look at the card: "[SD] OK 1234/30000 MB; message archive ..."
+    const r = await waitFor(/\[SD\] (.*); message archive|\[CMD\] locked/, 8000);
+    if (!r) throw new Error("no answer from the T-Deck: is it the right port, and is RatSpeak running?");
+    if (r[0].includes("locked")) throw new Error("the T-Deck is locked: unlock it on its screen, then send again");
+    const m = r[1].match(/OK (\d+)\/(\d+) MB/);
+    if (!m) throw new Error("the T-Deck's SD card is not usable: " + r[1]);
+    const free = (+m[2] - +m[1]) * 1e6;
+    slog("T-Deck card: " + fmt(free) + " free");
+    // packs land in 32 KB clusters on big FAT32 cards: count some slack per file
+    const need = p.left + p.tars.reduce((s, t) => s + (t.ms.length - t.from), 0) * 16384;
+    if (need > free - 100e6) throw new Error("not enough space on the card: needs about " + fmt(need) + ", " + fmt(free) + " free");
+  };
+  w.close = async () => {
+    try { reader && await reader.cancel(); } catch (e) {}
+    try { reader && reader.releaseLock(); writer && writer.releaseLock(); } catch (e) {}
+    await port.close();
+  };
+  w.after = "If the map does not show the new area, restart the T-Deck.";
+  return w;
+}
+
+// -- to an SD card in this computer (File System Access) --
+function cardWriter(root) {
+  const dirs = new Map();
+  const dir = async path => {                          // "ratdeckpro/packs3/12/1205" -> handle, made as needed
+    if (dirs.has(path)) return dirs.get(path);
+    const i = path.lastIndexOf("/");
+    const parent = i < 0 ? root : await dir(path.slice(0, i));
+    const h = await parent.getDirectoryHandle(path.slice(i + 1), { create: true });
+    dirs.set(path, h);
+    return h;
+  };
+  const w = async (file, m, step) => {
+    const i = m.name.lastIndexOf("/");
+    const d = await dir(m.name.slice(0, i));
+    const name = m.name.slice(i + 1);
+    try {                                              // same size already there: keep it
+      const old = await (await d.getFileHandle(name)).getFile();
+      if (old.size === m.size) { step(m.size); return; }
+    } catch (e) { /* not there */ }
+    const fh = await d.getFileHandle(name, { create: true });
+    const out = await fh.createWritable();
+    await out.write(file.slice(m.data, m.data + m.size));
+    await out.close();
+    step(m.size);
+  };
+  w.after = "Eject the card safely, then put it back in the T-Deck.";
+  return w;
+}
+
+$("viaUsb").onclick = async () => {
+  if (!("serial" in navigator)) { alert("This browser cannot talk to USB devices. Use Chrome or Edge on a computer (not a phone)."); return; }
+  if (S.busy) return;
+  let port;
+  try { port = await navigator.serial.requestPort(); } catch (e) { return; }   // dialog closed
+  sendAll(usbWriter(port), "sent");
+};
+$("viaCard").onclick = async () => {
+  if (!window.showDirectoryPicker) { alert("This browser cannot write to folders. Use Chrome or Edge on a computer, or unpack the files by hand."); return; }
+  if (S.busy) return;
+  let root;
+  try { root = await window.showDirectoryPicker({ id: "rsCard", mode: "readwrite" }); } catch (e) { return; }
+  if (root.name.toLowerCase() === "ratdeckpro") { alert("Pick the card itself (its top folder), not ratdeckpro."); return; }
+  sendAll(cardWriter(root), "written");
+};
+$("sendStop").onclick = () => { S.stop = true; };
+
 fetch("catalog.json").then(r => r.json()).then(c => {
   CAT = c;
   const dl = document.getElementById("places");
