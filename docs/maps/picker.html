@@ -47,6 +47,10 @@
   .plan th.n { text-align:right; }
   .plan input { padding:3px 6px; }
   .over { color:var(--sel); }
+  .sw { display:inline-block; width:12px; height:12px; border-radius:3px; margin:0 4px; vertical-align:-1px; }
+  .edits { color:var(--accent); }
+  .editbar { margin:6px 0; padding:8px; border:1px solid var(--accent); border-radius:6px; font-size:13px; }
+  .editing #map { cursor:crosshair; }
   .steps { margin:0; padding-left:20px; }
   .steps li { margin:4px 0; }
   .steps input[type=file] { margin-top:4px; max-width:100%; }
@@ -70,8 +74,10 @@
   <div class="row"><button id="planCentre" class="primary">Set the centre on the map</button></div>
   <div id="planWhere" class="hint" style="margin:4px 0"></div>
   <table id="planT" class="plan">
-    <tr><th>Zoom</th><th>Range (<span class="unitName">miles</span>)</th><th class="n">Size</th></tr>
+    <tr><th>Show / zoom</th><th>Range (<span class="unitName">miles</span>)</th><th class="n">Size</th><th title="add or remove this zoom's tiles on the map">Edit</th></tr>
   </table>
+  <div id="editBar" class="editbar" hidden>Editing zoom <b id="editZ"></b> on the map: click a tile to add or remove it; drag for a region (starting on a chosen tile removes, elsewhere adds). Dashed boxes can be added.
+    <div class="row" style="margin-top:4px"><button id="editDone" class="primary">Done editing</button><button id="editUndo">Undo this zoom's edits</button></div></div>
   <datalist id="ranges"><option value="off"><option value="25"><option value="50"><option value="100"><option value="250"><option value="500"><option value="1000"><option value="2000"><option value="all"></datalist>
   <div class="row" style="margin-top:6px"><button id="planAll">Everything</button><button id="planReset">Typical</button><select id="unit" title="distances in"><option value="1.609344">miles</option><option value="1">km</option></select></div>
   <div class="row" style="margin-top:8px"><label for="cardGb" style="flex:0 0 auto">My card</label><input id="cardGb" type="number" min="1" step="1" value="32"><span style="flex:0 0 auto">GB</span><button id="planFit" class="primary">Fit my card</button></div>
@@ -129,7 +135,7 @@
 const ZOOMS = [["w", "3-9"], ["10", "10"], ["11", "11"], ["12", "12"], ["13", "13"], ["14", "14"], ["15", "15"], ["16", "16"]];
 let CAT = null;
 const sel = new Set();                       // 1x1 boxes, e.g. N43W070
-const map = L.map("map", { worldCopyJump: true }).setView([42, -75], 5);
+const map = L.map("map", { worldCopyJump: true, preferCanvas: true }).setView([42, -75], 5);
 L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
   maxZoom: 12, attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
 }).addTo(map);
@@ -181,6 +187,11 @@ function addRadius(lat, lon) {
 const PZ = [10, 11, 12, 13, 14, 15, 16];
 const TYPICAL = { 10: "1000", 11: "500", 12: "250", 13: "100", 14: "50", 15: "25", 16: "10" };   // miles
 let planOn = false, centre = null, centreMark = null, PF = [];
+const ZCOL = { 10: "#1c7ed6", 11: "#0ca678", 12: "#74b816", 13: "#f59f00", 14: "#e8590c", 15: "#e03131", 16: "#9c36b5" };
+const ADD = {}, REM = {};                     // hand edits per zoom: file names added / removed
+for (const z of PZ) { ADD[z] = new Set(); REM[z] = new Set(); }
+let EDIT = null;                              // the zoom being edited on the map
+function clearEdits() { for (const z of PZ) { ADD[z].clear(); REM[z].clear(); } }
 const kmPerUnit = () => parseFloat(document.getElementById("unit").value);
 function rangeKm(z) {                         // null = off, Infinity = all
   const s = (document.getElementById("pr" + z).value || "").trim().toLowerCase();
@@ -214,12 +225,14 @@ function setCentre(lat, lon) {
   update();
 }
 // chosen files for the given ranges (km per zoom: null / number / Infinity)
-function planPick(rk, world) {
+function inRange(f, rk) { const r = rk[f.z]; return r != null && (r === Infinity || !!(centre && f.d <= r)); }
+function planPick(rk, world, edits = true) {
   const out = new Map(), byZ = {};
   if (world && CAT.files["z03-09_world.tar"]) out.set("z03-09_world.tar", CAT.files["z03-09_world.tar"]);
   for (const f of PF) {
-    const r = rk[f.z];
-    if (r == null || !(r === Infinity || (centre && f.d <= r))) continue;
+    let on = inRange(f, rk);
+    if (edits) { if (REM[f.z].has(f.name)) on = false; else if (ADD[f.z].has(f.name)) on = true; }
+    if (!on) continue;
     out.set(f.name, f.v);
     const b = byZ[f.z] || (byZ[f.z] = { n: 0, bytes: 0 });
     b.n++; b.bytes += f.v[1];
@@ -237,7 +250,9 @@ function planTable(byZ, total) {
   document.getElementById("szw").textContent = world && CAT.files["z03-09_world.tar"] ? fmt(CAT.files["z03-09_world.tar"][1]) : "";
   for (const z of PZ) {
     const b = byZ[z];
-    document.getElementById("sz" + z).textContent = b ? fmt(b.bytes) + " (" + b.n + ")" : PF.some(f => f.z === z) ? "" : "not built yet";
+    const e = (ADD[z].size ? " +" + ADD[z].size : "") + (REM[z].size ? " -" + REM[z].size : "");
+    document.getElementById("sz" + z).innerHTML = (b ? fmt(b.bytes) + " (" + b.n + ")" : PF.some(f => f.z === z) ? "" : "not built yet") +
+      (e ? '<br><span class="edits" title="tiles added / removed by hand">edits' + e + "</span>" : "");
   }
   const gb = parseFloat(document.getElementById("cardGb").value || "0");
   const t = document.getElementById("planTotal");
@@ -257,7 +272,8 @@ function planFit() {
   if (!(gb > 0)) { alert("Type your card's size in GB first."); return; }
   const budget = usable(gb);
   const rk = R => { const o = {}; for (const z of PZ) o[z] = R >= 2e4 * 2 ** (z - 10) ? Infinity : R / 2 ** (z - 10); return o; };
-  const size = R => [...planPick(rk(R), true).out.values()].reduce((s, v) => s + v[1], 0);
+  clearEdits();
+  const size = R => [...planPick(rk(R), true, false).out.values()].reduce((s, v) => s + v[1], 0);
   let R;
   if (size(1e9) <= budget) R = 1e9;           // everything fits
   else {
@@ -310,9 +326,15 @@ function update() {
   layer.clearLayers();
   if (planOn) {                               // each chosen file's box, lighter for low zooms: detail shows darker
     const fsP = planPick(planRanges(), document.getElementById("prw").checked);
-    const ranges = planRanges();
-    for (const f of PF) if (fsP.out.has(f.name) && ranges[f.z] !== Infinity)
-      L.rectangle([[f.la, f.lo], [f.la + f.size, f.lo + f.size]], { color: "#d9480f", weight: 0.5, fillOpacity: 0.07, interactive: false }).addTo(layer);
+    for (const z of PZ) {                     // low zooms first, so the detailed ones lie on top
+      if (!document.getElementById("sh" + z).checked && EDIT !== z) continue;
+      for (const f of PF) {
+        if (f.z !== z) continue;
+        const on = fsP.out.has(f.name);
+        if (on) L.rectangle([[f.la, f.lo], [f.la + f.size, f.lo + f.size]], { color: ZCOL[z], weight: EDIT === z ? 1.2 : 0.7, fillOpacity: EDIT === z ? 0.3 : 0.18, interactive: false }).addTo(layer);
+        else if (EDIT === z) L.rectangle([[f.la, f.lo], [f.la + f.size, f.lo + f.size]], { color: ZCOL[z], weight: 1, dashArray: "3 4", fillOpacity: 0.02, interactive: false }).addTo(layer);
+      }
+    }
     if (centre) L.circleMarker(centre, { radius: 6, color: "#d9480f", weight: 2, fillOpacity: 1 }).addTo(layer);
     const total = [...fsP.out.values()].filter(v => v[2] === 1).reduce((s, v) => s + v[1], 0);
     planTable(fsP.byZ, total);
@@ -362,6 +384,7 @@ function makeScript(fs) {
 function mode() { return document.querySelector("input[name=mode]:checked").value; }
 
 map.on("click", e => {
+  if (EDIT !== null) return;                  // editing: mousedown / mouseup below
   const lat = e.latlng.lat, lon = ((e.latlng.lng + 180) % 360 + 360) % 360 - 180;
   if (mode() === "centre") { setCentre(lat, lon); return; }
   planOn = false;                              // the box / radius picks replace a plan
@@ -390,12 +413,17 @@ document.getElementById("clear").onclick = () => { sel.clear(); planOn = false; 
 (() => {
   const t = document.getElementById("planT");
   const r = t.insertRow();
-  r.innerHTML = '<td>3-9 world</td><td><label><input type="checkbox" id="prw" checked> include</label></td><td class="n" id="szw"></td>';
+  r.innerHTML = '<td>3-9 world</td><td><label><input type="checkbox" id="prw" checked> include</label></td><td class="n" id="szw"></td><td></td>';
   for (const z of PZ) {
     const tr = t.insertRow();
-    tr.innerHTML = "<td>" + z + '</td><td><input type="text" list="ranges" id="pr' + z + '" value="' + TYPICAL[z] + '" size="6"></td><td class="n" id="sz' + z + '"></td>';
+    tr.innerHTML = '<td><label title="show on the map"><input type="checkbox" id="sh' + z + '" checked><span class="sw" style="background:' + ZCOL[z] + '"></span>' + z + "</label></td>" +
+      '<td><input type="text" list="ranges" id="pr' + z + '" value="' + TYPICAL[z] + '" size="6"></td><td class="n" id="sz' + z + '"></td>' +
+      '<td><input type="radio" name="edit" value="' + z + '" title="add / remove zoom ' + z + ' tiles on the map"></td>';
   }
-  const changed = () => { planOn = true; update(); };
+  const changed = e => {
+    if (e && e.target && e.target.name === "edit") { setEdit(+e.target.value); return; }
+    planOn = true; update();
+  };
   t.addEventListener("input", changed);
   t.addEventListener("change", changed);
 })();
@@ -406,14 +434,71 @@ document.getElementById("planCentre").onclick = () => {
 document.getElementById("planAll").onclick = () => {
   document.getElementById("prw").checked = true;
   for (const z of PZ) document.getElementById("pr" + z).value = "all";
-  planOn = true; update();
+  clearEdits(); planOn = true; update();
 };
 document.getElementById("planReset").onclick = () => {
   document.getElementById("prw").checked = true;
   for (const z of PZ) document.getElementById("pr" + z).value = TYPICAL[z] * (kmPerUnit() === 1 ? 1.6 : 1);
-  planOn = true; update();
+  clearEdits(); planOn = true; update();
 };
 document.getElementById("planFit").onclick = planFit;
+
+// ---- editing one zoom's tiles on the map: click = one tile, drag = a region ----
+function setEdit(z) {
+  EDIT = z;
+  document.querySelectorAll("input[name=edit]").forEach(r => r.checked = +r.value === z);
+  document.getElementById("editBar").hidden = z === null;
+  document.getElementById("editZ").textContent = z;
+  document.body.classList.toggle("editing", z !== null);
+  if (z === null) map.dragging.enable(); else { map.dragging.disable(); planOn = true; }
+  update();
+}
+document.getElementById("editDone").onclick = () => setEdit(null);
+document.getElementById("editUndo").onclick = () => { if (EDIT !== null) { ADD[EDIT].clear(); REM[EDIT].clear(); update(); } };
+let drag = null;
+const normLon = lon => ((lon + 180) % 360 + 360) % 360 - 180;
+function tileAt(z, lat, lon) {
+  const size = z >= 15 ? 1 : 10;
+  return PF.find(f => f.z === z && f.size === size && lat >= f.la && lat < f.la + size && lon >= f.lo && lon < f.lo + size) || null;
+}
+function setTile(f, want) {
+  const rk = planRanges(), n = f.name;
+  if (want) { REM[f.z].delete(n); if (!inRange(f, rk)) ADD[f.z].add(n); }
+  else { ADD[f.z].delete(n); if (inRange(f, rk)) REM[f.z].add(n); }
+}
+map.on("mousedown", e => {
+  if (EDIT === null || e.originalEvent.button !== 0) return;
+  const chosen = planPick(planRanges(), false).out;
+  const f0 = tileAt(EDIT, e.latlng.lat, normLon(e.latlng.lng));
+  drag = { a: e.latlng, p: e.containerPoint, want: !(f0 && chosen.has(f0.name)), box: null };
+});
+map.on("mousemove", e => {
+  if (!drag) return;
+  if (drag.box) drag.box.setBounds([drag.a, e.latlng]);
+  else if (e.containerPoint.distanceTo(drag.p) > 5)
+    drag.box = L.rectangle([drag.a, e.latlng], { color: ZCOL[EDIT], weight: 2, dashArray: "6 4", fillOpacity: 0.1, interactive: false }).addTo(map);
+});
+document.addEventListener("mouseup", () => setTimeout(() => {   // released outside the map: drop the drag
+  if (drag) { if (drag.box) map.removeLayer(drag.box); drag = null; }
+}, 0));
+map.on("mouseup", e => {
+  if (!drag) return;
+  const d = drag; drag = null;
+  if (d.box) {
+    map.removeLayer(d.box);
+    const la0 = Math.min(d.a.lat, e.latlng.lat), la1 = Math.max(d.a.lat, e.latlng.lat);
+    let lo0 = Math.min(d.a.lng, e.latlng.lng), lo1 = Math.max(d.a.lng, e.latlng.lng);
+    for (const f of PF) {
+      if (f.z !== EDIT || f.la >= la1 || f.la + f.size <= la0) continue;
+      for (const k of [-360, 0, 360])           // the map can show the world more than once
+        if (f.lo + k < lo1 && f.lo + k + f.size > lo0) { setTile(f, d.want); break; }
+    }
+  } else {
+    const f = tileAt(EDIT, e.latlng.lat, normLon(e.latlng.lng));
+    if (f) setTile(f, d.want);
+  }
+  update();
+});
 document.getElementById("cardGb").oninput = () => { if (planOn) update(); };
 document.getElementById("unit").addEventListener("change", () => {
   document.querySelectorAll(".unitName").forEach(e => e.textContent = kmPerUnit() === 1 ? "km" : "miles");
