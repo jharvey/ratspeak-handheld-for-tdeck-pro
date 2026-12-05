@@ -1040,6 +1040,31 @@ atspeak-inforequencies_quick_reference.txt
 
 (8 KB pieces through `sdput <len> <crc> <path> <offset>`; any size.)
 
+**Map files over USB, fast: `sdtar`** (2026-12-05). The map picker (`docs/maps/picker.html`,
+"Send over the USB cable") and `tools/maptiles/push_tar.py --port COM9 <file.tar>` stream whole
+map .tar files; the radio unpacks them onto the card. `sdtar [skip]` answers `[SDTAR] ready 16384 2`;
+then frames `<u32 length><u32 crc32><data>` (up to 16 KB, up to 2 unanswered), each answered
+`[SDTAR] got <n>` as soon as it is in the radio's memory; a length-0 frame ends it
+(`[SDTAR] done <files> <skipped> <bytes>` once everything is on the card).
+Speed on 179C (2026-12-05): **~410 KB/s** onto the card, against 75 KB/s with `sdput`. How:
+- a task on core 0 reads the USB Serial/JTAG FIFO itself (64 bytes at a time) into a 512 KB PSRAM
+  ring while the loop on core 1 writes the card. HWCDC's own receive path (arduino-esp32 2.0.x)
+  passes every byte through a queue inside the interrupt and tops out near 230 KB/s; it also has no
+  flow control (bytes are dropped once its 17 KB queue is full). Reading the FIFO directly, the USB
+  hardware itself holds the PC back (NAK), so nothing is lost. The task exists only during a transfer
+  (its stack is internal RAM) and gives the HWCDC interrupt back at the end;
+- each file stays open from first to last byte (sdput opened, appended and closed per 16 KB);
+- whole .tar files: one command for the hundreds of packs in one;
+- during a transfer the loop does its normal round only every 250 ms (WiFi, mesh and relay stay up),
+  draws nothing and does not sleep; the screen shows "Receiving maps" (at most every 30 s).
+HWCDC can also leave a short answer in its TX ring (the IN_EMPTY interrupt cleared while the FIFO was
+not writable): the reader calls `Serial.flush()` for 300 ms after each `got`.
+Card writes hold the shared SPI lock. Any error ends it (`[SDTAR] err <why>`; the half file is
+removed; what is still on the way is thrown away until the line is quiet for 0.5 s); `skip` keeps
+files already there with the right size. Only members under `ratdeckpro/` with plain names
+(letters, digits, `. _ - /`), no `..`; USB console only (not over the WiFi relay).
+Tests: `tools/maptiles/sdtar_fuzz.py` (simulator), `tools/maptiles/sdtar_stress.py` (a real unit).
+
 ### 8.2 SD card
 
 The card shares the SPI bus with the e-ink panel and the radio; all three take the shared

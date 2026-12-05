@@ -179,7 +179,7 @@
 
   <h3>3 - Put them on the T-Deck</h3>
   <ul>
-    <li><b>Send over the USB cable</b>: plug the T-Deck into the computer, <b>unlock it</b> (no password prompt on screen), press the button and choose its port (Windows: "USB Serial Device (COMx)"; Linux: "ttyACM"). The card stays in the T-Deck. This is slow, up to a few hundred KB/s: fine for a few hundred MB, hours for many GB.</li>
+    <li><b>Send over the USB cable</b>: plug the T-Deck into the computer, <b>unlock it</b> (no password prompt on screen), press the button and choose its port (Windows: "USB Serial Device (COMx)"; Linux: "ttyACM"). The card stays in the T-Deck. About 400 KB/s (1 GB in about 45 minutes) with firmware from December 2026 on; older firmware is about 75 KB/s and the page says so. Fine for an area or two; for many GB a card reader is much faster.</li>
     <li><b>Write to an SD card in this computer</b>: switch the T-Deck off, take the card out, put it in the computer's card reader, press the button and choose the card itself (its top folder, not "ratdeckpro"). Much faster. When it says done, eject the card safely and put it back in the T-Deck.</li>
     <li><b>Stop</b> any time; sending again carries on where it stopped. Files already on the card are not sent again.</li>
     <li>By hand: unpack each .tar file at the top of the card (it makes the folder <code>ratdeckpro/packs3</code>).</li>
@@ -641,8 +641,9 @@ function crc32(b) { let c = 0xFFFFFFFF; for (let i = 0; i < b.length; i++) c = C
 const S = { stop: false, busy: false };
 const $ = id => document.getElementById(id);
 // how fast sending went last time on this computer (bytes/s); first guesses until measured:
-// USB 75 KB/s (179C, 2026-12-04), a card reader 15 MB/s (typical, not measured here)
-const RATE_GUESS = { usb: 75e3, card: 15e6 };
+// USB 400 KB/s (sdtar, 179C 2026-12-05: 413 KB/s for the world file; older firmware ~75 KB/s),
+// a card reader 15 MB/s (typical, not measured here)
+const RATE_GUESS = { usb: 400e3, card: 15e6 };
 function rateOf(k) { try { const v = +localStorage.getItem("rsRate_" + k); if (v > 0) return [v, true]; } catch (e) {} return [RATE_GUESS[k], false]; }
 function saveRate(k, v) { try { localStorage.setItem("rsRate_" + k, String(Math.round(v))); } catch (e) {} }
 function dur(sec) {
@@ -729,6 +730,24 @@ async function sendAll(writeMember, label) {
       }
       const f = await next;
       next = k + 1 < todo.length ? fetchOf(k + 1) : null;
+      if (writeMember.tar && writeMember.tarOk !== false) {      // new firmware: the T-Deck unpacks it
+        const resume = memo(keyOf(t)) !== 0;                     // a try before: keep what is there
+        memo(keyOf(t), 1);
+        const r = await writeMember.tar(f, n => { done += n; show(t.name); }, resume);
+        if (r !== "unsupported") {
+          memo(keyOf(t), -1);
+          if (ONCARD) ONCARD.set(t.name, "all");
+          done = start + t.size;
+          const secs = (performance.now() - t0) / 1000;
+          if (secs > 20 && done > 2e6) saveRate(label === "sent" ? "usb" : "card", done / secs);
+          show("");
+          slog(t.name + " done (" + r + ")");
+          continue;
+        }
+        writeMember.tarOk = false;
+        memo(keyOf(t), 0);
+        slog("This T-Deck has older firmware: sending file by file (slower). A firmware update makes it several times faster.");
+      }
       const ms = [];
       for await (const m of tarMembers(f)) if (m.name.startsWith("ratdeckpro/")) ms.push(m);
       const from = Math.min(memo(keyOf(t)), ms.length);
@@ -789,7 +808,7 @@ function usbWriter(port) {
       wake = null;
     }
   };
-  const cmd = async s => { lines = []; await writer.write(enc.encode(s + "\n")); };
+  const cmd = async s => { lines = []; await writer.write(enc.encode("\n" + s + "\n")); };   // \n first: ends any fragment
   const w = async (file, m, step) => {
     const rel = m.name.slice(10);                        // "/packs3/12/..." (under /ratdeckpro)
     for (let off = 0; off < m.size || (m.size === 0 && off === 0);) {
@@ -817,6 +836,50 @@ function usbWriter(port) {
       }
       if (!ok) throw new Error("could not write " + rel + " at " + off);
       off += n; step(n);
+    }
+  };
+  // A whole .tar in one go ("sdtar", firmware of 2026-12-05 on): 64 KB frames, up to <window> unanswered.
+  // Returns "unsupported" when the firmware does not know the command; throws on errors.
+  w.tar = async (file, step, resume) => {
+    await cmd("sdtar" + (resume ? " skip" : ""));
+    const r = await waitFor(/\[SDTAR\] (ready (\d+) (\d+)|err.*)|\[CMD\] (locked|t:)/, 6000);
+    if (!r) throw new Error("no answer from the T-Deck to sdtar");
+    if (r[4] === "t:") return "unsupported";                    // old firmware: its command list
+    if (r[4] === "locked") throw new Error("the T-Deck is locked: unlock it on its screen, then send again");
+    if (!r[2]) throw new Error("the T-Deck says: " + r[1]);
+    const chunk = +r[2], win = +r[3];
+    const sizes = [];                                            // frames sent, not answered yet
+    let off = 0;
+    const answer = async () => {
+      const a = await waitFor(/\[SDTAR\] (got \d+|err.*|done.*)/, 30000);
+      if (!a) throw new Error("the T-Deck stopped answering (sdtar)");
+      if (a[1].startsWith("err")) throw new Error("the T-Deck says: " + a[1].replace(/^err /, ""));
+      if (a[1].startsWith("got")) step(sizes.shift());
+      return a[1];
+    };
+    for (;;) {
+      if (S.stop) {                                              // an early end: the T-Deck drops the half file
+        const end = new Uint8Array(8);
+        await writer.write(end).catch(() => {});
+        throw new Error("stopped");
+      }
+      const n = Math.min(chunk, file.size - off);
+      const data = n > 0 ? new Uint8Array(await file.slice(off, off + n).arrayBuffer()) : new Uint8Array(0);
+      const frame = new Uint8Array(8 + data.length);
+      const dv = new DataView(frame.buffer);
+      dv.setUint32(0, data.length, true);
+      dv.setUint32(4, crc32(data), true);
+      frame.set(data, 8);
+      await writer.write(frame);
+      if (!data.length) break;
+      sizes.push(data.length);
+      off += data.length;
+      while (sizes.length >= win) await answer();
+    }
+    while (sizes.length) await answer();
+    for (;;) {                                                   // the end frame's answer
+      const a = await answer();
+      if (a.startsWith("done")) { const m = a.match(/done (\d+) (\d+)/); return m ? m[1] + " written, " + m[2] + " were there" : a; }
     }
   };
   w.opened = false;

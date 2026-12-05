@@ -42,6 +42,7 @@
 #include <driver/gpio.h>
 #include <driver/rtc_io.h>
 #include <esp_sleep.h>
+#include <hal/usb_serial_jtag_ll.h>     // sdtar: reads the USB FIFO itself while a transfer runs
 #endif
 #include <LittleFS.h>
 
@@ -20528,6 +20529,416 @@ bool sdputPoll() {
     return g_putActive;
 }
 
+// ---- sdtar: a .tar file streamed onto the card over USB, unpacked here (docs/maps/picker.html,
+// tools/maptiles/push_tar.py). Much faster than sdput (2026-12-05, owner: "do all 5"):
+//  1. each file stays open from its first byte to its last (sdput opened, appended, closed per 16 KB);
+//  2. 16 KB chunks answered as soon as they are in memory, not after the card write;
+//  3. no waiting for the card: a task moves the USB bytes into a 512 KB PSRAM ring while the
+//     loop writes the card;
+//  4. whole .tar files: one command for the hundreds of packs in one;
+//  5. while it runs the loop only keeps the radio going (no map, no screen updates, no sleep).
+// "sdtar [skip]"  ->  "[SDTAR] ready 16384 2", then frames: <u32 LE length><u32 LE crc32><data>;
+// the reader answers each "[SDTAR] got <n>" once it is whole in the ring, and the PC keeps at most
+// <window> frames unanswered. That is the flow control: USB Serial/JTAG has none (its ISR drops bytes
+// once the 17 KB queue is full, 2026-12-05: crc errors with 4 x 64 KB under way), so no more than one
+// 16 KB frame may be on the way. A length-0 frame ends it: "[SDTAR] done <files> <skipped> <bytes>"
+// once the ring is on the card. Any error ends it: "[SDTAR] err <why>" (a half-written file is
+// removed; send the .tar again with "skip": files already there with the right size are skipped).
+// Card writes hold the shared SPI lock (the e-ink and the radio use the same bus).
+// The reader task lives only while a transfer runs (its stack is internal RAM, which WiFi needs).
+// Only members under ratdeckpro/ are written, no "..". USB console only.
+extern bool g_fromNet;
+void handleSerialLine(char* p);
+namespace sdtar {
+constexpr size_t kChunk = 16384, kRing = 512 * 1024;
+constexpr int kWindow = 2;           // with the FIFO read directly the hardware holds the PC back:
+                                     // 1, 2, 4 or 8 under way all gave ~410 KB/s (179C, 2026-12-05)
+uint8_t* g_ring = nullptr;                   // filled by the reader (task), emptied by poll()
+uint8_t* g_frame = nullptr;
+volatile uint32_t g_in = 0, g_out = 0;       // bytes put in / taken out (free-running)
+volatile uint32_t g_reads = 0, g_lastRead = 0; // reader task: Serial.read calls, millis() of the last one
+uint32_t g_scanAt = 0, g_got = 0;            // the next frame header's position in the stream; frames whole
+volatile uint32_t g_kickUntil = 0;           // see readerTask
+volatile bool g_on = false;
+bool g_skip = false;
+uint32_t g_drainAt = 0;                      // after an error: chunks still under way are thrown away
+uint32_t g_endAt = 0;                        // the last .tar ended: the normal screen comes back a bit later
+uint32_t g_lastAt = 0, g_frames = 0, g_files = 0, g_skipped = 0, g_t0 = 0, g_shownAt = 0;
+uint64_t g_bytes = 0;
+// the tar reader
+enum St : uint8_t { HDR, DATA, LONGNAME, PAD };
+St g_st = HDR;
+uint8_t g_hdr[512];
+size_t g_hdrGot = 0;
+uint64_t g_left = 0;                         // bytes of the member still to come
+uint32_t g_pad = 0;
+bool g_write = false;                        // this member is written (else read past)
+char g_long[160] = "";
+size_t g_longGot = 0;
+char g_path[112] = "", g_lastDir[112] = "";
+File g_f;
+
+uint32_t crcTab[256];
+uint32_t crc(const uint8_t* d, size_t n) {
+    if (!crcTab[1]) for (uint32_t i = 0; i < 256; i++) { uint32_t c = i; for (int k = 0; k < 8; k++) c = (c >> 1) ^ (0xEDB88320u & (0u - (c & 1u))); crcTab[i] = c; }
+    uint32_t c = 0xFFFFFFFFu;
+    for (size_t i = 0; i < n; i++) c = crcTab[(c ^ d[i]) & 255] ^ (c >> 8);
+    return ~c;
+}
+
+uint8_t at(uint32_t pos) { return g_ring[pos % kRing]; }
+
+// Frames that are now whole in the ring: answered "got", so the PC sends the next one.
+void scanGot() {
+    for (;;) {
+        if (g_in - g_scanAt < 8) return;
+        const uint32_t len = at(g_scanAt) | at(g_scanAt + 1) << 8 | at(g_scanAt + 2) << 16 | (uint32_t)at(g_scanAt + 3) << 24;
+        if (len > kChunk) return;                   // poll() reports it
+        if (g_in - g_scanAt < 8 + len) return;
+        g_scanAt += 8 + len;
+        g_got++;
+        if (len) { Serial.printf("[SDTAR] got %lu\n", (unsigned long)g_got); g_kickUntil = millis() + 300; }
+    }
+}
+
+#if !defined(SIMULATOR)
+TaskHandle_t g_task = nullptr;
+// USB -> ring, so the PC never waits for the card. HWCDC's own receive path (arduino-esp32 2.0.x)
+// moves every byte through a FreeRTOS queue inside the interrupt: ~230 KB/s at most (2026-12-05,
+// measured on 179C). While a transfer runs this task masks that interrupt and reads the USB
+// Serial/JTAG FIFO itself, 64 bytes at a time; when the FIFO is full the hardware NAKs, so the
+// PC simply waits (nothing is lost). It runs on core 0 (the loop and the card are on core 1) and
+// sleeps one tick every 8 ms so core 0's idle task (task watchdog) gets its turn.
+void readerTask(void*) {
+    usb_serial_jtag_ll_disable_intr_mask(USB_SERIAL_JTAG_INTR_SERIAL_OUT_RECV_PKT);
+    uint8_t tmp[64];
+    uint32_t slice = millis();
+    while (g_on) {
+        const uint32_t used = g_in - g_out;
+        bool moved = false;
+        if (used + 64 <= kRing) {
+            int avail = Serial.available();          // what came before the switch, still in HWCDC's queue
+            if (avail > 0) {
+                size_t n = (size_t)avail, upto = kRing - (g_in % kRing);
+                if (n > kRing - used) n = kRing - used;
+                if (n > upto) n = upto;
+                const size_t got = Serial.read(g_ring + (g_in % kRing), n);
+                __sync_synchronize();                // the bytes before the count (the loop is on the other core)
+                g_in += got;
+                moved = true;
+            } else if (usb_serial_jtag_ll_rxfifo_data_available()) {
+                const uint32_t n = usb_serial_jtag_ll_read_rxfifo(tmp, sizeof(tmp));
+                const size_t at = g_in % kRing, first = n < kRing - at ? n : kRing - at;
+                memcpy(g_ring + at, tmp, first);
+                if (n > first) memcpy(g_ring, tmp + first, n - first);
+                __sync_synchronize();
+                g_in += n;
+                moved = n > 0;
+            }
+        }
+        if (moved) {
+            g_reads++;
+            g_lastRead = millis();
+            scanGot();
+        } else if (g_kickUntil && (int32_t)(g_kickUntil - millis()) > 0) {
+            // HWCDC can leave a short answer in its TX ring: when the IN_EMPTY interrupt comes while
+            // the FIFO is not writable it is cleared and not armed again, so "got" waited for the
+            // next print (seconds; 2026-12-05 on 179C). flush() arms it again.
+            Serial.flush();
+        }
+        if (millis() - slice >= 8 || (!moved && used + 64 > kRing)) { vTaskDelay(1); slice = millis(); }
+    }
+    usb_serial_jtag_ll_clr_intsts_mask(USB_SERIAL_JTAG_INTR_SERIAL_OUT_RECV_PKT);
+    usb_serial_jtag_ll_ena_intr_mask(USB_SERIAL_JTAG_INTR_SERIAL_OUT_RECV_PKT);   // HWCDC reads again
+    g_task = nullptr;                          // its stack goes back to the heap
+    vTaskDelete(nullptr);
+}
+#endif
+
+void take(uint8_t* dst, size_t n) {          // n bytes out of the ring (they are there)
+    const size_t at = g_out % kRing, first = n < kRing - at ? n : kRing - at;
+    memcpy(dst, g_ring + at, first);
+    if (n > first) memcpy(dst + first, g_ring, n - first);
+    g_out += n;
+}
+void peek(uint8_t* dst, size_t n) {
+    const size_t at = g_out % kRing, first = n < kRing - at ? n : kRing - at;
+    memcpy(dst, g_ring + at, first);
+    if (n > first) memcpy(dst + first, g_ring, n - first);
+}
+
+void screen(bool force) {
+    if (!force && millis() - g_shownAt < 30000) return;   // e-ink: every 30 s at most
+    g_shownAt = millis();
+    char l2[48], l3[48];
+    const uint32_t s = (millis() - g_t0) / 1000;
+    snprintf(l2, sizeof(l2), "%lu files, %lu MB", (unsigned long)(g_files + g_skipped), (unsigned long)(g_bytes >> 20));
+    snprintf(l3, sizeof(l3), s ? "%lu KB/s - keep the cable in" : "Keep the cable in", (unsigned long)(g_bytes / 1024 / (s ? s : 1)));
+    sysScreen("Receiving maps", "Over USB (map picker)", l2, l3);
+}
+
+void finish(const char* err) {               // err == nullptr: done
+    if (g_f) {
+        {
+            SharedSPILock bus;
+            g_f.close();
+        }
+        if (err && g_path[0]) g_sdStore.remove(g_path);    // half a file: away
+    }
+    g_on = false;
+    g_drainAt = millis() | 1;                   // after the end too: a sender that goes on is not a typist
+    if (err) Serial.printf("[SDTAR] err %s\n", err);
+    if (err) {                                  // what the link looked like (tests)
+        uint8_t h[8] = {0};
+        const uint32_t have = g_in - g_out;
+        if (have >= 8) peek(h, 8);
+        Serial.printf("[SDTAR] in %lu out %lu have %lu frame %lu reads %lu last %lums ago usb-waiting %d\n",
+                      (unsigned long)g_in, (unsigned long)g_out, (unsigned long)have,
+                      (unsigned long)(h[0] | h[1] << 8 | h[2] << 16 | (uint32_t)h[3] << 24), (unsigned long)g_reads,
+                      (unsigned long)(millis() - g_lastRead), Serial.available());
+    }
+    else Serial.printf("[SDTAR] done %lu %lu %llu\n", (unsigned long)g_files, (unsigned long)g_skipped, (unsigned long long)g_bytes);
+    Serial.printf("[SDTAR] %lu frames, %lu KB/s\n", (unsigned long)g_frames,
+                  (unsigned long)(g_bytes / 1024 / ((millis() - g_t0) / 1000 + 1)));
+    g_endAt = millis() | 1;                     // the picker sends the next .tar within seconds: keep the screen
+}
+
+uint64_t octal(const uint8_t* p, size_t n) {
+    uint64_t v = 0;
+    for (size_t i = 0; i < n && p[i]; i++) if (p[i] >= '0' && p[i] <= '7') v = v * 8 + (p[i] - '0');
+    return v;
+}
+
+// A header is in g_hdr: decide what to do with the member. false = error (already reported).
+bool header() {
+    bool zero = true;
+    for (uint8_t b : g_hdr) if (b) { zero = false; break; }
+    if (zero) { g_st = HDR; return true; }                // end blocks: wait for the end frame
+    const uint64_t size = octal(g_hdr + 124, 12);
+    const char type = (char)(g_hdr[156] ? g_hdr[156] : '0');
+    g_left = size;
+    g_pad = (uint32_t)((512 - size % 512) % 512);
+    if (type == 'L') {                                    // GNU long name: the next member's name
+        g_longGot = 0;
+        g_st = size ? LONGNAME : HDR;
+        return true;
+    }
+    char name[160];
+    if (g_long[0]) { snprintf(name, sizeof(name), "%s", g_long); g_long[0] = 0; }
+    else {
+        char n[101], pre[156];
+        memcpy(n, g_hdr, 100); n[100] = 0;
+        memcpy(pre, g_hdr + 345, 155); pre[155] = 0;
+        const bool ustar = !memcmp(g_hdr + 257, "ustar", 5) && g_hdr[263] == '0';
+        if (ustar && pre[0]) snprintf(name, sizeof(name), "%s/%s", pre, n); else snprintf(name, sizeof(name), "%s", n);
+    }
+    g_write = false;
+    g_st = size ? DATA : (g_pad ? PAD : HDR);
+    if (type != '0') return true;                          // folders, pax headers ...: read past
+    if (strncmp(name, "ratdeckpro/", 11) || strstr(name, "..") || strstr(name, "//") || strlen(name) > 90) return true;
+    for (const char* c = name; *c; c++)                    // map packs: plain names only (a damaged
+        if (!isalnum((unsigned char)*c) && !strchr("._-/", *c)) return true;   // .tar may hold anything)
+    snprintf(g_path, sizeof(g_path), "%s%s", SD_PATH_ROOT, name + 10);
+    if (g_skip) {                                         // after a stop: keep what is there
+        File o = g_sdStore.openFile(g_path, "r");
+        const bool same = o && (uint64_t)o.size() == size;
+        if (o) o.close();
+        if (same) { g_skipped++; g_bytes += size; return true; }
+    }
+    char dir[112];
+    snprintf(dir, sizeof(dir), "%s", g_path);
+    if (char* sl = strrchr(dir, '/')) *sl = 0;
+    if (strcmp(dir, g_lastDir) != 0) {
+        if (!g_sdStore.ensureDir(dir)) { finish("mkdir"); return false; }
+        snprintf(g_lastDir, sizeof(g_lastDir), "%s", dir);
+    }
+    g_f = g_sdStore.openFile(g_path, FILE_WRITE);
+    if (!g_f) { finish("open"); return false; }
+    g_write = true;
+    if (!size) { { SharedSPILock bus; g_f.close(); } g_files++; g_write = false; }
+    return true;
+}
+
+// Run the tar reader over one checked frame. false = error (reported).
+bool feed(const uint8_t* d, size_t n) {
+    while (n) {
+        switch (g_st) {
+        case HDR: {
+            const size_t k = n < 512 - g_hdrGot ? n : 512 - g_hdrGot;
+            memcpy(g_hdr + g_hdrGot, d, k);
+            g_hdrGot += k; d += k; n -= k;
+            if (g_hdrGot == 512) { g_hdrGot = 0; if (!header()) return false; }
+            break;
+        }
+        case LONGNAME: {
+            const size_t k = (uint64_t)n < g_left ? n : (size_t)g_left;
+            for (size_t i = 0; i < k; i++) if (g_longGot + 1 < sizeof(g_long)) g_long[g_longGot++] = (char)d[i];
+            g_long[g_longGot] = 0;
+            g_left -= k; d += k; n -= k;
+            if (!g_left) g_st = g_pad ? PAD : HDR;
+            break;
+        }
+        case DATA: {
+            const size_t k = (uint64_t)n < g_left ? n : (size_t)g_left;
+            if (g_write) {
+                size_t wr;
+                {
+                    SharedSPILock bus;                      // the e-ink and the radio share the bus
+                    wr = g_f.write(d, k);
+                }
+                if (wr != k) {                              // once more after a pause (a busy card)
+                    delay(50);
+                    SharedSPILock bus;
+                    errno = 0;
+                    const size_t wr2 = g_f.write(d + wr, k - wr);
+                    if (wr + wr2 != k) {
+                        char why[96];
+                        snprintf(why, sizeof(why), "write: %u of %u bytes at %u in %s, errno %d", (unsigned)(wr + wr2),
+                                 (unsigned)k, (unsigned)g_f.position(), g_path, errno);
+                        finish(why);
+                        return false;
+                    }
+                    Serial.printf("[SDTAR] note: a write needed a 2nd try (%u of %u first)\n", (unsigned)wr, (unsigned)k);
+                }
+                g_bytes += k;
+            }
+            g_left -= k; d += k; n -= k;
+            if (!g_left) {
+                if (g_write) {
+                    { SharedSPILock bus; g_f.close(); }
+                    g_files++; g_write = false; g_path[0] = 0;
+                }
+                g_st = g_pad ? PAD : HDR;
+            }
+            break;
+        }
+        case PAD: {
+            const size_t k = n < g_pad ? n : g_pad;
+            g_pad -= (uint32_t)k; d += k; n -= k;
+            if (!g_pad) g_st = HDR;
+            break;
+        }
+        }
+    }
+    return true;
+}
+
+void start(const char* args) {
+    if (g_fromNet) { Serial.println("[SDTAR] err USB console only"); return; }
+    if (g_on) { Serial.println("[SDTAR] err busy"); return; }
+    if (!sdMount()) { Serial.println("[SDTAR] err no SD card"); return; }
+    if (!g_ring) {
+#if !defined(SIMULATOR)
+        g_ring = (uint8_t*)heap_caps_malloc(kRing, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+        g_frame = (uint8_t*)heap_caps_malloc(kChunk, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+#else
+        g_ring = (uint8_t*)malloc(kRing);
+        g_frame = (uint8_t*)malloc(kChunk);
+#endif
+        if (!g_ring || !g_frame) { Serial.println("[SDTAR] err no memory"); return; }
+    }
+    mapReadDone();                              // the map may hold a pack open
+    g_skip = args && strstr(args, "skip");
+#if !defined(SIMULATOR)
+    for (const uint32_t w0 = millis(); g_task && millis() - w0 < 500;) delay(5);   // the last one's reader ends
+    if (g_task) { Serial.println("[SDTAR] err busy"); return; }
+#endif
+    g_in = g_out = 0;
+    g_scanAt = g_got = 0;
+    g_reads = 0;
+    g_frames = g_files = g_skipped = 0;
+    g_bytes = 0;
+    g_st = HDR; g_hdrGot = 0; g_long[0] = 0; g_lastDir[0] = 0; g_path[0] = 0; g_write = false;
+    g_t0 = g_lastAt = millis();
+    Serial.printf("[SDTAR] ready %u %d\n", (unsigned)kChunk, kWindow);
+    Serial.flush();
+    g_on = true;
+#if !defined(SIMULATOR)
+    if (xTaskCreatePinnedToCore(readerTask, "sdtarRx", 3072, nullptr, 2, &g_task, 0) != pdPASS) {
+        g_task = nullptr;
+        finish("no memory for the reader");
+        return;
+    }
+#endif
+    g_endAt = 0;
+    screen(!g_shownAt || millis() - g_shownAt > 30000);     // already showing from the last .tar: leave it
+}
+
+bool active() { return g_on; }
+
+// After an error the PC may still have chunks under way: they must not reach the command line.
+// Everything is thrown away until the USB line has been quiet for 1.5 s. true = still draining.
+bool drain() {
+    // (signed: g_endAt / g_drainAt are millis() | 1, which can lie 1 ms ahead; unsigned "now - then"
+    // then wrapped to ~4e9 and the drain ended at once, half the time: found by sdtar_fuzz.py)
+    if (g_endAt && (int32_t)(millis() - g_endAt) > 4000) {  // no next .tar: back to the normal screen
+        g_endAt = 0;
+        g_shownAt = 0;
+        g_fullRefreshReq = true;
+        requestRedraw();
+    }
+    if (!g_drainAt) return false;
+    // A clean line that starts a new transfer or checks the card (the sender going on right away)
+    // ends the drain and runs; everything else is thrown away.
+    static char ln[120];
+    static size_t n = 0;
+    static bool junk = false;
+    while (Serial.available()) {
+        const int c = Serial.read();
+        g_drainAt = millis() | 1;
+        if (c == '\n' || c == '\r') {
+            ln[n] = 0;
+            // what the senders send right after a transfer (the next .tar, a check of the card)
+            const bool start = !junk && n && (!strcmp(ln, "sdinfo") || !strcmp(ln, "id") || !strcmp(ln, "sdtar") ||
+                                              !strcmp(ln, "sdtar skip") || !strncmp(ln, "sdlsa /", 7) ||
+                                              !strncmp(ln, "sdget /", 7) || !strncmp(ln, "sdrm /", 6));
+            n = 0; junk = false;
+            if (start) { g_drainAt = 0; handleSerialLine(ln); return true; }
+        } else if (c >= 32 && c < 127 && n + 1 < sizeof(ln)) {
+            ln[n++] = (char)c;
+        } else {
+            junk = true;
+        }
+    }
+    if ((int32_t)(millis() - g_drainAt) > 1500) { g_drainAt = 0; n = 0; junk = false; return false; }
+    return true;
+}
+
+// From loop() while active: whole frames out of the ring, onto the card. Works ~40 ms at most.
+void poll() {
+    if (!g_on) return;
+#if defined(SIMULATOR)
+    while (Serial.available() && g_in - g_out < kRing) { const int b = Serial.read(); if (b < 0) break; g_ring[g_in % kRing] = (uint8_t)b; g_in++; }
+    scanGot();
+#endif
+    const uint32_t t0 = millis();
+    while (g_on && millis() - t0 < 40) {
+        const uint32_t have = g_in - g_out;
+        if (have < 8) break;
+        uint8_t h[8];
+        peek(h, 8);
+        const uint32_t len = h[0] | h[1] << 8 | h[2] << 16 | (uint32_t)h[3] << 24;
+        const uint32_t want = h[4] | h[5] << 8 | h[6] << 16 | (uint32_t)h[7] << 24;
+        if (len > kChunk) { finish("bad frame"); return; }
+        if (have < 8 + len) break;
+        g_out += 8;
+        take(g_frame, len);
+        g_lastAt = millis();
+        if (!len) {                                 // the end
+            if (g_st != HDR || g_hdrGot) finish("the .tar ended early"); else finish(nullptr);
+            return;
+        }
+        if (crc(g_frame, len) != want) { finish("crc"); return; }
+        handheld::storage::StorageLease lease(false);   // the storage worker keeps off the card
+        for (const uint32_t w0 = millis(); !lease.tryAcquire() && millis() - w0 < 3000;) delay(2);
+        if (!feed(g_frame, len)) return;
+        g_frames++;
+    }
+    if (g_on && millis() - g_lastAt > 10000) { finish("timeout (no data for 10 s)"); return; }
+    if (g_on) screen(false);
+}
+}  // namespace sdtar
+
 // ---- sdb: file copy to the SD card as text lines (works over the WiFi remote console) ----
 // "sdb <offset> <crc32 hex> </path under ratdeckpro> <base64>": one piece of a file per
 // console line (about 90 bytes; tools/sdcard/push_wifi.py). Offset 0 writes the file anew,
@@ -21740,6 +22151,8 @@ void handleSerialLine(char* p) {
         ashareSave();
         Serial.printf("[LOC] auto-share every %d min, %s\n", mins, shareWhatName(g_ashare[i].what));
         requestRedraw();
+    } else if (!strcmp(p, "sdtar") || !strncmp(p, "sdtar ", 6)) {
+        sdtar::start(p + 5);
     } else if (!strncmp(p, "sdput ", 6)) {
         sdputStart(p + 6);
     } else if (!strncmp(p, "sdb ", 4)) {
@@ -22356,6 +22769,7 @@ void handleSerialLine(char* p) {
     } else if (!strcmp(p, "FORMAT")) {
         Serial.println(recoverCorruptLittleFS() ? "[FLASH] formatted - reboot now" : "[FLASH] format failed");
     } else {
+        Serial.printf("[CMD] unknown \"%.32s\"\n", p);
         Serial.println("[CMD] t:<msg> a h i c p s d g gp gr pw pm<0-3> pset bench<s> blog<0|1> usbsleep<s> rxdc<0|2-8> dctcxo<ms> fe<0|1> ev txp<dBm> msg id name energy rl sleeptest L FORMAT");
     }
 }
@@ -22386,7 +22800,13 @@ void pollSerial() {
     pollNetConsole();
     static char line[180];
     static size_t len = 0;
+    if (sdtar::active()) { sdtar::poll(); return; }     // the USB bytes are the .tar's now
+    if (sdtar::drain()) return;
     if (sdputPoll()) return;
+    // A line with a byte that no one types (control or binary) is thrown away whole: binary data
+    // that reaches the console (a sender that went on after an sdtar error, a wrong tool on the
+    // port) must not run as commands (2026-12-05: the sdtar fuzz test produced such lines).
+    static bool junk = false;
     for (;;) {
         int ci = -1;
         if (Serial.available()) {
@@ -22398,12 +22818,16 @@ void pollSerial() {
         if (ci < 0) break;
         char c = (char)ci;
         if (c == '\r' || c == '\n') {
+            if (junk) { junk = false; len = 0; continue; }
             if (!len) continue;
             line[len] = 0;
             len = 0;
             handleSerialLine(line);
-        } else if (c >= 32 && c < 127 && len + 1 < sizeof(line)) {
-            line[len++] = c;
+            if (sdtar::active()) return;                // "sdtar": what follows is binary
+        } else if (c >= 32 && c < 127) {
+            if (len + 1 < sizeof(line)) line[len++] = c;
+        } else if (c != '\t') {
+            junk = true;
         }
     }
 }
@@ -23389,6 +23813,16 @@ void slowNote(const char* name, uint32_t ms) {
 #define SLOW_STEP(name, call) do { const uint32_t t_ = millis(); call; const uint32_t d_ = millis() - t_; if (d_ > 200) slowNote(name, d_); } while (0)
 
 void loop() {
+    // Receiving maps over USB (sdtar): mostly the transfer; the rest of the loop every 250 ms so
+    // WiFi, the mesh and the relay stay up. No drawing (the e-ink shares the card's bus), no sleep.
+    static uint32_t s_tarFullAt = 0;
+    if (sdtar::active() && millis() - s_tarFullAt < 250) {
+        pumpOnce();
+        pollSerial();
+        delay(0);
+        return;
+    }
+    s_tarFullAt = millis();
     SLOW_STEP("keys", processKeys());   // input first: lowest latency to the next render
     sideButtonTick();
     SLOW_STEP("soak", soakTick());
@@ -23456,7 +23890,7 @@ void loop() {
     SLOW_STEP("watchIdle", watchIdle());
     SLOW_STEP("powerTick", powerTick());
 
-    if (!g_idleActive) {
+    if (!g_idleActive && !sdtar::active()) {
         const bool debounced = g_redrawAt && (int32_t)(millis() - g_redrawAt) >= 0;
         if (g_redraw || debounced) {
             processKeys();  // fold any just-arrived keys into this frame
@@ -23464,7 +23898,8 @@ void loop() {
         }
     }
     SLOW_STEP("mirrorTick", mirrorTick());
-    powerIdle();            // (sleeps on purpose: not timed)
+    if (sdtar::active()) delay(1);
+    else powerIdle();       // (sleeps on purpose: not timed)
 }
 
 }  // namespace standalone
