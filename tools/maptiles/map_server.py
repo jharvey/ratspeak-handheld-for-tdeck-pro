@@ -11,6 +11,7 @@ plan's member list (files.tsv from ia_layout.py plan).
 
     GET /local/files.json        {"tars": [names this copy has]}
     GET /local/tar/<name>        that .tar, streamed
+    POST /local/members          ["name", ...] -> {name: [the packs in it]}: the page checks a card
 
 Listens on localhost only.
 """
@@ -79,6 +80,23 @@ class Handler(http.server.SimpleHTTPRequestHandler):
                 pass
             return
         super().do_GET()
+
+    def do_POST(self):
+        # POST /local/members  ["z14_N40W080_10x10.tar", ...]  ->  {name: ["ratdeckpro/packs3/...", ...]}
+        if urllib.parse.urlparse(self.path).path != "/local/members":
+            self.send_error(404)
+            return
+        try:
+            names = json.loads(self.rfile.read(int(self.headers.get("Content-Length", "0") or 0)) or b"[]")
+        except ValueError:
+            self.send_error(400, "bad json")
+            return
+        body = json.dumps({n: [rel for _, rel in self.tars[n]] for n in names if n in self.tars}).encode()
+        self.send_response(200)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
 
 
 def main():

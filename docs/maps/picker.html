@@ -47,6 +47,13 @@
   .plan th.n { text-align:right; }
   .plan input { padding:3px 6px; }
   .over { color:var(--sel); }
+  .note { font-size:13px; margin:8px 0; padding:6px 8px; border-left:3px solid var(--accent); background:var(--bg); }
+  dialog#help { max-width:680px; width:calc(100% - 32px); max-height:85vh; border:1px solid var(--line); border-radius:10px; background:var(--panel); color:var(--ink); padding:0; }
+  dialog#help::backdrop { background:rgba(0,0,0,.4); }
+  #help .hd { position:sticky; top:0; display:flex; justify-content:space-between; align-items:center; padding:10px 16px; background:var(--panel); border-bottom:1px solid var(--line); }
+  #help .bd { padding:4px 18px 16px; font-size:14px; }
+  #help h3 { font-size:15px; margin:16px 0 4px; }
+  #help li { margin:3px 0; }
   .sw { display:inline-block; width:12px; height:12px; border-radius:3px; margin:0 4px; vertical-align:-1px; }
   .edits { color:var(--accent); }
   .editbar { margin:6px 0; padding:8px; border:1px solid var(--accent); border-radius:6px; font-size:13px; }
@@ -65,6 +72,7 @@
 </head>
 <body>
 <header>
+  <button id="helpBtn" class="primary" style="float:right">Help</button>
   <h1>RatSpeak Map Picker</h1>
   <p>1 choose an area &rarr; 2 check the files and their size &rarr; 3 put them on the T-Deck Pro's SD card.</p>
 </header>
@@ -105,6 +113,11 @@
 
   <h2 class="step"><b>2</b> The files</h2>
   <div id="summary">Nothing selected yet.</div>
+  <div id="checkBox" hidden>
+    <div class="row" style="margin-top:6px"><span class="hint" style="flex:0 0 auto">What's on the card already?</span></div>
+    <div class="row" style="margin-top:4px"><button id="checkUsb">Check the T-Deck (USB)</button><button id="checkCard">Check an SD card here</button></div>
+    <div id="checkInfo" class="hint" style="margin-top:4px">Then the map shows files already on the card light, new ones dark, and sending skips what is there.</div>
+  </div>
   <details class="more"><summary>List of files</summary><div class="filebox"><table id="files"></table></div></details>
 
   <h2 class="step"><b>3</b> Put them on the T-Deck</h2>
@@ -120,6 +133,7 @@
     </ol>
   </div>
   <div class="row" style="margin-top:6px"><button id="viaUsb" class="primary">Send over the USB cable</button><button id="viaCard">Write to an SD card in this computer</button></div>
+  <p class="note"><b>The T-Deck needs a microSD card in it</b> for these maps (FAT32; it can stay in while you send over USB). For a card reader, take the card out of the T-Deck first and put it back after.</p>
   <p class="hint" id="sendHint">USB: plug the T-Deck in, unlock it, pick its port (Windows "USB Serial Device", Linux "ttyACM"). A card reader is faster for big areas. Both need Chrome or Edge on a computer. You can also unpack each .tar yourself at the card's root.</p>
   <div id="sendBox" hidden>
     <progress id="sendBar" max="1" value="0"></progress>
@@ -130,6 +144,58 @@
 </section>
 <div id="map"></div>
 </main>
+<dialog id="help">
+  <div class="hd"><b>How to put maps on a RatSpeak T-Deck Pro</b><button id="helpClose">Close</button></div>
+  <div class="bd">
+  <h3>What this page does</h3>
+  <p>The T-Deck shows the whole world at low detail (zoom 1-7) with nothing added. For closer, more detailed maps it reads map files from its <b>microSD card</b>. This page picks which map files to put on the card, shows how much space they need, and copies them onto it.</p>
+
+  <h3>Before you start</h3>
+  <ul>
+    <li><b>A microSD card in the T-Deck.</b> Formatted as <b>FAT32</b>. Cards of 32 GB and smaller usually come that way. Bigger cards usually come as exFAT; Windows cannot make FAT32 on them by itself, so use a FAT32 formatting tool (this erases the card).</li>
+    <li><b>Chrome or Edge on a computer</b> (Windows, Mac or Linux). Phones and other browsers cannot send to the T-Deck.</li>
+    <li><b>The map files.</b> If this page runs from <code>tools/maptiles/map_server.py</code> (address <code>http://localhost:8765</code>), the files come from the computer's own map copy. Otherwise the page gives download links (archive.org and GitHub) and you choose the downloaded files.</li>
+  </ul>
+
+  <h3>Zoom levels</h3>
+  <p>Higher zoom = closer in and more detail, and each zoom level takes about 3-4 times the space of the one below for the same area. So give high zooms a short range around where you are, and low zooms a long one. Each zoom has its own colour on the map.</p>
+  <ul>
+    <li><b>3-9 world</b>: one file, 178 MB, the whole world. Always worth having.</li>
+    <li><b>10-14</b>: one file per 10 x 10 degree square, worldwide.</li>
+    <li><b>15-16</b>: one file per 1 x 1 degree square. Zoom 15 covers the USA so far; zoom 16 is still being built. The rest of the world follows.</li>
+  </ul>
+
+  <h3>1 - Choose the area</h3>
+  <ol>
+    <li>Click the map where you spend most time: that is the <b>centre</b>.</li>
+    <li>Type your card size and press <b>Fit my card</b>. The page fills the card (leaving 10% free for messages): each zoom reaches half as far as the one below. Or set a range per zoom yourself: miles, <b>all</b> (everywhere) or <b>off</b>.</li>
+    <li>Fine-tune: untick a zoom's box to hide it on the map; press its <b>Edit</b> button, then click tiles to add or remove them, or drag a rectangle for a whole region (starting on a chosen tile removes, elsewhere adds; dashed tiles can be added). <b>Done editing</b> lets you move the map again.</li>
+    <li>The total says which card size the plan needs and whether it fits your card. <b>Everything</b> shows the size of all maps there are.</li>
+  </ol>
+
+  <h3>2 - The files</h3>
+  <p>How many files and how much space. <b>Check the T-Deck (USB)</b> or <b>Check an SD card here</b> looks at what is on the card already: the map then shows those files <b>light</b> and the new ones <b>dark</b>, and sending skips what is there. Handy when you add to a card, or after a stop.</p>
+
+  <h3>3 - Put them on the T-Deck</h3>
+  <ul>
+    <li><b>Send over the USB cable</b>: plug the T-Deck into the computer, <b>unlock it</b> (no password prompt on screen), press the button and choose its port (Windows: "USB Serial Device (COMx)"; Linux: "ttyACM"). The card stays in the T-Deck. This is slow, up to a few hundred KB/s: fine for a few hundred MB, hours for many GB.</li>
+    <li><b>Write to an SD card in this computer</b>: switch the T-Deck off, take the card out, put it in the computer's card reader, press the button and choose the card itself (its top folder, not "ratdeckpro"). Much faster. When it says done, eject the card safely and put it back in the T-Deck.</li>
+    <li><b>Stop</b> any time; sending again carries on where it stopped. Files already on the card are not sent again.</li>
+    <li>By hand: unpack each .tar file at the top of the card (it makes the folder <code>ratdeckpro/packs3</code>).</li>
+  </ul>
+
+  <h3>If something goes wrong</h3>
+  <ul>
+    <li><b>"The T-Deck is locked"</b>: unlock it on its screen and send again.</li>
+    <li><b>"No SD card" / "not usable"</b>: the card is missing, not FAT32, or not seated. Check it in the T-Deck's Storage menu.</li>
+    <li><b>The port is not in the list, or "no answer"</b>: another program has the port open (a serial monitor, a flashing tool): close it. Try another cable: some only charge.</li>
+    <li><b>"Not enough space"</b>: lower some ranges or press Fit my card with the real card size.</li>
+    <li><b>The map does not show the new area</b>: restart the T-Deck, and zoom the T-Deck's map in to the level you added.</li>
+    <li><b>The page shows "Could not load catalog.json"</b>: open it from the web address (or map_server.py), not as a file on disk.</li>
+  </ul>
+  </div>
+</dialog>
+
 <script>
 "use strict";
 const ZOOMS = [["w", "3-9"], ["10", "10"], ["11", "11"], ["12", "12"], ["13", "13"], ["14", "14"], ["15", "15"], ["16", "16"]];
@@ -331,7 +397,12 @@ function update() {
       for (const f of PF) {
         if (f.z !== z) continue;
         const on = fsP.out.has(f.name);
-        if (on) L.rectangle([[f.la, f.lo], [f.la + f.size, f.lo + f.size]], { color: ZCOL[z], weight: EDIT === z ? 1.2 : 0.7, fillOpacity: EDIT === z ? 0.3 : 0.18, interactive: false }).addTo(layer);
+        if (on) {
+          const st = ONCARD && ONCARD.get(f.name);       // after a check: light = on the card, dark = new
+          const fo = st === "all" ? 0.05 : st === "part" ? 0.22 : ONCARD ? 0.4 : EDIT === z ? 0.3 : 0.18;
+          L.rectangle([[f.la, f.lo], [f.la + f.size, f.lo + f.size]], { color: ZCOL[z], opacity: st === "all" ? 0.45 : 1,
+            weight: EDIT === z ? 1.2 : 0.7, fillOpacity: fo, interactive: false }).addTo(layer);
+        }
         else if (EDIT === z) L.rectangle([[f.la, f.lo], [f.la + f.size, f.lo + f.size]], { color: ZCOL[z], weight: 1, dashArray: "3 4", fillOpacity: 0.02, interactive: false }).addTo(layer);
       }
     }
@@ -358,6 +429,14 @@ function update() {
     tr.insertCell().innerHTML = up ? '<a href="' + url(name, v) + '">' + name + "</a>" : '<span class="pending">' + name + " (not uploaded yet)</span>";
     const c = tr.insertCell(); c.className = "n"; c.textContent = fmt(v[1]);
   }
+  let cardNote = "";
+  if (ONCARD && fs.length) {
+    let nOn = 0, bOn = 0, nNew = 0, bNew = 0;
+    for (const [n, v] of fs) { if (ONCARD.get(n) === "all") { nOn++; bOn += v[1]; } else if (v[2] === 1) { nNew++; bNew += v[1]; } }
+    cardNote = "On the card already: " + nOn + " (" + fmt(bOn) + "). To send: " + nNew + " (" + fmt(bNew) + ")." +
+      (fs.some(([n]) => !ONCARD.has(n)) ? " (Some were not checked: check again.)" : "");
+  }
+  document.getElementById("checkInfo").textContent = cardNote || "Then the map shows files already on the card light, new ones dark, and sending skips what is there.";
   document.getElementById("summary").textContent = planOn && fs.length
     ? "Plan: " + fs.length + " file" + (fs.length === 1 ? "" : "s") + ", " + fmt(total) + (pending ? " (+" + pending + " not uploaded yet)" : "") + " on the card"
     : sel.size
@@ -558,12 +637,13 @@ function memo(key, v) {                                      // per-browser prog
 // The .tar files to put on: from this computer's map copy (map_server.py) when the page runs
 // from it, else the ones chosen in "Choose the downloaded .tar files". Each is read when its turn comes.
 let LOCAL = null;                                            // Set of names the local server has
+let ONCARD = null;                                           // after a check: name -> "all" | "part" | "none"
 function sources() {
   const chosen = [...$("tars").files].filter(f => /\.tar$/i.test(f.name));
   if (chosen.length)
     return chosen.sort((a, b) => a.name.localeCompare(b.name)).map(f => ({ name: f.name, size: f.size, get: async () => f }));
   if (!LOCAL) return [];
-  return files().filter(([n, v]) => v[2] === 1 && LOCAL.has(n)).map(([n, v]) => ({
+  return files().filter(([n, v]) => v[2] === 1 && LOCAL.has(n) && !(ONCARD && ONCARD.get(n) === "all")).map(([n, v]) => ({
     name: n, size: v[1],
     get: async progress => {                                 // progress(bytes so far) while the server packs it
       const r = await fetch("local/tar/" + encodeURIComponent(n));
@@ -584,6 +664,7 @@ function sources() {
 async function sendAll(writeMember, label) {
   if (S.busy) return;
   const src = sources();
+  if (!src.length && ONCARD && files().some(([n]) => ONCARD.get(n) === "all")) { alert("Everything chosen is on the card already."); return; }
   if (!src.length) {
     alert(LOCAL ? "Nothing chosen yet: choose an area in step 1 first."
                 : "First download the files (step 3.1), then choose the downloaded .tar files (step 3.2). Then send.");
@@ -636,12 +717,14 @@ async function sendAll(writeMember, label) {
         memo(keyOf(t), i + 1);
       }
       memo(keyOf(t), -1);
+      if (ONCARD) ONCARD.set(t.name, "all");
       done = start + t.size;                                 // the tar's own headers count too
       show("");
       slog(t.name + " done (" + ms.length + " packs)");
     }
     try { localStorage.removeItem("rsMapSent"); } catch (e) {}   // finished: the next send (another radio) starts fresh
     slog("All done: " + fmt(left) + " " + label + ". " + (writeMember.after || ""));
+    update();
   } catch (e) {
     if (S.stop) slog("Stopped. Send again to go on where it stopped.");
     else slog("Error: " + (e && e.message || e));
@@ -709,7 +792,7 @@ function usbWriter(port) {
       off += n; step(n);
     }
   };
-  w.prepare = async p => {
+  w.open = async () => {
     await port.open({ baudRate: 115200, bufferSize: 65536 });
     await port.setSignals({ dataTerminalReady: true, requestToSend: false }).catch(() => {});   // no reset
     reader = port.readable.getReader(); writer = port.writable.getWriter();
@@ -724,6 +807,24 @@ function usbWriter(port) {
     if (!m) throw new Error("the T-Deck's SD card is not usable: " + r[1]);
     const free = (+m[2] - +m[1]) * 1e6;
     slog("T-Deck card: " + fmt(free) + " free");
+    return free;
+  };
+  w.list = async dir => {                              // "sdlsa <dir>": Map name -> size (-1 = folder), null = no folder
+    await cmd("sdlsa " + dir);
+    const out = new Map();
+    for (;;) {
+      const r = await waitFor(/\[SDLS\] (.*)/, 8000);
+      if (!r) throw new Error("no answer listing " + dir);
+      const l = r[1];
+      if (/^cannot open/.test(l)) return null;
+      if (/^\d+ entries in /.test(l)) return out;
+      const d = l.match(/^<dir> (.+)$/), f = l.match(/^\s*(\d+) (.+)$/);
+      if (d) out.set(d[1].split("/").pop(), -1);
+      else if (f) out.set(f[2].split("/").pop(), +f[1]);
+    }
+  };
+  w.prepare = async p => {
+    const free = await w.open();
     const need = p.left * 1.03;                          // some cluster slack
     if (need > free - 100e6) throw new Error("not enough space on the card: needs about " + fmt(need) + ", " + fmt(free) + " free");
   };
@@ -765,11 +866,91 @@ function cardWriter(root) {
   return w;
 }
 
+// list a folder of a card in this computer: Map name -> size (-1 = folder), null = no folder
+function cardLister(root) {
+  return async dir => {
+    let d = root;
+    try { for (const part of dir.split("/").filter(Boolean)) d = await d.getDirectoryHandle(part); } catch (e) { return null; }
+    const out = new Map();
+    for await (const [name, h] of d.entries()) out.set(name, h.kind === "directory" ? -1 : (await h.getFile()).size);
+    return out;
+  };
+}
+// What of the plan is on the card: list the pack folders its files use (only those that exist)
+async function checkCard(list, label) {
+  if (S.busy) return;
+  const names = files().filter(([, v]) => v[2] === 1).map(([n]) => n);
+  if (!names.length) { alert("Nothing chosen yet: choose an area in step 1 first."); return; }
+  S.busy = true; S.stop = false;
+  $("sendBox").hidden = false; $("sendLog").value = "";
+  try {
+    slog("Checking " + names.length + " files against " + label + "...");
+    const mem = await (await fetch("local/members", { method: "POST", body: JSON.stringify(names) })).json();
+    const dirsOf = {};                                   // "14/1000" -> true
+    for (const n of names) for (const rel of mem[n] || []) dirsOf[rel.split("/").slice(2, 4).join("/")] = true;
+    const zs = [...new Set(Object.keys(dirsOf).map(d => d.split("/")[0]))];
+    const have = new Set(), xs = {};
+    for (const z of zs) {
+      const l = await list("/ratdeckpro/packs3/" + z);
+      xs[z] = new Set(l ? [...l.keys()] : []);
+    }
+    const todo = Object.keys(dirsOf).filter(d => { const [z, x] = d.split("/"); return xs[z].has(x); });
+    let k = 0;
+    for (const d of todo) {
+      if (S.stop) throw new Error("stopped");
+      $("sendState").textContent = "Looking at folder " + (++k) + " of " + todo.length + " (packs3/" + d + ")";
+      $("sendBar").value = k / todo.length;
+      const l = await list("/ratdeckpro/packs3/" + d);
+      if (l) for (const [n, sz] of l) if (sz > 0) have.add(d + "/" + n);
+    }
+    ONCARD = new Map();
+    let nAll = 0, nPart = 0;
+    for (const n of names) {
+      const ms = mem[n] || [];
+      const got = ms.filter(rel => have.has(rel.split("/").slice(2).join("/"))).length;
+      const st = ms.length && got === ms.length ? "all" : got ? "part" : "none";
+      ONCARD.set(n, st);
+      if (st === "all") nAll++; else if (st === "part") nPart++;
+    }
+    $("sendState").textContent = "";
+    slog("On the card: " + nAll + " complete, " + nPart + " partly, " + (names.length - nAll - nPart) + " not at all (" + todo.length + " folders looked at).");
+    update();
+  } catch (e) {
+    slog(S.stop ? "Check stopped." : "Error: " + (e && e.message || e));
+  } finally { S.busy = false; }
+}
+async function pickPort() {                              // a port this page may use already, else ask
+  const ps = await navigator.serial.getPorts();
+  if (ps.length === 1) return ps[0];
+  return await navigator.serial.requestPort();
+}
+$("checkUsb").onclick = async () => {
+  if (!("serial" in navigator)) { alert("This browser cannot talk to USB devices. Use Chrome or Edge on a computer."); return; }
+  if (S.busy) return;
+  let port;
+  try { port = await pickPort(); } catch (e) { return; }
+  const w = usbWriter(port);
+  try {
+    S.busy = false;
+    $("sendBox").hidden = false; $("sendLog").value = "";
+    await w.open();
+    await checkCard(w.list, "the T-Deck's card");
+  } catch (e) { slog("Error: " + (e && e.message || e)); }
+  finally { await w.close().catch(() => {}); }
+};
+$("checkCard").onclick = async () => {
+  if (!window.showDirectoryPicker) { alert("This browser cannot read folders. Use Chrome or Edge on a computer."); return; }
+  if (S.busy) return;
+  let root;
+  try { root = await window.showDirectoryPicker({ id: "rsCard", mode: "readwrite" }); } catch (e) { return; }
+  await checkCard(cardLister(root), "the card " + root.name);
+};
+
 $("viaUsb").onclick = async () => {
   if (!("serial" in navigator)) { alert("This browser cannot talk to USB devices. Use Chrome or Edge on a computer (not a phone)."); return; }
   if (S.busy) return;
   let port;
-  try { port = await navigator.serial.requestPort(); } catch (e) { return; }   // dialog closed
+  try { port = await pickPort(); } catch (e) { return; }   // dialog closed
   sendAll(usbWriter(port), "sent");
 };
 $("viaCard").onclick = async () => {
@@ -781,6 +962,10 @@ $("viaCard").onclick = async () => {
   sendAll(cardWriter(root), "written");
 };
 $("sendStop").onclick = () => { S.stop = true; };
+$("helpBtn").onclick = () => $("help").showModal();
+$("helpClose").onclick = () => $("help").close();
+$("help").addEventListener("click", e => { if (e.target.id === "help") $("help").close(); });   // click outside closes
+try { if (!localStorage.getItem("rsMapHelpSeen")) { localStorage.setItem("rsMapHelpSeen", "1"); setTimeout(() => $("help").showModal(), 600); } } catch (e) {}
 $("dlAll").onclick = async () => {                          // one link after another; the browser saves them
   const fs = files().filter(([, v]) => v[2] === 1);
   if (!fs.length) { alert("Nothing chosen yet: choose an area in step 1 first."); return; }
@@ -795,7 +980,7 @@ $("dlAll").onclick = async () => {                          // one link after an
 fetch("local/files.json", { cache: "no-store" }).then(r => r.ok ? r.json() : null).then(j => {
   if (!j || !Array.isArray(j.tars)) return;
   LOCAL = new Set(j.tars);
-  $("srcLocal").hidden = false; $("srcWeb").hidden = true;
+  $("srcLocal").hidden = false; $("srcWeb").hidden = true; $("checkBox").hidden = false;
 }).catch(() => {});
 
 fetch("catalog.json").then(r => r.json()).then(c => {
