@@ -63,6 +63,9 @@
   .mapedit { position:absolute; z-index:1000; top:10px; left:50%; transform:translateX(-50%); max-width:calc(100% - 120px); padding:8px 10px; border-radius:8px; background:var(--panel); color:var(--ink); border:2px solid var(--accent); box-shadow:0 2px 8px rgba(0,0,0,.25); font-size:13px; cursor:default; display:flex; gap:10px; align-items:center; }
   .mapedit[hidden] { display:none; }
   .mapedit button { padding:4px 10px; flex:0 0 auto; }
+  .zp { font-size:11px; color:var(--muted); white-space:nowrap; margin-top:2px; }
+  .zp[hidden] { display:none; }
+  .zp progress { width:52px; height:8px; margin:0 4px 0 0; vertical-align:middle; }
   .steps { margin:0; padding-left:20px; }
   .steps li { margin:4px 0; }
   .steps input[type=file] { margin-top:4px; max-width:100%; }
@@ -506,22 +509,39 @@ document.getElementById("addPoint").onclick = () => {
 };
 document.getElementById("clear").onclick = () => { sel.clear(); planOn = false; centre = null; if (pointMark) { layer.removeLayer(pointMark); pointMark = null; } update(); };
 
+// per-zoom progress meters in the plan table, shown while (and after) sending
+function zpHtml(z, col) {
+  return '<div class="zp" id="zp' + z + '" hidden title="sent to the card (files already there count as done)">' +
+         '<progress max="1" value="0" style="accent-color:' + col + '"></progress><span></span></div>';
+}
+const zoomOf = name => /^z03-09/.test(name) ? "w" : (name.match(/^z(\d\d)_/) || [])[1] ? +name.slice(1, 3) : null;
+function zpHide() { document.querySelectorAll(".zp").forEach(e => e.hidden = true); }
+function zpSet(z, done, total) {
+  const e = document.getElementById("zp" + z);
+  if (!e) return;
+  e.hidden = !total;
+  if (!total) return;
+  const f = Math.min(1, done / total);
+  e.querySelector("progress").value = f;
+  e.querySelector("span").textContent = f >= 1 ? "done ✓" : Math.floor(f * 100) + "%";
+}
+
 // the plan table: world on/off, then a range per zoom
 (() => {
   const t = document.getElementById("planT");
   const r = t.insertRow();
-  r.innerHTML = '<td>3-9 world</td><td><label><input type="checkbox" id="prw" checked> include</label></td><td class="n" id="szw"></td><td></td>';
+  r.innerHTML = '<td>3-9 world</td><td><label><input type="checkbox" id="prw" checked> include</label></td><td class="n" id="szw"></td><td>' + zpHtml("w", "var(--accent)") + '</td>';
   for (const z of PZ) {
     const tr = t.insertRow();
     tr.innerHTML = '<td><label title="show on the map"><input type="checkbox" id="sh' + z + '" checked><span class="sw" style="background:' + ZCOL[z] + '"></span>' + z + "</label></td>" +
       '<td><input type="text" list="ranges" id="pr' + z + '" value="' + TYPICAL[z] + '" size="6"></td><td class="n" id="sz' + z + '"></td>' +
-      '<td><button type="button" class="ebtn" data-z="' + z + '" title="add or remove zoom ' + z + ' tiles by clicking or dragging on the map">&#9998; Edit</button></td>';
+      '<td><button type="button" class="ebtn" data-z="' + z + '" title="add or remove zoom ' + z + ' tiles by clicking or dragging on the map">&#9998; Edit</button>' + zpHtml(z, ZCOL[z]) + '</td>';
   }
   t.addEventListener("click", e => {
     const b = e.target.closest && e.target.closest("button.ebtn");
     if (b) setEdit(EDIT === +b.dataset.z ? null : +b.dataset.z);
   });
-  const changed = () => { planOn = true; update(); };
+  const changed = () => { planOn = true; if (!S.busy) zpHide(); update(); };
   t.addEventListener("input", changed);
   t.addEventListener("change", changed);
 })();
@@ -724,10 +744,20 @@ async function sendAll(writeMember, label) {
     const left = todo.reduce((s, t) => s + t.size, 0);
     slog(src.length + " file" + (src.length === 1 ? "" : "s") + ", " + fmt(left) + " to go" +
          (todo.length < src.length ? " (" + (src.length - todo.length) + " done before)" : ""));
+    // per zoom: everything chosen, and what is on the card already (sent before, or found by a check)
+    const zt = {}, zd = {};
+    const addZ = (n, s, isDone) => { const z = zoomOf(n); if (z === null) return; zt[z] = (zt[z] || 0) + s; zd[z] = (zd[z] || 0) + (isDone ? s : 0); };
+    for (const t of src) addZ(t.name, t.size, memo(keyOf(t)) === -1);
+    if (ONCARD && !$("tars").files.length) for (const [n, v] of files()) if (v[2] === 1 && ONCARD.get(n) === "all") addZ(n, v[1], true);
+    zpHide();
+    for (const z in zt) zpSet(z, zd[z], zt[z]);
+    let curT = null, curStart = 0;
+    const fileDone = t => { const z = zoomOf(t.name); if (z !== null) { zd[z] += t.size; zpSet(z, zd[z], zt[z]); } curT = null; };
     if (writeMember.prepare) await writeMember.prepare({ left, count: todo.length });
     let done = 0;
     const t0 = performance.now();
     const show = name => {
+      if (curT) { const z = zoomOf(curT.name); if (z !== null) zpSet(z, zd[z] + Math.min(curT.size, done - curStart), zt[z]); }
       $("sendBar").value = left ? Math.min(1, done / left) : 1;
       const s = (performance.now() - t0) / 1000, rate = done / Math.max(s, 0.1);
       $("sendState").textContent = fmt(done) + " of " + fmt(left) + " " + label + ", " + fmt(rate) + "/s" +
@@ -752,6 +782,7 @@ async function sendAll(writeMember, label) {
       }
       const f = await next;
       next = k + 1 < todo.length ? fetchOf(k + 1) : null;
+      curT = t; curStart = start;
       if (writeMember.tar && writeMember.tarOk !== false) {      // new firmware: the T-Deck unpacks it
         const resume = memo(keyOf(t)) !== 0;                     // a try before: keep what is there
         memo(keyOf(t), 1);
@@ -760,6 +791,7 @@ async function sendAll(writeMember, label) {
           memo(keyOf(t), -1);
           if (ONCARD) ONCARD.set(t.name, "all");
           done = start + t.size;
+          fileDone(t);
           const secs = (performance.now() - t0) / 1000;
           if (secs > 20 && done > 2e6) saveRate(label === "sent" ? "usb" : "card", done / secs);
           show("");
@@ -783,6 +815,7 @@ async function sendAll(writeMember, label) {
       memo(keyOf(t), -1);
       if (ONCARD) ONCARD.set(t.name, "all");
       done = start + t.size;                                 // the tar's own headers count too
+      fileDone(t);
       const secs = (performance.now() - t0) / 1000;
       if (secs > 20 && done > 2e6) saveRate(label === "sent" ? "usb" : "card", done / secs);   // for the time estimates
       show("");
