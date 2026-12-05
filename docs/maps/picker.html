@@ -795,6 +795,10 @@ async function sendAll(writeMember, label) {
     if (S.stop) slog("Stopped. Send again to go on where it stopped.");
     else if (writeMember.opened === false) { const x = explain(e, "open"); if (x) problem(...x); }
     else if (e && (e.name === "SecurityError" || e.name === "NotAllowedError")) problem("The browser refused to write there", POLICY_FS);
+    else if (e && (e.name === "QuotaExceededError" || /errno 28|no space|disk full/i.test(e.message || "") ||
+                   (writeMember.overFull && /write:/.test(e.message || ""))))
+      problem("The card is full", "Everything sent before this file is on the card and works; the half-written file was removed. " +
+        "To fit more, free space on the card or choose less (shorter ranges, or \"Fit my card\"). Detail: " + (e.message || e));
     else slog("Error: " + (e && e.message || e));
   } finally {
     if (writeMember.close) await writeMember.close().catch(() => {});
@@ -921,7 +925,8 @@ function usbWriter(port) {
     const m = r[1].match(/OK (\d+)\/(\d+) MB/);
     if (!m) throw new Error("the T-Deck's SD card is not usable: " + r[1]);
     const free = (+m[2] - +m[1]) * 1e6;
-    slog("T-Deck card: " + fmt(free) + " free");
+    w.cardTotal = +m[2] * 1e6;
+    slog("T-Deck card: " + fmt(free) + " free of " + fmt(w.cardTotal));
     return free;
   };
   w.list = async dir => {                              // "sdlsa <dir>": Map name -> size (-1 = folder), null = no folder
@@ -941,7 +946,21 @@ function usbWriter(port) {
   w.prepare = async p => {
     const free = await w.open();
     const need = p.left * 1.03;                          // some cluster slack
-    if (need > free - 100e6) throw new Error("not enough space on the card: needs about " + fmt(need) + ", " + fmt(free) + " free");
+    if (need <= free - 100e6) return;
+    // Will not fit: say so before anything is sent, and let the owner choose.
+    const gb = Math.round(w.cardTotal / 1e9);
+    slog("Warning: these files need about " + fmt(need) + ", the card has " + fmt(free) + " free.");
+    const go = confirm("These maps will probably NOT fit on the T-Deck's card.\n\n" +
+      "Needed: about " + fmt(need) + "\nFree on the card: " + fmt(free) + "\n\n" +
+      "OK = send anyway: files are sent one by one until the card is full; everything sent before that works.\n" +
+      "Cancel = stop now and choose less (shorter ranges, or set \"My card\" to " + gb + " GB and press \"Fit my card\").");
+    if (!go) {
+      if (gb >= 1) $("cardGb").value = gb;
+      throw new Error("not sent: not enough space on the card (" + fmt(free) + " free, about " + fmt(need) +
+        " needed). \"My card\" is now " + gb + " GB: press \"Fit my card\", or shorten the ranges, then send again");
+    }
+    w.overFull = true;
+    slog("Sending anyway, until the card is full.");
   };
   w.close = async () => {
     if (!w.opened) return;
