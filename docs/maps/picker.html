@@ -189,6 +189,8 @@
     <li><b>"The T-Deck is locked"</b>: unlock it on its screen and send again.</li>
     <li><b>"No SD card" / "not usable"</b>: the card is missing, not FAT32, or not seated. Check it in the T-Deck's Storage menu.</li>
     <li><b>The port is not in the list, or "no answer"</b>: another program has the port open (a serial monitor, a flashing tool): close it. Try another cable: some only charge.</li>
+    <li><b>"The browser refused USB access" / "USB is switched off" / nothing happens on a work or school computer</b>: its security policy may block web pages from USB ports or from writing to folders. Ask IT to allow it for this page's address. The Chrome and Edge policies are <code>DefaultSerialGuardSetting</code> or <code>SerialAskForUrls</code> (USB) and <code>DefaultFileSystemWriteGuardSetting</code> or <code>FileSystemWriteAskForUrls</code> (folders). Security software can also hold USB ports. Meanwhile use another computer, or unpack the files onto the card by hand.</li>
+    <li><b>"USB is not available on this address"</b>: open the page from https://... or from map_server.py (http://localhost:8765), not from another plain http:// address.</li>
     <li><b>"Not enough space"</b>: lower some ranges or press Fit my card with the real card size.</li>
     <li><b>The map does not show the new area</b>: restart the T-Deck, and zoom the T-Deck's map in to the level you added.</li>
     <li><b>The page shows "Could not load catalog.json"</b>: open it from the web address (or map_server.py), not as a file on disk.</li>
@@ -727,6 +729,8 @@ async function sendAll(writeMember, label) {
     update();
   } catch (e) {
     if (S.stop) slog("Stopped. Send again to go on where it stopped.");
+    else if (writeMember.opened === false) { const x = explain(e, "open"); if (x) problem(...x); }
+    else if (e && (e.name === "SecurityError" || e.name === "NotAllowedError")) problem("The browser refused to write there", POLICY_FS);
     else slog("Error: " + (e && e.message || e));
   } finally {
     if (writeMember.close) await writeMember.close().catch(() => {});
@@ -792,8 +796,10 @@ function usbWriter(port) {
       off += n; step(n);
     }
   };
+  w.opened = false;
   w.open = async () => {
     await port.open({ baudRate: 115200, bufferSize: 65536 });
+    w.opened = true;
     await port.setSignals({ dataTerminalReady: true, requestToSend: false }).catch(() => {});   // no reset
     reader = port.readable.getReader(); writer = port.writable.getWriter();
     pump();
@@ -801,7 +807,8 @@ function usbWriter(port) {
     await cmd("sdinfo");
     // the second [SD] line comes after a fresh look at the card: "[SD] OK 1234/30000 MB; message archive ..."
     const r = await waitFor(/\[SD\] (.*); message archive|\[CMD\] locked/, 8000);
-    if (!r) throw new Error("no answer from the T-Deck: is it the right port, and is RatSpeak running?");
+    if (!r) throw new Error("no answer from the T-Deck. Is it the right port (not another device's), is RatSpeak running on it " +
+      "(not a black screen or the flashing mode), and is the cable a data cable? Unplug it, plug it in again and retry.");
     if (r[0].includes("locked")) throw new Error("the T-Deck is locked: unlock it on its screen, then send again");
     const m = r[1].match(/OK (\d+)\/(\d+) MB/);
     if (!m) throw new Error("the T-Deck's SD card is not usable: " + r[1]);
@@ -829,6 +836,7 @@ function usbWriter(port) {
     if (need > free - 100e6) throw new Error("not enough space on the card: needs about " + fmt(need) + ", " + fmt(free) + " free");
   };
   w.close = async () => {
+    if (!w.opened) return;
     try { reader && await reader.cancel(); } catch (e) {}
     try { reader && reader.releaseLock(); writer && writer.releaseLock(); } catch (e) {}
     await port.close();
@@ -919,45 +927,92 @@ async function checkCard(list, label) {
     slog(S.stop ? "Check stopped." : "Error: " + (e && e.message || e));
   } finally { S.busy = false; }
 }
+// ---- when USB or the card folder does not work: say why, in words a new user can act on ----
+const POLICY_USB = "If this is a work or school computer, its security policy may block USB access from web pages. " +
+  "Ask IT to allow serial (USB) ports for this page: the Chrome / Edge policies are DefaultSerialGuardSetting (3 = ask, not 2 = block) " +
+  "or SerialAskForUrls with this page's address. Until then use a card reader, or unpack the files by hand.";
+const POLICY_FS = "If this is a work or school computer, its security policy may block web pages from writing to folders. " +
+  "Ask IT to allow it for this page: the Chrome / Edge policies are DefaultFileSystemWriteGuardSetting (3 = ask, not 2 = block) " +
+  "or FileSystemWriteAskForUrls with this page's address. Until then unpack the .tar files onto the card by hand.";
+function isChromium() { try { return !!(navigator.userAgentData && navigator.userAgentData.brands.some(b => /Chrom|Edge/.test(b.brand))); } catch (e) { return false; } }
+function usbAvailable() {
+  if ("serial" in navigator) return true;
+  if (!window.isSecureContext)
+    problem("USB is not available on this address", "Web pages may only use USB from a secure address: https://... or http://localhost. " +
+      "Open the page from map_server.py (http://localhost:8765) or from the https web site.");
+  else if (isChromium())
+    problem("USB is switched off in this browser", "This is Chrome or Edge, but its USB (Web Serial) feature is turned off. " + POLICY_USB);
+  else problem("This browser cannot use USB", "Use Chrome or Edge on a computer (Windows, Mac or Linux). Firefox, Safari and phones cannot send to the T-Deck. Or use a card reader.");
+  return false;
+}
+function folderAvailable() {
+  if (window.showDirectoryPicker) return true;
+  problem(isChromium() ? "Writing to folders is switched off in this browser" : "This browser cannot write to a card",
+    isChromium() ? POLICY_FS : "Use Chrome or Edge on a computer, or unpack the .tar files onto the card by hand (see Help).");
+  return false;
+}
+// what went wrong, from the error a browser call threw; null = the user just closed a dialog
+function explain(e, what) {
+  const n = e && e.name, m = (e && e.message) || String(e);
+  if (what === "port") {
+    if (n === "NotFoundError") return null;                // closed the port list without choosing
+    if (n === "SecurityError" || n === "NotAllowedError") return ["The browser refused USB access", POLICY_USB];
+  }
+  if (what === "open") {
+    if (n === "NetworkError" || /Failed to open/i.test(m))
+      return ["The port could not be opened", "Another program is probably using it: close serial monitors, Arduino, PlatformIO, flashing tools or a second tab of this page, then try again. " +
+        "Unplug and plug the T-Deck in again if it stays busy. Security software can also hold USB ports: " + POLICY_USB];
+    if (n === "InvalidStateError") return ["The port is already open", "This page has it open already (a check or send still running?). Wait, or reload the page."];
+    if (n === "SecurityError" || n === "NotAllowedError") return ["The browser refused USB access", POLICY_USB];
+  }
+  if (what === "folder") {
+    if (n === "AbortError") return null;                   // closed the folder dialog
+    if (n === "SecurityError" || n === "NotAllowedError")
+      return ["The browser refused access to that folder", "Browsers do not let pages write to some places (a whole drive's system folders, Windows, Program Files). " +
+        "Pick the SD card itself. If it is refused too: " + POLICY_FS];
+  }
+  return ["Something went wrong", m + (n ? " (" + n + ")" : "")];
+}
+function problem(title, text) {
+  $("sendBox").hidden = false;
+  slog("PROBLEM: " + title + ".\n" + text);
+  $("sendState").textContent = title;
+  alert(title + ".\n\n" + text);
+}
 async function pickPort() {                              // a port this page may use already, else ask
   const ps = await navigator.serial.getPorts();
   if (ps.length === 1) return ps[0];
   return await navigator.serial.requestPort();
 }
 $("checkUsb").onclick = async () => {
-  if (!("serial" in navigator)) { alert("This browser cannot talk to USB devices. Use Chrome or Edge on a computer."); return; }
-  if (S.busy) return;
+  if (!usbAvailable() || S.busy) return;
   let port;
-  try { port = await pickPort(); } catch (e) { return; }
+  try { port = await pickPort(); } catch (e) { const x = explain(e, "port"); if (x) problem(...x); return; }
   const w = usbWriter(port);
   try {
-    S.busy = false;
     $("sendBox").hidden = false; $("sendLog").value = "";
     await w.open();
     await checkCard(w.list, "the T-Deck's card");
-  } catch (e) { slog("Error: " + (e && e.message || e)); }
+  } catch (e) { const x = w.opened ? null : explain(e, "open"); if (x) problem(...x); else slog("Error: " + (e && e.message || e)); }
   finally { await w.close().catch(() => {}); }
 };
 $("checkCard").onclick = async () => {
-  if (!window.showDirectoryPicker) { alert("This browser cannot read folders. Use Chrome or Edge on a computer."); return; }
-  if (S.busy) return;
+  if (!folderAvailable() || S.busy) return;
   let root;
-  try { root = await window.showDirectoryPicker({ id: "rsCard", mode: "readwrite" }); } catch (e) { return; }
+  try { root = await window.showDirectoryPicker({ id: "rsCard", mode: "readwrite" }); } catch (e) { const x = explain(e, "folder"); if (x) problem(...x); return; }
   await checkCard(cardLister(root), "the card " + root.name);
 };
 
 $("viaUsb").onclick = async () => {
-  if (!("serial" in navigator)) { alert("This browser cannot talk to USB devices. Use Chrome or Edge on a computer (not a phone)."); return; }
-  if (S.busy) return;
+  if (!usbAvailable() || S.busy) return;
   let port;
-  try { port = await pickPort(); } catch (e) { return; }   // dialog closed
+  try { port = await pickPort(); } catch (e) { const x = explain(e, "port"); if (x) problem(...x); return; }
   sendAll(usbWriter(port), "sent");
 };
 $("viaCard").onclick = async () => {
-  if (!window.showDirectoryPicker) { alert("This browser cannot write to folders. Use Chrome or Edge on a computer, or unpack the files by hand."); return; }
-  if (S.busy) return;
+  if (!folderAvailable() || S.busy) return;
   let root;
-  try { root = await window.showDirectoryPicker({ id: "rsCard", mode: "readwrite" }); } catch (e) { return; }
+  try { root = await window.showDirectoryPicker({ id: "rsCard", mode: "readwrite" }); } catch (e) { const x = explain(e, "folder"); if (x) problem(...x); return; }
   if (root.name.toLowerCase() === "ratdeckpro") { alert("Pick the card itself (its top folder), not ratdeckpro."); return; }
   sendAll(cardWriter(root), "written");
 };
