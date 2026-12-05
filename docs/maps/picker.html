@@ -50,6 +50,11 @@
   .steps { margin:0; padding-left:20px; }
   .steps li { margin:4px 0; }
   .steps input[type=file] { margin-top:4px; max-width:100%; }
+  h2.step { font-size:15px; color:var(--ink); text-transform:none; letter-spacing:0; margin-top:20px; }
+  h2.step b { display:inline-block; width:22px; height:22px; line-height:22px; text-align:center; border-radius:50%; background:var(--accent); color:#fff; margin-right:6px; font-size:13px; }
+  details.more { margin:6px 0; }
+  details.more summary { cursor:pointer; color:var(--accent); font-size:13px; }
+  .filebox { max-height:240px; overflow:auto; }
   progress { width:100%; height:14px; margin:6px 0 2px; accent-color:var(--accent); }
   @media (max-width: 760px) { main { grid-template-columns: 1fr; height:auto; } #map { height:60vh; } #side { border-right:0; } }
 </style>
@@ -57,60 +62,59 @@
 <body>
 <header>
   <h1>RatSpeak Map Picker</h1>
-  <p>Choose an area and zoom levels; get the map files for your T-Deck Pro's SD card. Unpack each file at the card's root.</p>
+  <p>1 choose an area &rarr; 2 check the files and their size &rarr; 3 put them on the T-Deck Pro's SD card.</p>
 </header>
 <main>
 <section id="side">
-  <h2>Plan around a centre</h2>
+  <h2 class="step"><b>1</b> Choose the area</h2>
   <div class="row"><button id="planCentre" class="primary">Set the centre on the map</button></div>
   <div id="planWhere" class="hint" style="margin:4px 0"></div>
   <table id="planT" class="plan">
     <tr><th>Zoom</th><th>Range (<span class="unitName">miles</span>)</th><th class="n">Size</th></tr>
   </table>
   <datalist id="ranges"><option value="off"><option value="25"><option value="50"><option value="100"><option value="250"><option value="500"><option value="1000"><option value="2000"><option value="all"></datalist>
-  <div class="row" style="margin-top:6px"><button id="planAll">Everything</button><button id="planReset">Typical</button></div>
+  <div class="row" style="margin-top:6px"><button id="planAll">Everything</button><button id="planReset">Typical</button><select id="unit" title="distances in"><option value="1.609344">miles</option><option value="1">km</option></select></div>
   <div class="row" style="margin-top:8px"><label for="cardGb" style="flex:0 0 auto">My card</label><input id="cardGb" type="number" min="1" step="1" value="32"><span style="flex:0 0 auto">GB</span><button id="planFit" class="primary">Fit my card</button></div>
   <div id="planTotal" style="font-weight:600;margin-top:6px"></div>
-  <p class="hint">Range: how far from the centre each zoom reaches ("all" = everywhere it exists, "off" = none). Higher zooms show more detail and take far more space, so give them shorter ranges. "Fit my card" sets the ranges to fill the card, each zoom reaching half as far as the one below, with 10% of the card left free.</p>
+  <p class="hint">Range: how far from the centre each zoom reaches ("all" = everywhere it exists, "off" = none). Higher zooms show more detail and take far more space, so give them shorter ranges. "Fit my card" sets the ranges to fill the card, each zoom reaching half as far as the one below, with 10% of the card left free. The T-Deck has the whole world at zoom 1-7 built in; everything here goes on its SD card.</p>
 
+  <details class="more"><summary>Other ways to choose: a place, 1&deg; boxes, a point + radius</summary>
   <h2>Place</h2>
   <div class="row"><input id="place" type="text" list="places" placeholder="Maine, Ontario, France ..."><button id="addPlace">Add</button></div>
   <datalist id="places"></datalist>
-
   <h2>Map clicks</h2>
   <div class="mode">
-    <label><input type="radio" name="mode" value="box" checked> toggle a 1&deg; box</label>
+    <label><input type="radio" name="mode" value="box"> toggle a 1&deg; box</label>
     <label><input type="radio" name="mode" value="radius"> a point + radius</label>
-    <label><input type="radio" name="mode" value="centre"> the plan's centre</label>
+    <label><input type="radio" name="mode" value="centre" checked> the plan's centre</label>
   </div>
-  <div class="row" style="margin-top:6px"><input id="radius" type="number" min="1" value="50"><select id="unit"><option value="1.609344">miles</option><option value="1">km</option></select></div>
+  <div class="row" style="margin-top:6px"><input id="radius" type="number" min="1" value="50"><span class="unitName" style="flex:0 0 auto">miles</span></div>
   <div class="row" style="margin-top:6px"><input id="latlon" type="text" placeholder="or type: 43.66, -70.26"><button id="addPoint">Add</button></div>
   <p class="hint">In radius mode a click adds every 1&deg; box within that distance.</p>
-
   <h2>Zoom levels</h2>
   <div class="zooms" id="zooms"></div>
   <p class="hint">3-9: the whole world, small. 10-14: per 10&deg; box. 15-16: per 1&deg; box (USA so far; 16 as it is built). Higher zoom = more detail, more space.</p>
-
   <div class="row" style="margin-top:10px"><button id="clear">Clear</button><button id="fit">Show selection</button></div>
+  </details>
 
-  <h2>Files</h2>
+  <h2 class="step"><b>2</b> The files</h2>
   <div id="summary">Nothing selected yet.</div>
-  <table id="files"></table>
+  <details class="more"><summary>List of files</summary><div class="filebox"><table id="files"></table></div></details>
 
-  <h2>Download script</h2>
-  <div class="row"><select id="scriptKind"><option value="ps">Windows PowerShell</option><option value="sh">Linux / macOS (wget)</option><option value="urls">plain list of links</option></select><button id="copy" class="primary">Copy</button></div>
-  <textarea id="script" readonly></textarea>
-  <p class="hint">Unpack every .tar at the root of the SD card (it makes ratdeckpro/packs3/...). Files already on the card are simply replaced. Or let step 3 do it.</p>
-
-  <h2>Put them on the T-Deck</h2>
-  <ol class="steps">
-    <li>Download the files above (click the links, or run the script).</li>
-    <li>Choose the downloaded .tar files: <input id="tars" type="file" multiple accept=".tar"></li>
-    <li>Send them:
-      <div class="row" style="margin-top:6px"><button id="viaUsb" class="primary">Over the USB cable</button><button id="viaCard">To an SD card in this computer</button></div>
-    </li>
-  </ol>
-  <p class="hint" id="sendHint">USB: plug the T-Deck in, unlock it, pick its port (on Windows "USB Serial Device", Linux "ttyACM"). USB is slower than a card reader; for big areas use the card. Both need Chrome or Edge on a computer.</p>
+  <h2 class="step"><b>3</b> Put them on the T-Deck</h2>
+  <p id="srcLocal" class="hint" hidden><b>Files come from this computer's map copy</b> (map_server.py): nothing to download. Just send.</p>
+  <div id="srcWeb">
+    <ol class="steps">
+      <li>Download the files: <button id="dlAll">Download all</button><br><span class="hint">The browser may ask once to allow several downloads. Or use a script:</span>
+        <details class="more"><summary>Download script</summary>
+          <div class="row"><select id="scriptKind"><option value="ps">Windows PowerShell</option><option value="sh">Linux / macOS (wget)</option><option value="urls">plain list of links</option></select><button id="copy">Copy</button></div>
+          <textarea id="script" readonly></textarea>
+        </details></li>
+      <li>Choose the downloaded .tar files (in your Downloads folder): <input id="tars" type="file" multiple accept=".tar"></li>
+    </ol>
+  </div>
+  <div class="row" style="margin-top:6px"><button id="viaUsb" class="primary">Send over the USB cable</button><button id="viaCard">Write to an SD card in this computer</button></div>
+  <p class="hint" id="sendHint">USB: plug the T-Deck in, unlock it, pick its port (Windows "USB Serial Device", Linux "ttyACM"). A card reader is faster for big areas. Both need Chrome or Edge on a computer. You can also unpack each .tar yourself at the card's root.</p>
   <div id="sendBox" hidden>
     <progress id="sendBar" max="1" value="0"></progress>
     <div class="row"><span id="sendState" class="hint"></span><button id="sendStop" style="flex:0">Stop</button></div>
@@ -466,52 +470,71 @@ function memo(key, v) {                                      // per-browser prog
         const m = JSON.parse(localStorage.getItem("rsMapSent") || "{}"); m[key] = v; localStorage.setItem("rsMapSent", JSON.stringify(m)); } catch (e) { return 0; }
 }
 
-// Scan the chosen tars once: members, bytes (for the progress bar and the free-space check).
-async function plan() {
-  const fs = [...$("tars").files].filter(f => /\.tar$/i.test(f.name)).sort((a, b) => a.name.localeCompare(b.name));
-  if (!fs.length) throw new Error("choose the downloaded .tar files first (step 2)");
-  const out = [];
-  let total = 0, left = 0;
-  for (const f of fs) {
-    const ms = [];
-    for await (const m of tarMembers(f)) if (m.name.startsWith("ratdeckpro/")) ms.push(m);
-    const key = f.name + ":" + f.size, from = Math.min(memo(key), ms.length);
-    const bytes = ms.reduce((s, m) => s + m.size, 0), rest = ms.slice(from).reduce((s, m) => s + m.size, 0);
-    total += bytes; left += rest;
-    out.push({ f, ms, key, from });
-    slog(f.name + ": " + ms.length + " packs, " + fmt(bytes) + (from ? " (" + from + " sent before, resuming)" : ""));
-  }
-  return { tars: out, total, left };
+// The .tar files to put on: from this computer's map copy (map_server.py) when the page runs
+// from it, else the ones chosen in "Choose the downloaded .tar files". Each is read when its turn comes.
+let LOCAL = null;                                            // Set of names the local server has
+function sources() {
+  const chosen = [...$("tars").files].filter(f => /\.tar$/i.test(f.name));
+  if (chosen.length)
+    return chosen.sort((a, b) => a.name.localeCompare(b.name)).map(f => ({ name: f.name, size: f.size, get: async () => f }));
+  if (!LOCAL) return [];
+  return files().filter(([n, v]) => v[2] === 1 && LOCAL.has(n)).map(([n, v]) => ({
+    name: n, size: v[1],
+    get: async () => {
+      const r = await fetch("local/tar/" + encodeURIComponent(n));
+      if (!r.ok) throw new Error(n + ": " + r.status + " " + (await r.text()).replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim().slice(0, 160));
+      return await r.blob();
+    }
+  }));
 }
 
 async function sendAll(writeMember, label) {
   if (S.busy) return;
+  const src = sources();
+  if (!src.length) {
+    alert(LOCAL ? "Nothing chosen yet: choose an area in step 1 first."
+                : "First download the files (step 3.1), then choose the downloaded .tar files (step 3.2). Then send.");
+    return;
+  }
   S.busy = true; S.stop = false;
   $("sendBox").hidden = false; $("sendLog").value = "";
   try {
-    const p = await plan();
-    if (writeMember.prepare) await writeMember.prepare(p);
+    const keyOf = t => t.name + ":" + t.size;
+    const todo = src.filter(t => memo(keyOf(t)) !== -1);
+    const left = todo.reduce((s, t) => s + t.size, 0);
+    slog(src.length + " file" + (src.length === 1 ? "" : "s") + ", " + fmt(left) + " to go" +
+         (todo.length < src.length ? " (" + (src.length - todo.length) + " done before)" : ""));
+    if (writeMember.prepare) await writeMember.prepare({ left, count: todo.length });
     let done = 0;
     const t0 = performance.now();
     const show = name => {
-      $("sendBar").value = p.left ? done / p.left : 1;
+      $("sendBar").value = left ? Math.min(1, done / left) : 1;
       const s = (performance.now() - t0) / 1000, rate = done / Math.max(s, 0.1);
-      $("sendState").textContent = fmt(done) + " of " + fmt(p.left) + " " + label + ", " + fmt(rate) + "/s" +
-        (rate > 0 && done < p.left ? ", about " + Math.ceil((p.left - done) / rate / 60) + " min left" : "") + (name ? " - " + name : "");
+      $("sendState").textContent = fmt(done) + " of " + fmt(left) + " " + label + ", " + fmt(rate) + "/s" +
+        (rate > 0 && done < left ? ", about " + Math.ceil((left - done) / rate / 60) + " min left" : "") + (name ? " - " + name : "");
     };
-    for (const t of p.tars) {
-      for (let i = t.from; i < t.ms.length; i++) {
-        if (S.stop) { slog("Stopped. Choose the same files and send again to go on."); return; }
-        const m = t.ms[i];
-        await writeMember(t.f, m, n => { done += n; show(m.name.slice(11)); });
-        memo(t.key, i + 1);
+    for (const t of todo) {
+      const start = done;
+      const f = await t.get();
+      const ms = [];
+      for await (const m of tarMembers(f)) if (m.name.startsWith("ratdeckpro/")) ms.push(m);
+      const from = Math.min(memo(keyOf(t)), ms.length);
+      if (from) { done += ms.slice(0, from).reduce((s, m) => s + m.size, 0); slog(t.name + ": resuming at pack " + (from + 1) + " of " + ms.length); }
+      for (let i = from; i < ms.length; i++) {
+        if (S.stop) throw new Error("stopped");
+        const m = ms[i];
+        await writeMember(f, m, n => { done += n; show(m.name.slice(11)); });
+        memo(keyOf(t), i + 1);
       }
-      slog(t.f.name + " done");
+      memo(keyOf(t), -1);
+      done = start + t.size;                                 // the tar's own headers count too
+      show("");
+      slog(t.name + " done (" + ms.length + " packs)");
     }
-    show("");
-    slog("All done: " + fmt(p.left) + " " + label + ". " + (writeMember.after || ""));
+    try { localStorage.removeItem("rsMapSent"); } catch (e) {}   // finished: the next send (another radio) starts fresh
+    slog("All done: " + fmt(left) + " " + label + ". " + (writeMember.after || ""));
   } catch (e) {
-    if (S.stop) slog("Stopped. Choose the same files and send again to go on.");
+    if (S.stop) slog("Stopped. Send again to go on where it stopped.");
     else slog("Error: " + (e && e.message || e));
   } finally {
     if (writeMember.close) await writeMember.close().catch(() => {});
@@ -592,8 +615,7 @@ function usbWriter(port) {
     if (!m) throw new Error("the T-Deck's SD card is not usable: " + r[1]);
     const free = (+m[2] - +m[1]) * 1e6;
     slog("T-Deck card: " + fmt(free) + " free");
-    // packs land in 32 KB clusters on big FAT32 cards: count some slack per file
-    const need = p.left + p.tars.reduce((s, t) => s + (t.ms.length - t.from), 0) * 16384;
+    const need = p.left * 1.03;                          // some cluster slack
     if (need > free - 100e6) throw new Error("not enough space on the card: needs about " + fmt(need) + ", " + fmt(free) + " free");
   };
   w.close = async () => {
@@ -650,6 +672,22 @@ $("viaCard").onclick = async () => {
   sendAll(cardWriter(root), "written");
 };
 $("sendStop").onclick = () => { S.stop = true; };
+$("dlAll").onclick = async () => {                          // one link after another; the browser saves them
+  const fs = files().filter(([, v]) => v[2] === 1);
+  if (!fs.length) { alert("Nothing chosen yet: choose an area in step 1 first."); return; }
+  if (fs.length > 20 && !confirm("Download " + fs.length + " files (" + fmt(fs.reduce((s, [, v]) => s + v[1], 0)) + ")?")) return;
+  for (const [n, v] of fs) {
+    const a = document.createElement("a");
+    a.href = url(n, v); a.download = n; a.rel = "noopener";
+    document.body.appendChild(a); a.click(); a.remove();
+    await new Promise(r => setTimeout(r, 600));
+  }
+};
+fetch("local/files.json", { cache: "no-store" }).then(r => r.ok ? r.json() : null).then(j => {
+  if (!j || !Array.isArray(j.tars)) return;
+  LOCAL = new Set(j.tars);
+  $("srcLocal").hidden = false; $("srcWeb").hidden = true;
+}).catch(() => {});
 
 fetch("catalog.json").then(r => r.json()).then(c => {
   CAT = c;
