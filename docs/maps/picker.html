@@ -704,12 +704,28 @@ function memo(key, v) {                                      // per-browser prog
 // from it, else the ones chosen in "Choose the downloaded .tar files". Each is read when its turn comes.
 let LOCAL = null;                                            // Set of names the local server has
 let ONCARD = null;                                           // after a check: name -> "all" | "part" | "none"
+// Send order: the world file, then zoom 10, 11 ... 16; inside each zoom the tiles nearest the
+// centre first, so a stopped or card-full send still has the area that matters most.
+function sendOrder(list) {
+  const byName = new Map(PF.map(f => [f.name, f]));
+  const key = t => {
+    const f = byName.get(t.name), z = zoomOf(t.name);
+    let d = f ? f.d : 0;
+    if (!f || !centre) d = 0;
+    else if (!d) {                                           // tiles holding the centre: closest middle first
+      const c = [f.la + f.size / 2, f.lo + f.size / 2];
+      d = -1 / (1 + Math.hypot(c[0] - centre[0], c[1] - centre[1]));
+    }
+    return [z === "w" ? -1 : z === null ? 99 : z, d];
+  };
+  return list.map(t => [key(t), t]).sort((a, b) => a[0][0] - b[0][0] || a[0][1] - b[0][1] || a[1].name.localeCompare(b[1].name)).map(x => x[1]);
+}
 function sources() {
   const chosen = [...$("tars").files].filter(f => /\.tar$/i.test(f.name));
   if (chosen.length)
-    return chosen.sort((a, b) => a.name.localeCompare(b.name)).map(f => ({ name: f.name, size: f.size, get: async () => f }));
+    return sendOrder(chosen.map(f => ({ name: f.name, size: f.size, get: async () => f })));
   if (!LOCAL) return [];
-  return files().filter(([n, v]) => v[2] === 1 && LOCAL.has(n) && !(ONCARD && ONCARD.get(n) === "all")).map(([n, v]) => ({
+  return sendOrder(files().filter(([n, v]) => v[2] === 1 && LOCAL.has(n) && !(ONCARD && ONCARD.get(n) === "all")).map(([n, v]) => ({
     name: n, size: v[1],
     get: async progress => {                                 // progress(bytes so far) while the server packs it
       const r = await fetch("local/tar/" + encodeURIComponent(n));
@@ -724,7 +740,7 @@ function sources() {
       }
       return new Blob(parts);
     }
-  }));
+  })));
 }
 
 async function sendAll(writeMember, label) {
