@@ -113,6 +113,7 @@
 
   <h2 class="step"><b>2</b> The files</h2>
   <div id="summary">Nothing selected yet.</div>
+  <div id="eta" class="hint"></div>
   <div id="checkBox" hidden>
     <div class="row" style="margin-top:6px"><span class="hint" style="flex:0 0 auto">What's on the card already?</span></div>
     <div class="row" style="margin-top:4px"><button id="checkUsb">Check the T-Deck (USB)</button><button id="checkCard">Check an SD card here</button></div>
@@ -438,6 +439,15 @@ function update() {
     cardNote = "On the card already: " + nOn + " (" + fmt(bOn) + "). To send: " + nNew + " (" + fmt(bNew) + ")." +
       (fs.some(([n]) => !ONCARD.has(n)) ? " (Some were not checked: check again.)" : "");
   }
+  {
+    let send = 0;
+    for (const [n, v] of fs) if (v[2] === 1 && !(ONCARD && ONCARD.get(n) === "all")) send += v[1];
+    const [ru, mu] = rateOf("usb"), [rc, mc] = rateOf("card");
+    document.getElementById("eta").textContent = send
+      ? "Time to put " + fmt(send) + " on: " + dur(send / ru) + " over USB (" + fmt(ru) + "/s" + (mu ? ", measured" : ", first guess") + "), " +
+        dur(send / rc) + " with a card reader (" + fmt(rc) + "/s" + (mc ? ", measured" : ", typical") + ")."
+      : "";
+  }
   document.getElementById("checkInfo").textContent = cardNote || "Then the map shows files already on the card light, new ones dark, and sending skips what is there.";
   document.getElementById("summary").textContent = planOn && fs.length
     ? "Plan: " + fs.length + " file" + (fs.length === 1 ? "" : "s") + ", " + fmt(total) + (pending ? " (+" + pending + " not uploaded yet)" : "") + " on the card"
@@ -630,6 +640,17 @@ function crc32(b) { let c = 0xFFFFFFFF; for (let i = 0; i < b.length; i++) c = C
 
 const S = { stop: false, busy: false };
 const $ = id => document.getElementById(id);
+// how fast sending went last time on this computer (bytes/s); first guesses until measured:
+// USB 75 KB/s (179C, 2026-12-04), a card reader 15 MB/s (typical, not measured here)
+const RATE_GUESS = { usb: 75e3, card: 15e6 };
+function rateOf(k) { try { const v = +localStorage.getItem("rsRate_" + k); if (v > 0) return [v, true]; } catch (e) {} return [RATE_GUESS[k], false]; }
+function saveRate(k, v) { try { localStorage.setItem("rsRate_" + k, String(Math.round(v))); } catch (e) {} }
+function dur(sec) {
+  if (sec < 90) return "about a minute";
+  if (sec < 3600) return "about " + Math.round(sec / 60) + " min";
+  if (sec < 48 * 3600) { const h = Math.floor(sec / 3600), m = Math.round((sec % 3600) / 600) * 10; return "about " + h + " h" + (m && h < 10 ? " " + (m === 60 ? 50 : m) + " min" : ""); }
+  return "about " + (sec / 86400).toFixed(1) + " days";
+}
 function slog(s) { const t = $("sendLog"); t.value += s + "\n"; t.scrollTop = t.scrollHeight; }
 function memo(key, v) {                                      // per-browser progress; may be unavailable
   try { if (v === undefined) return JSON.parse(localStorage.getItem("rsMapSent") || "{}")[key] || 0;
@@ -721,6 +742,8 @@ async function sendAll(writeMember, label) {
       memo(keyOf(t), -1);
       if (ONCARD) ONCARD.set(t.name, "all");
       done = start + t.size;                                 // the tar's own headers count too
+      const secs = (performance.now() - t0) / 1000;
+      if (secs > 20 && done > 2e6) saveRate(label === "sent" ? "usb" : "card", done / secs);   // for the time estimates
       show("");
       slog(t.name + " done (" + ms.length + " packs)");
     }
