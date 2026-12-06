@@ -1,15 +1,31 @@
 {
   "name": "TDeckPro",
-  "version": "0.1.0",
-  "description": "Hardware layer for the LilyGO T-Deck Pro (ESP32-S3): pin map, board power-up, shared SPI bus, e-ink panel driver and an LVGL 8 port.",
-  "keywords": "t-deck-pro, lilygo, esp32-s3, e-ink, epaper, lvgl, hal",
+  "version": "0.2.0",
+  "description": "Hardware layer for the LilyGO T-Deck Pro (ESP32-S3): pin map, board power-up, shared SPI bus, e-ink panel driver, LVGL 8 port, keyboard (TCA8418), touch (CST328), battery gauge (BQ27220), charger (BQ25896), side button, motor and lights.",
+  "keywords": "t-deck-pro, lilygo, esp32-s3, e-ink, epaper, lvgl, hal, tca8418, cst328, bq27220, bq25896",
   "license": "AGPL-3.0-or-later",
   "frameworks": "arduino",
   "platforms": "espressif32",
   "dependencies": [
-    { "owner": "zinggjm", "name": "GxEPD2", "version": "1.6.9" },
-    { "owner": "adafruit", "name": "Adafruit GFX Library", "version": "1.13.0" },
-    { "owner": "adafruit", "name": "Adafruit BusIO", "version": "1.17.4" },
-    { "owner": "lvgl", "name": "lvgl", "version": "8.3.11" }
+    {
+      "owner": "zinggjm",
+      "name": "GxEPD2",
+      "version": "1.6.9"
+    },
+    {
+      "owner": "adafruit",
+      "name": "Adafruit GFX Library",
+      "version": "1.13.0"
+    },
+    {
+      "owner": "adafruit",
+      "name": "Adafruit BusIO",
+      "version": "1.17.4"
+    },
+    {
+      "owner": "lvgl",
+      "name": "lvgl",
+      "version": "8.3.11"
+    }
   ]
 }

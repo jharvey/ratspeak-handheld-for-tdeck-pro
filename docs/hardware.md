@@ -48,3 +48,26 @@ for the GPS).
   part in each update) and `reinkRefresh()` keep it black.
 - The panel's charge pump stays on after a refresh unless switched off: call `powerOff()`
   before sleeping.
+
+## Keyboard
+
+The TCA8418 scans the 4 x 10 matrix by itself and keeps up to 10 key events (down and up) in
+a FIFO, so keys typed while the panel refreshes are not lost as long as they are read
+afterwards. Its interrupt line (GPIO 15) stays low until the interrupt is acknowledged
+(`clearInterrupt()`), which matters when the line is a light-sleep wake-up source. The
+bottom row is Shift, MIC, Space, SYM, Shift; the second legends on the keys (`symbolFor()`)
+are typed with SYM held, and MIC with SYM types 0.
+
+## Battery gauge and charger
+
+- The gauge (BQ27220) gives good voltage and current on every unit, but its state of charge
+  depends on how it was set up at the factory: units come with a 1500 mAh or a 3000 mAh
+  setup for the same ~1450 mAh cell. A 3000 mAh setup shows 30..70 % on a full battery.
+- Even with the right setup the charger usually ends the charge before the gauge calls the
+  battery full, so the gauge's own percentage tops out at 85..95 %. RatSpeak learns the raw
+  value at a real end of charge on each unit and scales by it.
+- The charger (BQ25896) resets every register to its default (4.208 V, ~2 A) when its I2C
+  watchdog (40 s) runs out, which happens in light sleep or with the ESP32 off. Set the
+  charge voltage and current, then switch the watchdog off (`setWatchdog(0)`) to keep them.
+- Charge voltage sets how full the battery gets: 4.208 V = full, about 4.048 V = about 90 %,
+  3.856 V (the chip's lowest) = about 75 %. Measured at rest after the charge on four units.

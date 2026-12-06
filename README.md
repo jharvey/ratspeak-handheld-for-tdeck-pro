@@ -16,8 +16,8 @@ you need from `lib/TDeckPro` and leave the rest.
 | Step | What | Status |
 |---|---|---|
 | 1 | Pin map, board power-up, shared SPI bus, **e-ink display driver**, LVGL port | **here** |
-| 2 | Keyboard, touch, battery gauge and charger, buttons, vibration, front light | next |
-| 3 | LoRa radio (SX1262), GPS, SD card | planned |
+| 2 | Keyboard, touch, battery gauge and charger, side button, vibration, lights | **here** |
+| 3 | LoRa radio (SX1262), GPS, SD card | next |
 | 4 | The RatSpeak application (messaging, maps, settings) | planned |
 
 Until step 4, the complete firmware (beta, in daily use on several radios) is in the original
@@ -32,7 +32,13 @@ lib/TDeckPro/            the hardware layer, a PlatformIO library
   src/SharedSPIBus.*       one lock for the bus the screen, radio and SD card share
   src/DisplayEink.*        the 240 x 320 e-ink panel: frame buffer, partial / full refresh
   src/LvglPort.*           LVGL 8.3 on that panel (optional)
+  src/TDeckProKeyboard.*   TCA8418 keyboard: raw key events or typed text, SYM layer, key light
+  src/TDeckProTouch.*      CST328 touch panel, in screen pixels
+  src/BQ27220Gauge.*       battery gauge: voltage, current, state of charge, capacity
+  src/BQ25896Charger.*     charger: status, charge voltage / current, input off, watchdog
+  src/TDeckProControls.*   top side button, vibration motor, front light
 examples/display_hello/  draws on the panel, then LVGL text with partial refreshes
+examples/input_power/    shows typed text, touches, battery and charger readings
 include/lv_conf.h        LVGL settings for the examples
 docs/hardware.md         the parts, the buses, power rails, e-ink behaviour
 ```
@@ -70,6 +76,29 @@ void setup() {
 ```
 
 `DisplayEink` works without LVGL; add `LvglPort` when you want widgets and fonts.
+
+The input and power parts need only `beginBoard()` (it starts I2C) and do not depend on the
+display:
+
+```cpp
+#include "TDeckProKeyboard.h"
+#include "BQ27220Gauge.h"
+
+tdeckpro::TDeckProKeyboard keyboard;
+tdeckpro::BQ27220Gauge gauge;
+
+// in setup():  tdeckpro::beginBoard(); keyboard.begin(); gauge.begin();
+// in loop():
+tdeckpro::KeyEvent k;
+while (keyboard.read(k)) Serial.print(k.ch);
+tdeckpro::GaugeReading g;
+if (gauge.read(g)) Serial.printf("%u mV %+d mA
+", g.mV, g.mA);
+```
+
+Read the notes at the top of `BQ27220Gauge.h` and `BQ25896Charger.h` before trusting the
+battery percentage or changing charger settings: units differ, and the charger resets its
+settings after 40 s without a word from the ESP32 unless its watchdog is switched off.
 
 ## License
 
