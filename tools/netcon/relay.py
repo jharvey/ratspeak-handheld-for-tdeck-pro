@@ -32,9 +32,11 @@ Maps over WiFi: the unit (console "mapnet <set>") opens a connection with the gr
   GET <set> <path> <offset>  -> DATA <n> and n bytes, or NO <why>
   BYE
 One map session at a time: a second unit gets BUSY (it tries again later), so a home line or a
-phone's hotspot carries one radio's maps at a time. A set is a folder (or a link to one, e.g. on
+phone's hotspot carries one radio's maps at a time (the same radio again takes over its old
+session). A set is a folder (or a link to one, e.g. on
 the NAS) holding packs/<z>/<X>/<Y>.rmp as on a card; its list with sizes and CRC-32s is kept
-in <dir>/maps/.<set>.manifest and made again when the folder changed.
+in <dir>/maps/.<set>.manifest, sent straight away and checked for changed files in the
+background.
 
 Firmware update over WiFi: the unit (console "fwnet") opens a second connection with the
 greeting RSFW2 instead of RSCON2, the same key check, then
@@ -52,6 +54,7 @@ import zlib
 import hmac
 import os
 import secrets
+import threading
 import time
 
 LOG_MAX = 50 * 1024 * 1024
@@ -339,13 +342,39 @@ class Relay:
             os.replace(cache + ".tmp", cache)
         return [(p, size, crc) for p, size, mtime, crc in out]
 
+    def manifest_now(self, name):
+        """The set's list without waiting: the kept .<set>.manifest if there is one (and a check
+        for changed files started in the background), else made now. Walking a big set on the NAS
+        takes minutes even with the list kept, longer than a radio waits for it."""
+        cache = os.path.join(self.dir, "maps", "." + name + ".manifest")
+        try:
+            out = []
+            for line in open(cache):
+                p, size, mtime, crc = line.split()
+                out.append((p, int(size), crc))
+        except (OSError, ValueError):
+            return self.manifest(name)
+        busy = self.__dict__.setdefault("_manifest_busy", set())
+        if name not in busy:
+            busy.add(name)
+
+            def refresh():
+                try:
+                    self.manifest(name)
+                finally:
+                    busy.discard(name)
+            threading.Thread(target=refresh, daemon=True).start()
+        return out
+
     async def serve_maps(self, reader, writer, name, ip):
-        if getattr(self, "_map_busy", None):
+        # the same radio again: its last session is dead (it gave up waiting), let this one in
+        if getattr(self, "_map_busy", None) and self._map_busy != name:
             writer.write(b"BUSY %s\n" % self._map_busy.encode())
             await writer.drain()
             print(ts(), "maps", name, "busy: serving", self._map_busy, flush=True)
             return
         self._map_busy = name
+        me = self._map_owner = object()
         sent, t0 = 0, time.time()
         try:
             print(ts(), "maps", name, ip, "connected", flush=True)
@@ -355,11 +384,11 @@ class Relay:
                     break
                 if line[0] == "SETS":
                     for s in self.map_sets():
-                        m = await asyncio.get_running_loop().run_in_executor(None, self.manifest, s)
+                        m = await asyncio.get_running_loop().run_in_executor(None, self.manifest_now, s)
                         writer.write(("SET %s %d %d\n" % (s, len(m), sum(x[1] for x in m))).encode())
                     writer.write(b"END\n")
                 elif line[0] == "LIST" and len(line) == 2 and line[1] in self.map_sets():
-                    m = await asyncio.get_running_loop().run_in_executor(None, self.manifest, line[1])
+                    m = await asyncio.get_running_loop().run_in_executor(None, self.manifest_now, line[1])
                     for p, size, crc in m:
                         writer.write(("F %s %d %s\n" % (p, size, crc)).encode())
                         if len(m) > 200:
@@ -383,7 +412,8 @@ class Relay:
         except (asyncio.TimeoutError, ConnectionError, OSError) as e:
             print(ts(), "maps", name, "ended:", e or type(e).__name__, flush=True)
         finally:
-            self._map_busy = None
+            if self._map_owner is me:
+                self._map_busy = None
             print(ts(), "maps", name, "done: %d KB in %.0f s" % (sent >> 10, time.time() - t0), flush=True)
 
     async def serve_fw(self, reader, writer, name, ip, build):
