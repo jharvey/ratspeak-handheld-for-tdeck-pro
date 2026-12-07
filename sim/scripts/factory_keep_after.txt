@@ -1,0 +1,5 @@
+# Factory reset that keeps WiFi, part 2 of 3 (after factory_keep.txt on the same device): the
+# reset runs at this boot, before anything opens the flash, then restarts (part 3 checks).
+expect 60000 [FACTORY] reset: flash files and settings, keeping WiFi networks, the area map, battery calibration and the SD card maps
+expect 60000 [FACTORY] SD /ratdeckpro: cleared (maps, library kept)
+expect 60000 settings groups wiped (kept rs_wifi, rs_vault, rs_ncon, battery calibration, /intmap)

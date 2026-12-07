@@ -1,0 +1,26 @@
+#pragma once
+
+#include "Screen.h"
+#include <functional>
+
+class NameInputScreen : public Screen {
+public:
+    void render(M5Canvas& canvas) override;
+    bool handleKey(const KeyEvent& event) override;
+    const char* title() const override { return "Setup"; }
+
+    void setDoneCallback(std::function<void(const String&)> cb) { _doneCb = cb; }
+    void setBackCallback(std::function<void()> cb) { _backCb = cb; }
+
+    static constexpr int MAX_NAME_LEN = 16;
+
+    void setSaveStatus(const char* status, bool pending) { _saveStatus = status; _savePending = pending; }
+
+private:
+    const char* _saveStatus = nullptr;
+    bool _savePending = false;
+    char _name[MAX_NAME_LEN + 1] = {0};
+    int _nameLen = 0;
+    std::function<void(const String&)> _doneCb;
+    std::function<void()> _backCb;
+};

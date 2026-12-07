@@ -1,0 +1,25 @@
+HELP: PHONES AND OTHER RATSPEAK DEVICES
+
+RatSpeak radios and apps can message each other when they share a link: the same LoRa settings, the same WiFi, or the same internet hub.
+
+OTHER RATSPEAK RADIOS (T-Deck Plus, T-Pager, Cardputer ...), BY LORA
+Same frequency (915 MHz here) and preset: M, S, 8. Both come with Long Fast, so usually nothing to change.
+Other presets, same settings: Medium here = Medium Slow there. Fast Short = Short Turbo. Long Slow here has no match.
+Both announce (M, P here), then add each other (Help-3-Contacts).
+
+A PHONE NEAR YOU, BY WIFI
+1. Phone with the RatSpeak app (ratspeak.org/download.html) or Sideband, and the radio, on the same WiFi. The phone's hotspot works too.
+2. Radio: M, S, 3, row 8 Mesh over WiFi on (it is by default). Not in Eco or Saver: WiFi is off there.
+3. Phone: turn on Local Network in the app (Sideband: AutoInterface).
+4. Phone announces. Radio: M, P, pick it, Enter, 2, Enter. Then R announces the radio, add it on the phone.
+Guest networks and some hotspots do not let devices see each other.
+
+A PHONE FAR AWAY, BY INTERNET
+Radio on WiFi: M, S, 3, row 6 TCP hub: Use RatSpeak hub, turn it on. Phone: a TCP connection to rns.ratspeak.org port 4242. Both announce.
+
+A PHONE WITH ITS OWN LORA RADIO
+It needs an RNode (a T-Deck Plus can be one). The T-Deck Pro cannot: its Bluetooth is only for ATAK. RNode: 915 MHz, 250 kHz, SF 11, 4/5.
+
+WHAT WORKS WITH OTHER APPS
+Text messages, names, delivery status: yes. Contact cards and locations: as readable text. Groups: as a message from the sender. Markers, walkie-talkie, SOS alarm: between T-Deck Pros.
+Not tried with a real phone yet: this comes from the apps' published documentation.

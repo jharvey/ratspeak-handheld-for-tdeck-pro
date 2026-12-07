@@ -1,0 +1,28 @@
+# Companion for Family_group.txt: Coach's radio (not shown) gets the FAMILY card from Dad
+# (one part per person in it: Dad, Mom, Son, Daughter) and joins it from the chat with Dad.
+expect 60000 [BOOT] ready
+serial wiz skip
+wait 1500
+key SPACE
+wait 800
+serial contact {DAD} DAD
+wait 5000
+serial a
+wait 2000
+key I
+wait 1500
+expect 400000 Group card: FAMILY
+expect 400000 Group card: FAMILY
+expect 400000 Group card: FAMILY
+expect 400000 Group card: FAMILY
+wait 4000
+key SPACE
+wait 1500
+key I
+wait 1500
+key ENTER
+wait 4000
+key ENTER
+expect 10000 [GRP] joined "FAMILY"
+wait 200000
+quit

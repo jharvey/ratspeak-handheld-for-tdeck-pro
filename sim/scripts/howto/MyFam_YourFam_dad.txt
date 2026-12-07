@@ -1,0 +1,9 @@
+# Companion for MyFam_YourFam.txt: a dad's radio (not shown).
+expect 60000 [BOOT] ready
+serial wiz skip
+wait 1500
+key SPACE
+wait 12000
+serial a
+wait 500000
+quit

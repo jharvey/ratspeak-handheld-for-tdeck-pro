@@ -1,0 +1,89 @@
+# How-to video: first start of a new radio. The setup wizard, the home screen with the
+# address, the first announce. Device ht_new (setup.txt has skipped its wizard: "wiz start"
+# opens it again, as a new radio shows it). Putting RatSpeak on the radio from a PC and the
+# battery calibration cycle cannot be recorded here: they are note boxes.
+expect 60000 [BOOT] ready
+serial wiz skip
+# wake it (a start ends on the idle screen): the first key does nothing else
+wait 1500
+key SPACE
+wait 800
+wait 3000
+serial wiz start
+wait 2500
+rec First_start
+note 10000 First, from a PC: python tools/flash_new_device.py COM7 puts RatSpeak on a new radio (manual, 2.1). Then it starts here.
+wait 10500
+caption A new radio opens the setup wizard: Setup 1 of 10. Enter keeps what is shown and goes on. ^ goes back.
+wait 4000
+key ENTER
+wait 2500
+caption Step 2: the radio's name. 1 (hold SYM, press W) lets you type your own.
+wait 2500
+key 1
+wait 1500
+caption Backspace removes the old name. Type the new one, then Enter.
+wait 1500
+key BKSP
+key BKSP
+key BKSP
+key BKSP
+key BKSP
+key BKSP
+key BKSP
+key BKSP
+wait 800
+type ROBIN
+wait 800
+key ENTER
+wait 2000
+caption Enter goes on to step 3, the time zone. 1 steps through the zones. The clock sets itself from GPS.
+wait 1500
+key ENTER
+wait 3500
+key ENTER
+wait 2500
+caption Step 4: the clock. 1 = 24 hours, 2 = 12 hours. A number picks and goes on.
+wait 3000
+key 1
+wait 2500
+caption Step 5: the energy mode. 2 = Balanced, the everyday choice.
+wait 3000
+key 2
+wait 2500
+caption Step 6: what the screen shows when idle. 1 = Splash.
+wait 3000
+key 1
+wait 2500
+caption Step 7: how much the radio shows. 2 = Typical.
+wait 3000
+key 2
+wait 2500
+caption Step 8: a password lock. 1 = none. It can be set later in Settings.
+wait 3000
+key 1
+wait 2500
+caption Step 9: import contacts from another radio or the SD card. Enter skips it.
+wait 3500
+key ENTER
+wait 2500
+caption Step 10: done. Enter finishes and announces this radio, so others can find it.
+wait 3500
+key ENTER
+wait 4000
+caption Home: your name and your address. Others add you with it. M, then H comes back here.
+wait 1500
+key M
+wait 1000
+key H
+wait 4500
+caption N (Announce ID) announces again: do it whenever you meet a new radio.
+wait 1500
+key N
+wait 3500
+note 10000 Once on a new radio: charge it full, use it until it switches itself off, charge it full again. Until then the battery % is only a guess.
+wait 10500
+caption Next: add a contact (add_contact), then swap contact cards (contact_exchange).
+wait 5000
+rec off
+quit

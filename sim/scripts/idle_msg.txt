@@ -1,0 +1,27 @@
+# The idle screen's update queue lets a new message through quickly: it waits 3 s, not 20,
+# at most twice in a minute; a third one within the minute queues like everything else.
+#   run-script.bat scripts\idle_msg.txt idlemsg fresh
+expect 60000 [BOOT] ready
+serial wiz skip
+wait 1500
+usb off
+battery 62
+wait 3000
+serial idlescr 0
+serial idle now
+expect 3000 [IDLE] enter
+wait 5000
+serial msgfill 1 1 40 1
+expect 4000 [IDLE] new message: quick update
+wait 1500
+devshot idlemsg-01-one-new.png
+wait 3000
+serial msgfill 1 1 40 1
+expect 4000 [IDLE] new message: quick update
+wait 4000
+serial msgfill 1 1 40 1
+wait 8000
+devshot idlemsg-02-third-waits.png
+wait 14000
+devshot idlemsg-03-third-shown.png
+quit

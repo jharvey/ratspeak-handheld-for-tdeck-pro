@@ -1,0 +1,1132 @@
+RatSpeak T-Deck Pro: video descriptions
+
+Scripts for the how-to videos. Each entry is one video. The videos are made from these
+scripts, are later turned into text how-to documents for new users, and the scripts are
+re-run whenever a feature changes, so every step must be clear and repeatable.
+Keys checked against docs/HowTo.md, AI-guide.txt and the firmware menus on 22 Nov 2026.
+A step marked "(check keys before recording)" could not be confirmed from the firmware.
+
+
+==========================================================================================
+CONVENTIONS FOR EVERY VIDEO
+==========================================================================================
+
+- File names: use _ instead of a space, to prevent %20 issues in web pages etc.
+- Every entry has the same parts: the file name line ("-- Name.mp4"), Status, Depends,
+  Remake when, Purpose (what the viewer learns), Setup (units, names, idle screen, password,
+  location / GPS, contacts already loaded), Steps (numbered, keys named exactly), Overlays
+  (when not given inline in the steps) and End.
+- Status: PROPOSED (one paragraph only), SCRIPTED (full steps written) or MADE (the mp4 is
+  in docs/videos and was checked). "File:" names the mp4 when its name differs from the
+  entry's name (the first videos were saved under their simulator script names).
+- Depends: CAN BE MADE NOW, or WAITING ON <what is missing>.
+- Remake when: the feature whose arrival changes the screens this video shows. ATAK and
+  groups will change the main menu, Contacts and the chat menu, so every video that shows
+  those screens says "ATAK, groups" here.
+- All simulator videos here (every mp4 except Overview.mp4 and Screen_catalog.mp4) were made
+  again on 29 Nov 2026 from firmware 507d6be. A later date on an entry's Status line wins.
+- The videos are recorded on the simulator (tools/howto/make_videos.ps1; one script per
+  video in sim/scripts/howto). It shows the device screen and keys, one unit or two side
+  by side, and plays sound. It cannot show the box, cables, the side buttons or a PC screen.
+  The simulator used on 23 Nov 2026 was built from the firmware of that day (commit
+  609c48a: markers, ATAK feed, the one-banner idle screen, the blinking box). Its map card has tiles around San Antonio, Texas only, down to zoom 10 at the
+  Alamo, so the map videos are set there and do not zoom in further.
+- Start on the idle screen and end on the idle screen. Any key wakes the unit. A unit wakes
+  to the screen used last (in these videos usually the Inbox, because that is what most
+  people used last); in Minimal mode it always wakes to the Inbox.
+- Units on screen: either one unit, shown large, or two units side by side, each with a
+  label above it showing its name (for example "JACK" left, "JILL" right).
+- Colours in anything new (name tags, overlays, highlights): no red and no blue. Name tags:
+  person 1 green, person 2 orange, person 3 light purple.
+- Pointing at something on the screen: a blinking box around the item, with the hand beside
+  it (no circle). In the simulator script: point <x> <y> <ms> <w> <h>, the item's centre and
+  size in screen pixels.
+- Hand pointer with click sounds on every key press; the key's name shows above the
+  keyboard as it is pressed.
+- Typing is shown in ALL CAPS (the keyboard types capitals). Alt + key gives a small letter.
+  Two quick taps of ^ (within 0.4 s) switch Caps Lock off or on: a script that goes back two
+  levels and then types must leave time between the two ^ presses, or use M / I instead.
+- Digits: when showing a number being pressed, show one hand press and hold "SYM" with a half
+  click sound. Then the other hand presses the key with a full click sound. Then SYM is
+  released with the 2nd half click sound. Alt + key (small letters) is shown the same way.
+  The digit keys with SYM held: W E R = 1 2 3, S D F = 4 5 6, Z X C = 7 8 9, MIC = 0.
+- Other keys used in the scripts: ^ (Shift tapped alone) = Back, Enter = open / send / save,
+  T / V = up / down in lists, M = Menu, I = Inbox, C = Contacts, P = Peers, A = Atlas.
+  In Settings a row's number opens that row at once (0 = row 10; row 11, Storage, is
+  reached with V); in lists the number selects the row and Enter opens it. While typing a
+  message the letter keys type letters: press ^ first to use them as keys again.
+- Overlay boxes: short (one or two lines), shown long enough to read twice, placed where
+  they do not hide the part of the screen being explained. An arrow or a hand wave may point
+  at the part of the screen being talked about.
+- The names, places and messages in Setup must match what is on the screen, so the same
+  video can be made again after a firmware change.
+- Characters and stories are original. The first videos borrowed names from books and
+  television (see "Questions" in docs/videos/video_run_report.md); new videos do not.
+
+
+==========================================================================================
+SCRIPTED VIDEOS (in the order a new owner needs them)
+==========================================================================================
+
+-- New_out_of_box_unit_first_turn_on.mp4
+
+Status: SCRIPTED. Steps 6 to 8 (the setup wizard, the home screen, the first announce) are MADE
+29 Nov 2026 as First_start.mp4 (sim/scripts/howto/First_start.txt), with note boxes for the PC
+flashing command and the battery calibration cycle. Remake First_start when the wizard changes.
+Depends: WAITING ON camera footage of a real unit and a PC (steps 1 to 5 and step 9: the
+box, the cable, the BOOT and RESET buttons, the web flasher, the battery time-lapse).
+Steps 6 to 8 (the setup wizard and the home screen) can be recorded on the simulator now.
+Remake when: the setup wizard changes; ATAK, groups (the home screen and menu).
+
+Purpose: show a new owner what to expect, from the box to the home screen, plus the first
+battery calibration.
+
+Setup:
+- One unit, shown large, with a PC (or laptop) on the left of the frame.
+- The unit is fresh out of the box: screen blank or showing the LilyGO factory demo.
+- No SD card needed. No contacts. No password.
+
+Steps:
+1. Overlay box: "A new T-Deck Pro: first we put RatSpeak on it".
+2. Plug the USB-C cable into the unit and the PC. Close-up of the side of the unit.
+3. Show the hand press and hold the BOOT button on the side, tap the RESET button, then let
+   go of BOOT (half click sounds as in the SYM presses). Overlay box: "Hold BOOT, tap RESET,
+   let go of BOOT: the unit is now ready to receive firmware". (Check the button names and
+   positions against the LilyGO T-Deck Pro guide before recording.)
+4. Cut to the PC: the RatSpeak web flasher in the browser (ratspeak.org/download.html).
+   Pick "T-Deck Pro", pick the serial port, Flash. Show the progress bar filling, then
+   "Done". Overlay box: "About 1 minute. Keep the cable in until it says done".
+   (Check the web page and its button names before recording.)
+5. Back to the unit: tap RESET (or unplug and plug in again). The screen shows the idle
+   screen with the "BOOTING" banner and the firmware version at the bottom. Overlay box:
+   "First start takes a few seconds".
+6. The setup wizard opens. The top line reads "Setup 1/10" to "Setup 10/10". One step at a
+   time, Enter to go on, ^ to go back:
+   1. Welcome.
+   2. Device name: type a name, e.g. "TRAILHEAD".
+   3. Time zone: pick yours.
+   4. Clock.
+   5. Energy mode (Full / Balanced / Saver / Check-in): Balanced.
+   6. Idle screen: pick If found (its name / phone lines are filled in later in Settings).
+   7. Simple / Advanced (the rows read Minimal / Typical / Everything): Typical.
+   8. Password lock: skip for now.
+   9. Import contacts: skip.
+   10. Done: Enter announces the unit and finishes.
+   Hand pointer with click sounds on each key, ALL CAPS typing.
+7. At the last step, overlay box: "0 (SYM + MIC) skips the rest of the setup at any step;
+   everything can be changed later in Settings".
+8. The home screen appears: the identity card with the new name and address. Overlay box:
+   "This is your address: others add you with it, or you announce so they find you (see
+   Search_for_others.mp4)".
+9. Battery calibration (first full cycle). Needed once after RatSpeak is put on a radio
+   for the first time (first flash, or a flash with --erase); a later update keeps it. The
+   battery % is only a rough guess on a new
+   unit (one unit showed 62% when it was really full). Show it in three short scenes:
+   a. Charge to full: leave it on USB until the battery icon / battery page (Settings, 6
+      Battery) says full or charged. This takes a few hours; use a wall charger or a PC port
+      that really charges, not a data-only port or hub. Overlay box: "Step 1: charge it
+      full. The unit learns what full looks like".
+   b. Run it down: unplug and use it normally (or leave it on) until it switches itself off
+      with the "BATTERY EMPTY / PLUG IN A USB CHARGER" banner on the idle screen. Time-lapse
+      with a clock in the corner. Overlay box: "Step 2: use it until it switches itself off.
+      Do not top it up part way".
+   c. Charge it to full again without using it. Overlay box: "Step 3: charge it full again.
+      From now on the % and time left are much more accurate".
+   d. Closing overlay box: "Do this once with a new unit, and again if the % starts to look
+      wrong".
+
+Overlays: inline in the steps.
+
+End: the unit goes to the idle screen (the If found screen just picked in the wizard).
+
+
+-- Common_checkup.mp4
+
+Status: MADE (15 or 16 Nov), made again 22 Nov and 23 Nov 2026 (firmware 609c48a). File: typical_checkup.mp4.
+Depends: CAN BE MADE NOW.
+Remake when: groups (the Inbox changes). The made video differs from this script in its
+names (Deep Thought and Fook, with Ford and Trillian as the other chats) and its password
+(ARTHOR).
+
+Purpose: the everyday check-up: wake the unit, unlock it, read a new message and answer it.
+
+Setup:
+- Two units side by side: "AUTHOR" on the left, "JILLIAN" on the right, each labeled.
+- Both on the RatSpeak (Splash) idle screen. Author has a password lock. The script asked
+  for the password "42"; the firmware needs 4 to 32 characters, so a longer one is used
+  (the made video uses "ARTHOR"). Author and Jillian are already contacts of each other.
+- Author's Inbox has at least 3 chats; Jillian's chat is the 3rd row and has one new
+  message from Jillian: "WHAT IS THE ANSWER TO THE ULTIMATE QUESTION OF LIFE, THE UNIVERSE
+  AND EVERYTHING?"
+
+Steps:
+1. Emphasize the new message on Author's idle screen somehow: wave a hand near it, or use an
+   arrow pointing at the new-message count ("1 NEW", right end of the top banner, under the
+   time and date) on the idle screen.
+2. Author presses a key. The unit asks for the password: type it, then Enter.
+3. The Inbox opens. The 3rd row, Jillian's chat, is marked "1 new".
+4. Press 3 (SYM + R) to select it, then Enter to open it. Show Jillian's question.
+5. Author types the reply "42" (SYM + S, SYM + E) and presses Enter. "delivered" shows.
+6. On Jillian's unit the answer arrives. Jillian replies: "DEEP THOUGHT HERE: CALCULATION
+   COMPLETE. 7.5 MILLION YEARS WELL SPENT." (Embellish the Hitchhiker's Guide reference a
+   bit if wanted, e.g. "NOW WHAT WAS THE QUESTION?")
+7. The reply shows on Author's unit. Author acknowledges with "OK" and Enter.
+8. Author presses ^ to go back to the Inbox.
+
+Overlays:
+- At step 1: "A new message is waiting".
+- At step 8: "After a while the unit sleeps, and locks again, by itself".
+
+End: Author's unit goes back to the idle screen by itself (locked).
+
+
+-- Contact_exchange.mp4
+
+Status: MADE (15 or 16 Nov), made again 22 Nov and 23 Nov 2026 (firmware 609c48a). File: contact_exchange.mp4.
+Depends: CAN BE MADE NOW, except the place: the Map idle screen at Cave Spring Hollow is
+WAITING ON map tiles of Lynchburg, Tennessee on the simulator's card (its tiles are around
+San Antonio, Texas, so the made video is at the Alamo), and zoom 14 needs zoom 14 tiles
+(the card stops at zoom 13).
+Remake when: groups (Contacts gets groups; a group can be shared like a contact).
+
+Purpose: two people who meet swap contact cards, so they can message each other.
+
+Setup:
+- Side-by-side video: two units, "JACK" on the left and "JILL" on the right, each labeled.
+- Both idle screens are the Map, at Cave Spring Hollow in Lynchburg, Tennessee. Zoom 14.
+  (Check before recording that the Map idle screen can be set to zoom 14.)
+- No password on either unit. Both wake to the Inbox, as the Inbox is what they probably
+  used last.
+- Jack and Jill are not contacts yet, but both have announced, so each is in the other's
+  Peers list.
+
+Steps:
+1. Start on both idle screens with the overlay box: "Jack meets Jill, and is going to send
+   his contact to her".
+2. Jack presses a key: it goes to the Inbox.
+3. Jack presses C (Contacts). Row 0 at the top, MyID, is his own card: press 0 (SYM + MIC),
+   then Enter.
+4. Jack presses 3 (SYM + R) = Share. The list reads "Send JACK to:".
+5. Jill is not a contact yet, so Jack presses P to switch to Peers, picks Jill (T / V) and
+   presses Enter. His card goes out.
+6. An arrow or the pointing hand shows the new-message count in the top banner of Jill's
+   idle screen (right end, under the date): it reads "no new" and changes to "1 NEW".
+7. Overlay box: "Jill receives his contact and sends her contact to Jack".
+8. Jill presses a key: the Inbox shows a new chat from Jack. She opens it (its number, then
+   Enter): it shows "[card] JACK". She presses Enter on the empty message line: Jack is
+   saved as a contact.
+9. Jill presses ^, then C: Jack is in her Contacts. She opens MyID (row 0) with Enter,
+   presses 3 (SYM + R) = Share, picks Jack (now a contact) and presses Enter.
+10. On Jack's unit: the Inbox shows a new chat from Jill with "[card] JILL". He opens it and
+    presses Enter on the empty message line. Then ^ and C: show that Jill has been added to
+    his contacts.
+
+Overlays:
+- At steps 1 and 7 as given above.
+- At step 8: "Enter on the empty message line saves the card as a contact".
+- At the end: "Jack and Jill can now message each other. Other LXMF apps see 'Contact card:
+  name' and the address".
+
+End: both units go back to the idle screen (the Map at Cave Spring Hollow).
+
+(Note: an earlier version of this script used M P R to send the contact. M P R opens Peers
+and announces the unit; it does not send a contact card. Sharing is C, MyID, Enter, 3.)
+
+
+-- Search_for_others.mp4
+
+Status: MADE (15 or 16 Nov), made again 22 Nov and 23 Nov 2026 (firmware 609c48a). File: peer_search.mp4.
+Depends: CAN BE MADE NOW.
+Remake when: ATAK, groups (the menu and the contact page change). The made video uses
+"KEN FRANKLIN" as the person of interest instead of "DR FLEMMING".
+
+Purpose: announce your unit so others can find you, find a new person in Peers, save them as
+a contact and send a first message.
+
+Setup:
+- Two units side by side, each labeled: "COLUMBO" on the left, the person of interest on the
+  right. Pick a character from one of the Columbo movies, e.g. "DR FLEMMING" (Dr. Ray
+  Flemming, from "Prescription: Murder").
+- Columbo's idle screen is If found, filled in with detective Columbo's details (e.g. LT.
+  COLUMBO, LAPD HOMICIDE, LOS ANGELES, CA, plus a phone number).
+- No password. Columbo's unit wakes to the Inbox. The two are not contacts yet.
+
+Steps:
+1. Columbo presses a key: it goes to the Inbox.
+2. M, then P: Peers.
+3. Overlay box briefly explains the purpose of announce (see Overlays). Columbo presses R to
+   announce, so others can find him.
+4. Overlay box briefly explains how people get into the Peers list.
+5. On the right, Dr. Flemming's unit announces (P, then R).
+6. On Columbo's unit a new ID shows up in Peers (press P again to refresh the list), which we
+   know is a person of interest.
+7. Overlay box: "Dr. Flemming just announced, and we know who this is: let's add him to
+   the contacts".
+8. Columbo picks the new row (T / V) and presses Enter: its contact page opens (1 Message,
+   2 Rename, 3 Share, 4 Map number).
+9. He presses 2 (SYM + E) = Rename, types "DR FLEMMING" and presses Enter. The peer is now a
+   contact (Peers marks saved radios with *).
+10. Overlay box: he will now send a confirmation message.
+11. Enter again on the row, then 1 (SYM + W) = Message. He types "JUST ONE MORE THING..." and
+    presses Enter. "delivered" shows; the message arrives on Dr. Flemming's unit.
+
+Overlays:
+- Step 3: "Announce tells radios nearby who you are, so they can find you and message you".
+- Step 4: "Peers lists every radio that announced and was heard, with its signal and how
+  long ago".
+- Steps 7 and 10 as given above.
+
+End: Columbo's unit goes back to the idle screen (If found).
+
+
+-- Add_wifi_in_minimal_mode.mp4
+
+Status: MADE (15 or 16 Nov), made again 22 Nov and 23 Nov 2026 (firmware 609c48a). File: add_wifi.mp4.
+Depends: CAN BE MADE NOW.
+Remake when: the WiFi page changes. The video of 22 Nov follows this script (the first one
+started in Typical mode). It goes back to Settings with M, S instead of ^ in step 4, the
+networks are W1AW-SHACK, ARRL-HQ, QST-GUEST and NEWINGTON-HAMS, and step 9 is not shown.
+
+Purpose: a unit in Minimal mode joins a WiFi network (Minimal hides the WiFi settings, so
+the unit is switched to Typical first).
+
+Setup:
+- One unit, shown large. Minimal mode, no password.
+- Idle screen: If found (the "return to" variant), with W1AW in CT as the address
+  (ARRL HQ, 225 Main Street, Newington, CT 06111).
+- Routers in range likely found near that ham station, with ham radio themed names, e.g.
+  "ARRL-HQ" (the one to join, password HIRAMMAXIM), "W1AW-SHACK", "QST-GUEST",
+  "NEWINGTON-73".
+
+Steps:
+1. Press a key: it goes to the Inbox (Minimal always wakes to the Inbox).
+2. M, then S: Settings. In Minimal it shows only row 1, Mode.
+3. Press 1 (SYM + W) = Mode, then 2 (SYM + E) = Typical. (WiFi settings are on in the
+   Typical features, row 5, by default.)
+4. Press ^ to go back to Settings: it now shows all rows.
+5. Press 3 (SYM + R) = WiFi, then 3 again = Scan networks. The routers are listed, below a
+   "Rescan" row.
+6. Press the number of "ARRL-HQ". The Join WiFi page opens (Network / Password /
+   Auto-connect / Join) with the password line ready for typing.
+7. Type the password HIRAMMAXIM and press Enter: Enter after the password joins. (The
+   password shows as it is typed. MIC does not hide it: MIC show / hide works only for the
+   lock password.)
+8. "connected" shows on the WiFi page. The unit joins this network again by itself.
+9. Optional: switch back to Minimal with M, S, 1, 1 (SYM + W twice). (Check before
+   recording that WiFi stays connected in Minimal.)
+
+Overlays:
+- Step 2: "Minimal mode shows only the Mode row. Switch to Typical to see WiFi".
+- Step 8: "WiFi is optional: messages go over LoRa radio without it".
+
+End: the unit goes back to the idle screen (If found, W1AW).
+
+
+-- atlas.mp4
+
+Status: MADE (15 or 16 Nov), made again 22 Nov and 23 Nov 2026 (firmware 609c48a). File: atlas.mp4.
+Depends: CAN BE MADE NOW.
+Remake when: the on-screen map layer switch lands; ATAK (markers on the map).
+
+Purpose: open the Atlas (offline map), move around, find a place, get the heading and
+distance to it, and step through the contacts' last positions.
+
+Setup:
+- One unit, shown large. The SD card holds the maps (without them the menu has no Atlas).
+- GPS position is "The Alamo" in San Antonio, Texas.
+- Contacts already loaded with last shared positions at vacation spots: one at the Vietnam
+  Veterans Memorial ("Vietnam wall") in Washington DC, a remote mountain hiker in Montana,
+  and one at the Cutler VLF radio station in Maine.
+- Unit wakes to the Inbox, as for most people the last thing they did was the Inbox.
+
+Steps:
+1. Start on the idle screen. Press a key: it comes off the idle screen to the Inbox.
+2. Press A: the Atlas opens on your position (the Alamo).
+3. Press K to show the card with the navigation keys. K again hides it.
+4. Navigate around to show how it works: T F V H move the map up, left, down, right; W zooms
+   out (wider), Z zooms in; D (or Enter) centres it on you again.
+5. Locate Mount Rushmore: press L, type "MOUNT RUSH", Enter, then its number (1 = SYM + W)
+   jumps there.
+6. Press G: the heading and distance from your current position (about 1667 km, heading
+   346). G again goes back to the map.
+7. Press N to go through the contacts, newest first: the Vietnam wall in DC, the remote
+   mountain hiker in Montana, and the VLF radio station in Maine.
+8. Once done, press I to return to the Inbox.
+
+Overlays:
+- Step 3: "K shows all the map keys".
+- Step 5: "L finds a place by name".
+- Step 6: "G: heading and distance from you".
+- Step 7: "N steps through your contacts' last shared positions".
+
+End: the unit goes back to the idle screen.
+
+
+-- Charge_limit_and_storage.mp4
+
+Status: MADE 2 Dec 2026.
+Depends: CAN BE MADE NOW.
+Remake when: the Battery page's rows 14 / 15 or the storage note in the inbox change.
+
+Purpose: choose how full the radio charges (Long life about 90 %, Storage about 75 %, Full), see
+the storage note in the inbox, and leave storage in one step.
+
+Setup:
+- One unit, "ROBIN", shown large. On USB at 80 %. No password.
+
+-- Charging_and_battery.mp4
+
+Status: MADE 22 Nov 2026, made again 23 Nov 2026 (firmware 609c48a).
+Depends: CAN BE MADE NOW.
+Remake when: the Battery page changes.
+
+Purpose: charge the unit, read the Battery page, and know when to do the calibration cycle.
+
+Setup:
+- One unit, "ROBIN", shown large. On battery at 35 %. Splash idle screen. No password.
+
+Steps:
+1. Idle screen: the pointing hand shows the battery picture and % at the left of the top
+   banner (35%); "unplugged" is under the RatSpeak logo.
+2. A USB-C charger is plugged in.
+3. Press a key: the Inbox. The hand shows the battery icon at the top left with the
+   charging sign.
+4. M, S, then 6 (SYM + F) = Battery: Voltage, Charge, Avg current (+ in, - out), Status
+   (charging).
+5. V goes down the list to row 9, Full-charge cal, then to row 11, Time left (measured).
+6. Overlay box with the calibration cycle (see Overlays).
+7. ^ twice to go back.
+
+Overlays:
+- Step 6: "New radio, first time RatSpeak is put on it, or the % looks wrong? Charge it
+  full. Use it until it switches itself off. Charge it full again. Now the % is right."
+
+End: the unit goes back to the idle screen.
+
+
+-- Password_lock_and_unlock.mp4
+
+Status: MADE 22 Nov 2026, made again 23 Nov 2026 (firmware 609c48a).
+Depends: CAN BE MADE NOW.
+Remake when: the Idle splash page changes; messages encrypted under the password.
+
+Purpose: set a password lock, lock the unit, and unlock it.
+
+Setup:
+- One unit, "ROBIN", shown large. Splash idle screen. No password yet.
+
+Steps:
+1. Press a key: the Inbox.
+2. M, S, then 4 (SYM + S) = Screen & I/O, then 2 (SYM + E) = Idle splash.
+3. Press 3 (SYM + R) = On + password. Type the new password "HAZELNUT" (4 to 32
+   characters). MIC shows or hides it. Enter.
+4. Type "HAZELNUT" again, Enter. The lock is on.
+5. Press 7 (SYM + Z) = Lock now. The idle screen says LOCKED.
+6. Press a key: the unit asks for the password. Type a wrong one ("WALNUT"), Enter: refused.
+7. Type "HAZELNUT", Enter: unlocked, back where you were.
+
+Overlays:
+- Step 3: "MIC shows or hides the password while you type it".
+- Step 6 (caption): after 3 wrong tries you must wait 30 s, then longer each time.
+- Step 7: "Do not forget the password: there is no way to read it back".
+
+End: the unit locks and goes back to the idle screen.
+
+
+-- Announce_your_unit.mp4
+
+Status: MADE 22 Nov 2026, made again 23 Nov 2026 (firmware 609c48a).
+Depends: CAN BE MADE NOW.
+Remake when: ATAK, groups (the menu).
+
+Purpose: what announce does, and the two ways to do it.
+
+Setup:
+- One unit, "ROBIN", shown large. A second radio, "SAGE", is on nearby (not shown) and
+  announces during the video. Splash idle screen. No password.
+
+Steps:
+1. Overlay box: what announce is (see Overlays).
+2. Press a key, then M, then H: Home, with the name and the address (the pointing hand
+   shows the address).
+3. Press N = Announce ID.
+4. Press P: Peers. The other radio is listed with its signal and how long ago.
+5. Press R: announce from Peers.
+6. Overlay box: when to announce. Then I: the Inbox.
+
+Overlays:
+- Step 1: "Announce: your radio tells the radios nearby who it is. After that they can find
+  you and message you".
+- Step 6: "Announce once when you meet someone new, or when others cannot find you. It is
+  not needed for every message".
+
+End: the unit goes back to the idle screen.
+
+
+-- Energy_modes.mp4
+
+Status: MADE 22 Nov 2026, made again 23 Nov 2026 (firmware 609c48a), again 24 Nov 2026 with
+Eco (row 3).
+Depends: CAN BE MADE NOW.
+Remake when: Full power only on a strong USB supply lands; the Power page changes. (The
+Standby rows, 11 and 12, are in the video.)
+
+Purpose: what each energy mode does, and how to pick one.
+
+Setup:
+- One unit, "ROBIN", shown large. On battery at 80 %. Balanced mode. Splash idle screen.
+
+Steps:
+1. Press a key, then M, S, then 5 (SYM + D) = Power. Each row is a mode with the battery
+   life in it.
+2. Press 1 = Full power: always awake. Press 2 = Balanced: the GPS on in its power-save.
+3. Press 3 = Eco: like Balanced, but WiFi off and the GPS once an hour.
+4. Press 4 = Saver: sleeps most of the time, wakes once a minute, LoRa still listens.
+5. Press 5 = Ultra-low: LoRa only; GPS and WiFi off; wakes every 5 minutes.
+6. V, then 6 = On demand: LoRa is on only for a while after a key press.
+7. Caption only: 7 Check-in (LoRa only at set times), 8 Custom (your own settings).
+8. V further down: 9 Energy monitor, 10 Full power on USB, then Now, Battery draw, Times use.
+9. Press 2 = Balanced, the everyday mode. ^ twice.
+
+Overlays:
+- Start: "Energy modes: how much the radio sleeps. More sleep means more days on one
+  charge".
+
+End: the unit goes back to the idle screen.
+
+
+-- Low_battery_notice.mp4
+
+Status: MADE 22 Nov 2026, made again 23 Nov 2026 (firmware 609c48a).
+Depends: CAN BE MADE NOW.
+Remake when: groups (send the notice to a group).
+
+Purpose: have the unit tell one contact when its battery gets low.
+
+Setup:
+- Two units side by side, each labeled: "ROBIN" left (on battery at 40 %), "SAGE" right.
+  They are contacts of each other. Splash idle screens. No password.
+
+Steps:
+1. Robin presses a key, then M, S, then 6 (SYM + F) = Battery.
+2. V down the list to row 12, Low-battery notice. Enter opens it.
+3. Press 2 = Send to. In the list press 1 (Sage), then Enter. The unit goes back to
+   Settings; the bottom line confirms "Low battery -> SAGE at 10%".
+4. ^, and the unit goes back to sleep.
+5. Later Robin's battery is at 9 %: the unit sends the message by itself, once.
+6. Sage presses a key, I, Enter: "Battery dying (9%). Last position ..." from Robin.
+
+Overlays:
+- Start: "When its battery gets low, the radio can tell one contact: the battery % and its
+  last position".
+- Step 3: "Row 1 of the same page, Send at, changes the % or turns the notice off".
+
+End: both units are on the idle screen.
+
+
+-- Battery_empty_wont_turn_on.mp4
+
+Status: MADE 22 Nov 2026, made again 23 Nov 2026 (firmware 609c48a).
+Depends: CAN BE MADE NOW, except the BOOTING banner, which is described in an overlay box
+but not shown (the simulator cannot restart inside one recording).
+Remake when: the empty-battery screen changes.
+
+Purpose: what an empty battery looks like, why the unit stays off, and how to start it.
+
+Setup:
+- One unit, "ROBIN", shown large. On battery at 3 %. Splash idle screen.
+
+Steps:
+1. Idle screen: the pointing hand shows the battery picture and "3%" at the left of the top
+   banner.
+2. The battery runs out: the idle screen shows "BATTERY EMPTY / PLUG IN A USB CHARGER" at
+   the bottom and the unit switches itself off. The hand shows the banner.
+3. Caption: keys do nothing; it stays off even if the battery recovers a little.
+4. Overlay box: plug in a USB charger; the unit starts by itself with BOOTING and the
+   firmware version at the bottom of the idle screen.
+
+Overlays:
+- Step 2: "BATTERY EMPTY / PLUG IN A USB CHARGER. The e-ink screen keeps this picture with no
+  power at all".
+- Step 4 as given above.
+
+End: the empty-battery idle screen.
+
+
+-- Share_your_location.mp4
+
+Status: MADE 22 Nov 2026 (Robin and Sage at the Alamo); made again 23 Nov 2026 as Jack and
+Jill at Cave Spring Hollow (firmware 609c48a), 66 s.
+Depends: CAN BE MADE NOW (seed "tn": map tiles zoom 3 to 13 around Lynchburg, Tennessee).
+Remake when: the share menu changes; markers or groups get their own share rows.
+
+Purpose: send your position and battery to a contact once, or keep sending it; open a
+position you got.
+
+Setup:
+- Two units side by side, each labeled: "JACK" left, at Cave Spring Hollow in Lynchburg,
+  Tennessee (35.28330, -86.37000); "JILL" right, about 1 km north. They are contacts of each
+  other. Both idle screens are the Map (both SD cards hold the Tennessee tiles). No password.
+
+Steps:
+1. Jack's idle screen is the map. He presses a key, then C, 1 (SYM + W), Enter (Jill's
+   card), 1 = Message: the chat.
+2. MIC opens the share menu.
+3. Press 1: his position and battery go to Jill once, as a message. (B in this menu changes
+   what is sent: both, position, battery.)
+4. Jill's map idle screen shows 1 NEW. She presses a key, I, Enter: "[loc] ... bat 72%" in the
+   chat with Jack. Enter on the empty message line opens the map at Jack's position.
+5. Jack: MIC, then 2 = automatic sharing: every 5 minutes (2 again: 15, 30, 60 minutes,
+   off).
+6. ^ twice; later the radio sleeps: back to the map.
+
+Overlays:
+- Start: "Nothing about where you are, or your battery, is sent unless you send it".
+- Step 5: "Row 3 sets for how long: 1 hour, 4 hours, or until you turn it off. To stop all
+  sharing: Settings, 2 Time & Location, row 8".
+
+End: both units are on the idle screen (the Map).
+
+
+-- Group_messages.mp4
+
+Status: MADE 23 Nov 2026 (sim/scripts/howto/Group_messages.txt, Group_messages_sage.txt,
+Group_messages_wren.txt), 138 s.
+Depends: CAN BE MADE NOW.
+Remake when: the group pages or the group chat change.
+
+Purpose: make a group, share it with a member so their radio has it too, and write to
+everyone at once; a member answers the whole group.
+
+Setup:
+- Two units side by side, each labeled: "ROBIN" left, "SAGE" right; a third radio, WREN, is
+  not shown. Robin and Sage are contacts of each other. Splash idle screens. No password.
+
+Steps:
+1. Robin presses a key, C (Contacts), G: the groups. Enter on New group, type TRAIL CREW,
+   Enter.
+2. The members page: Enter puts Sage in. ^ back: the group's page.
+3. 4 (Share), Enter: Sage. The group's card goes to Sage in two parts.
+4. Sage presses a key, I, Enter: the card in the chat with Robin. Enter on the empty message
+   line joins the group.
+5. (Wren is added to the group from the console; a note box says Wren joined the crew.)
+6. Robin: 1 (the group chat), type MEET AT THE NORTH GATE, Enter: "delivered 2/2".
+7. Sage: I, Enter, Enter opens the group chat: "ROBIN: MEET AT THE NORTH GATE". Sage types
+   ON MY WAY, Enter: it goes to the group.
+8. Robin's group chat shows Sage's answer with her name in front.
+
+Overlays:
+- Start: "A group sends one message to everyone in it. Robin makes a group for the trail
+  crew".
+- End: "MIC in a group chat shows who got the last message. Later, the Inbox lists the group
+  like a chat".
+
+Note: Wren is added from the console because the order of the share list follows the
+radios' addresses, which are new on every run; with only Sage in the group at step 3 the
+script picks the right row every time.
+
+End: both units are on the idle screen.
+
+
+-- MyFam_YourFam.mp4
+
+Status: MADE 1 Dec 2026 (sim/scripts/howto/MyFam_YourFam.txt, MyFam_YourFam_you.txt,
+MyFam_YourFam_dad.txt).
+Depends: CAN BE MADE NOW.
+Remake when: the group pages, the group chat or the Inbox change.
+
+Purpose: docs/MyFam_YourFam.md. Two families each make a group MYFAM and share it with the
+other, where it becomes YOURFAM; then a message to YOURFAM.
+
+Setup: two radios side by side, "My radio" left (ME), "Your radio" right (YOU). Two more radios,
+a dad of each family, are not shown. YOU / ME become contacts from the console, so that the
+share list always reads in the same order.
+
+Steps: 1 each makes MYFAM with My Dad in it; 2 you share with me; 3 I share with you; 4 you join,
+Enter keeps the name YOURFAM; 5 I join the same way and see YOUR DAD in Contacts; 6 I write to
+YOURFAM and you answer.
+
+End: both units are on the idle screen.
+
+
+-- Markers.mp4
+
+Status: MADE 23 Nov 2026 (sim/scripts/howto/Markers.txt, Markers_sage.txt), 99 s.
+Depends: CAN BE MADE NOW.
+Remake when: the marker pages or the Atlas keys change.
+
+Purpose: mark a place (a hazard, a camp, water, a meet-up) with a short note and send it to
+a contact; read a marker you got, with its distance and direction, and open it on the map.
+
+Setup:
+- Two units side by side, each labeled: "ROBIN" left, at the Alamo in San Antonio, Texas;
+  "SAGE" right, about 1 km away. They are contacts of each other. Both SD cards hold the
+  maps. No markers yet. Splash idle screens. No password.
+
+Steps:
+1. Robin presses a key, then A: the Atlas.
+2. J: the marker list (empty, the last row is "New marker"). Enter: the new-marker form.
+3. Row 1, the type, stays hazard. Row 2: from my position. Row 3: 200 m. 4 twice: the
+   direction N, NE, E.
+4. 5, type BRIDGE OUT, Enter: the note. 6 saves it: the marker's page.
+5. 2: who gets it. Enter sends it to Sage.
+6. 1: show it on the map: a black triangle with a dashed line from Robin.
+7. Sage presses a key, I, Enter: the chat with Robin shows
+   "[marker] hazard ... of you: BRIDGE OUT", measured from Sage. Enter on the empty message
+   line opens the map on the marker. J lists Sage's markers.
+8. Both go back with ^ and I.
+
+Overlays:
+- Start: "A marker is a place with a type and a short note: a hazard, a camp, water, a
+  meet-up. Robin marks a washed-out bridge and tells Sage".
+- Step 3: "Row 1 is the type: Enter steps through hazard, person, vehicle, camp, water,
+  meet-up, other. Hazard it is".
+- After step 6: "Alt+J on the map makes a marker right at the map cross. K shows all the
+  Atlas keys".
+
+End: both units are on the idle screen.
+
+
+-- SOS_and_quick_replies.mp4
+
+Status: MADE 23 Nov 2026 (sim/scripts/howto/SOS_and_quick_replies.txt,
+  SOS_and_quick_replies_sage.txt), 93 s.
+Depends: CAN BE MADE NOW (the button hold is the console "btn hold" in the simulator; on a
+  real unit film the hand holding the top side button).
+Remake when: the SOS text, the countdown, the alarm or the quick replies change.
+
+Purpose: call for help with one button; get an SOS and answer it in one key.
+
+Setup:
+- Two units side by side: "ROBIN" left at the Alamo, "SAGE" right about 1 km away, contacts
+  of each other. Splash idle screens. No password. SOS sends to: saved contacts (default).
+
+Steps:
+1. Robin holds the top side button 3 s: the 5 s countdown ("SOS in 5 s - any key cancels").
+2. The SOS goes out: "SOS! ROBIN needs help." with position and battery.
+3. Sage's radio wakes and sounds the alarm; a key silences it.
+4. Sage: I, Enter on Robin's chat, MIC, Q (the quick replies), 4 "On my way".
+5. Robin holds the button 3 s again: "SOS cancelled" reaches Sage.
+6. Robin: M, S, 9 Alerts, row 7 "SOS sends to".
+7. Both go back to the idle screen.
+
+Overlays:
+- Start: "SOS: hold the top side button for 3 seconds. The radio counts down 5 seconds, then
+  calls for help".
+- After step 2: "Then a position update every 2 minutes, and the full SOS every 10 minutes,
+  until Robin ends it".
+
+End: both units are on the idle screen.
+
+
+-- Notes_in_the_Library.mp4
+
+Status: MADE 23 Nov 2026 (sim/scripts/howto/Notes_in_the_Library.txt), 66 s.
+Depends: CAN BE MADE NOW.
+Remake when: the Library rows or the note file name change.
+
+Purpose: write a short note on the radio and find it again.
+
+Setup: one unit, "ROBIN", the help files on the SD card (seed "library").
+
+Steps:
+1. A key, M, R: the Library. V down to the last row, "New note". Enter.
+2. Type MEET AT THE OLD MILL 5PM, Enter: saved as Note-<date>-<time>.txt.
+3. The note is in the list; Enter opens it. ^ back, ^ closes the Library.
+
+End: the idle screen.
+
+
+-- Map_layers.mp4
+
+Status: MADE 23 Nov 2026 (sim/scripts/howto/Map_layers.txt), 54 s.
+Depends: CAN BE MADE NOW (seed "tn" with coverage tiles in maps/coverage).
+Remake when: the layers page or the layer list changes.
+
+Purpose: switch map layers on and off, including the radio coverage overlay.
+
+Setup: one unit, "JACK", at Cave Spring Hollow, Lynchburg, Tennessee; map and coverage tiles
+on the SD card.
+
+Steps:
+1. A key, A: the Atlas. O: the layers page.
+2. 7: radio coverage on. ^: the map with the overlay.
+3. O, 2: contour lines off. ^: the map without them.
+4. O, 2, 7: back as it was. ^ closes the map.
+
+Overlays:
+- "The layers stay as set. The coverage overlay is made on a PC from elevation data
+  (tools/maptiles/rf_coverage.py)".
+
+End: the idle screen.
+
+
+-- ATAK_over_Bluetooth.mp4
+
+Status: MADE 24 Nov 2026 (sim/scripts/howto/ATAK_over_Bluetooth.txt), 80 s.
+Depends: CAN BE MADE NOW (radio side only; the simulator has no real Bluetooth).
+Remake when: the WiFi page rows 9-11 or the Power page change. A version with a real phone
+(pairing dialog, ATAK showing the radio) belongs in ATAK_feed.mp4 (needs a phone).
+
+Purpose: turn the ATAK feed on and send it to the phone over Bluetooth instead of WiFi.
+
+Setup: one unit, "ROBIN", Balanced, the help files on the SD card (seed "library").
+
+Steps:
+1. A key, M, S, 3 (WiFi). 9: ATAK feed on.
+2. V to row 10, Enter: the link to the phone becomes Bluetooth.
+3. V to row 11: the radio's Bluetooth name and its PIN.
+4. ^, 5 (Power): Balanced reads "awake: Bluetooth" with a shorter runtime.
+5. ^, 3, 9: the feed off (Bluetooth goes off with it).
+
+Overlays:
+- Start: what ATAK is and what the feed shows.
+- After step 2: no WiFi network needed; the first switch restarts the radio once.
+- After step 3: the phone side (bridge app, Scan, tap the radio, type the PIN); ATAK then shows
+  the radio and its contacts, even those reached only over LoRa.
+- After step 4: plan on about 13 hours of battery with the feed on.
+
+End: the WiFi page.
+
+
+-- ATAK_feed.mp4
+
+Status: PROPOSED.
+Depends: WAITING ON a phone running ATAK on the same WiFi (camera or screen recording of
+the phone). The unit's side (S, 3 WiFi, last row "ATAK feed (CoT)" on) can be recorded on the
+simulator now.
+Remake when: the ATAK feed gets settings of its own, or receiving from ATAK is added.
+
+Purpose: turn on the ATAK feed and see this unit, its contacts and its markers on a phone
+running ATAK, with no TAK server.
+
+
+-- Atlas_waypoints.mp4
+
+Status: MADE 22 Nov 2026, made again 23 Nov 2026 (firmware 609c48a).
+Depends: CAN BE MADE NOW.
+Remake when: ATAK (markers on the map).
+
+Purpose: mark places on the map, step through them, remove one, and find the list.
+
+Setup:
+- One unit, "ROBIN", shown large, at the Alamo in San Antonio, Texas. The SD card holds the
+  maps. No waypoints yet. Splash idle screen.
+
+Steps:
+1. Press a key, then A: the Atlas on your position.
+2. Z three times to zoom in; H and T to move the map.
+3. Alt + P: type "WELL", Enter. A waypoint is added at the middle of the map.
+4. F, F, V to move on; Alt + P, "CAMP", Enter.
+5. P three times: steps through the waypoints; the bottom line shows name, distance and
+   direction.
+6. Alt + SYM twice: removes the selected waypoint (CAMP).
+7. M, S, 2 (SYM + E) = Time & Location, 9 (SYM + C) = Waypoints: the list.
+8. ^ three times.
+
+Overlays:
+- Start: "A waypoint is a place you mark on the map, so you can find it again".
+
+End: the unit goes back to the idle screen.
+
+
+-- Atlas_breadcrumb_track.mp4
+
+Status: MADE 22 Nov 2026, made again 23 Nov 2026 (firmware 609c48a).
+Depends: CAN BE MADE NOW.
+Remake when: the Track page changes.
+
+Purpose: record the way you walk, follow it back, and save it as a GPX file.
+
+Setup:
+- One unit, "ROBIN", shown large, near the Alamo in San Antonio, Texas. The SD card holds
+  the maps. No track yet. The 700 m walk is fed to the simulator as five positions.
+
+Steps:
+1. Press a key, then M, S, 2 (SYM + E) = Time & Location, then 0 (SYM + MIC) = row 10,
+   Track.
+2. Press 1 = Record track: ON. A point is dropped about every 25 m walked.
+3. Robin walks to the Alamo: the row counts 5 points.
+4. A: the Atlas. Z three times: the dotted line is the way walked.
+5. B = track back: the top line shows the distance to the next point on the way back.
+6. G: the big arrow and distance. G again: the map.
+7. B again stops the track back.
+8. M, S, 2, 0, then 3 = Export as GPX: the file is saved on the SD card.
+9. ^ three times.
+
+Overlays:
+- Start: "The track is a trail of breadcrumbs: the radio remembers the way you walked, so
+  you can find the way back".
+- Step 8: "4 (Clear track) empties it: Enter twice. Turn Record track off when you do not
+  need it".
+
+End: the unit goes back to the idle screen.
+
+
+-- Navigate_to_a_contact.mp4
+
+Status: MADE 22 Nov 2026, made again 23 Nov 2026 (firmware 609c48a).
+Depends: CAN BE MADE NOW.
+Remake when: ATAK.
+
+Purpose: walk to a contact who shared a position.
+
+Setup:
+- One unit, "ROBIN", shown large, at the Alamo in San Antonio, Texas. The SD card holds the
+  maps. The contact "SAGE" has a last shared position 1 km to the north-east, 7 minutes old.
+
+Steps:
+1. Press a key, then A: the Atlas on your position.
+2. N: the map goes to Sage's last shared position. Z twice to zoom in.
+3. G: the big arrow, the distance, the direction, and the age of Sage's position.
+4. G again (or ^): the map. D centres it on you.
+5. I: the Inbox.
+
+Overlays:
+- Start: "Sage shared a position with Robin a few minutes ago. Robin wants to walk there".
+- Step 3: "North is at the top. The radio has no compass: use the direction (NE, and the
+  degrees) with a landmark, the sun or a compass".
+
+End: the unit goes back to the idle screen.
+
+
+-- Arrival_alerts.mp4
+
+Status: MADE 22 Nov 2026, made again 23 Nov 2026 (firmware 609c48a).
+Depends: CAN BE MADE NOW.
+Remake when: ATAK, groups.
+
+Purpose: get told when a contact comes near you.
+
+Setup:
+- One unit, "ROBIN", shown large, at the Alamo in San Antonio, Texas. The contact "SAGE"
+  has a last shared position 6 km away. No alerts yet.
+
+Steps:
+1. Press a key, then M, S, 9 (SYM + C) = Alerts, 5 (SYM + D) = Arrival alerts.
+2. Press 1 = New alert. The rows: 1 Contact (Sage), 2 Near (me), 3 Within, 4 Repeat.
+3. Press 3 twice: Within 2 km. Press 4: Repeat every time they come back.
+4. Press 5 = Save alert.
+5. I: the Inbox. Sage is 6 km away: nothing happens.
+6. A position from Sage arrives that is 30 m away: the unit beeps and the bottom line reads
+   "SAGE: 29 m from you" (the pointing hand shows it).
+
+Overlays:
+- Start: "An arrival alert tells you when a contact comes near you, or near one of your
+  waypoints. They must be sharing their location with you".
+
+End: the unit goes back to the idle screen.
+
+
+-- SD_backup_and_restore.mp4
+
+Status: MADE 22 Nov 2026, made again 23 Nov 2026 (firmware 609c48a).
+Depends: CAN BE MADE NOW.
+Remake when: the SD card page changes (for example backups encrypted with the password).
+
+Purpose: back the unit up to the SD card, and find the restore list and the contacts
+export.
+
+Setup:
+- One unit, "ROBIN", shown large, with an SD card in. One contact. No backup yet.
+
+Steps:
+1. Press a key, then M, S. V down to row 11, Storage; Enter.
+2. Press 5 (SYM + D) = SD card.
+3. Press 8 (SYM + X) = Back up now. The row then shows the date and time of the backup.
+4. Press 9 (SYM + C) = Restore backup: the list, newest first. (Enter twice on a backup
+   restores it; not done here.)
+5. ^ three times, back to Settings. Press 7 (SYM + Z) = Identity; V down to Export contacts
+   (SD) and Import contacts (SD).
+6. ^ twice.
+
+Overlays:
+- Start: "A backup on the SD card holds your messages, contacts, settings and your identity.
+  Keep the card safe: whoever has it can be you".
+- Step 4: "Enter twice on a backup restores it: the radio restarts and comes back as it was
+  at that time. Everything newer is replaced".
+
+End: the unit goes back to the idle screen.
+
+
+-- Firmware_update_from_SD.mp4
+
+Status: MADE 22 Nov 2026, made again 23 Nov 2026 (firmware 609c48a).
+Depends: CAN BE MADE NOW up to the question "Enter again: install it". The install and the
+restart are described in overlay boxes, not shown (the simulator cannot restart inside one
+recording).
+Remake when: the SD card page changes.
+
+Purpose: update the firmware from a file on the SD card.
+
+Setup:
+- One unit, "ROBIN", shown large. Its SD card has a firmware .bin file in the folder
+  "firmware".
+
+Steps:
+1. Overlay box: copy the .bin file into the folder "firmware" on the card, on a PC.
+2. Press a key, then M, S. V down to row 11, Storage; Enter. Then 5 (SYM + D) = SD card.
+3. Press 0 (SYM + MIC) = row 10, Update firmware. The row shows the file and its size; the
+   bottom line asks "Enter again: install it".
+4. Overlay boxes: what happens after the second Enter (see Overlays).
+5. Here the update is cancelled: ^ three times.
+
+Overlays:
+- Step 1: "New firmware comes as a .bin file. On a PC, copy it into the folder "firmware" on
+  the SD card, and put the card back in the radio".
+- Step 4: "After the second Enter the radio writes the file (about half a minute), checks it
+  and restarts with the new firmware. Do not switch it off meanwhile". Then: "If the new
+  firmware does not start properly, the radio goes back to the old one by itself".
+
+End: the unit goes back to the idle screen.
+
+
+-- Range_test.mp4
+
+Status: MADE 22 Nov 2026, made again 23 Nov 2026 (firmware 609c48a).
+Depends: CAN BE MADE NOW.
+Remake when: the LoRa page changes.
+
+Purpose: measure how well two radios hear each other.
+
+Setup:
+- One unit, "ROBIN", shown large, in Everything mode, with an SD card in. A second radio,
+  "SAGE", is on nearby (not shown) and is a contact.
+
+Steps:
+1. Press a key, then M, S, then 8 (SYM + X) = LoRa. (In Typical mode the Advanced feature
+   must be on.)
+2. Press 6 (SYM + F) = Range test. In the list press 1 (Sage), then Enter: the test starts.
+3. The screen counts the pings that came back, with RSSI and SNR, and the lost ones.
+4. ^ stops the test. ^ twice more.
+
+Overlays:
+- Start: "The range test pings one other radio again and again and shows how well each ping
+  came back. Walk away with it to see how far you reach".
+
+End: the unit goes back to the idle screen.
+
+
+-- Library_and_games.mp4
+
+Status: MADE 22 Nov 2026, made again 23 Nov 2026 (firmware 609c48a).
+Depends: CAN BE MADE NOW.
+Remake when: how-to pages are added to the Library.
+
+Purpose: read the help pages in the Library and find the two games.
+
+Setup:
+- One unit, "ROBIN", shown large. Its SD card holds the 12 help files (Help-1 to Help-12)
+  in the library folder.
+
+Steps:
+1. Press a key, then M, then R: the Library lists the files.
+2. Press 1 (SYM + W): the first help file opens.
+3. N twice (next page), B (back a page).
+4. L, type "REFRESH", Enter: finds the word.
+5. K shows the reader keys; K again hides them. ^ back to the list.
+6. V down to Rat Trap (game); Enter. Enter opens the middle square; H, H, T, Enter opens
+   another.
+7. ^ back to the list. V down to Chess (game); Enter. Enter picks up the pawn, T, T, Enter
+   puts it down two squares ahead; the unit answers.
+8. I: the Inbox.
+
+Overlays: captions only.
+
+End: the unit goes back to the idle screen.
+
+
+-- Settings_tour.mp4
+
+Status: MADE 22 Nov 2026, made again 23 Nov 2026 (firmware 609c48a).
+Depends: CAN BE MADE NOW.
+Remake when: ATAK, groups, or any new Settings row. It shows every page, so it is the first
+of the short videos to go out of date.
+
+Purpose: one pass through every Settings row, with one line on what each is for.
+
+Setup:
+- One unit, "ROBIN", shown large, in Everything mode (all rows show), with an SD card in.
+
+Steps:
+1. Press a key, then M, S: Settings.
+2. For each row: press its number, look at the page, ^ back. 1 Mode, 2 Time & Location,
+   3 WiFi, 4 Screen & I/O, 5 Power, 6 Battery, 7 Identity, 8 LoRa, 9 Alerts.
+3. Row 10, Diagnostics: 0 (SYM + MIC). ^ back.
+4. Row 11, Storage: V goes down to it, Enter opens it. ^ back.
+
+Overlays:
+- End: "In Minimal mode Settings shows only row 1. In Typical mode LoRa and Diagnostics show
+  only with the Advanced feature on".
+
+End: the unit goes back to the idle screen.
+
+
+==========================================================================================
+MADE WITHOUT A FULL SCRIPT HERE (the simulator script is the script)
+==========================================================================================
+
+Each was made on 15 or 16 Nov from sim/scripts/howto/<name>.txt, made again on 22 Nov 2026
+on the current firmware, and is in docs/HowTo.md.
+
+-- Send_a_message.mp4: open a chat, type, Enter, "delivered"; a message to an out-of-range
+   radio waits in the queue and goes out by itself later.
+   Status: MADE (15 or 16 Nov), made again 22 Nov and 23 Nov 2026 (firmware 609c48a). File: send_message.mp4. Depends: CAN BE MADE NOW. Remake when: groups.
+-- Read_a_message.mp4: the new-message count on the idle screen, I (Inbox), open the chat,
+   T / V to scroll older messages.
+   Status: MADE (15 or 16 Nov), made again 22 Nov and 23 Nov 2026 (firmware 609c48a). File: read_message.mp4. Depends: CAN BE MADE NOW. Remake when: groups.
+-- Add_a_contact.mp4 (was First_message_to_a_new_contact): save a radio from Peers as a
+   contact (Enter, 2 Rename). The first message to it (1 Message) is in
+   Search_for_others.mp4.
+   Status: MADE (15 or 16 Nov), made again 22 Nov and 23 Nov 2026 (firmware 609c48a). File: add_contact.mp4. Depends: CAN BE MADE NOW. Remake when: ATAK, groups.
+-- Connect_to_wifi.mp4: M, S, 3 WiFi, 3 Scan networks, the network's number, the password,
+   Enter.
+   Status: MADE (15 or 16 Nov), made again 22 Nov and 23 Nov 2026 (firmware 609c48a). File: wifi.mp4. Depends: CAN BE MADE NOW. Remake when: the WiFi page
+   changes.
+-- If_found_idle_screen.mp4: fill in the If-found details (M, S, 4, 2, 9), pick the If
+   found idle screen (row 8), show or hide the address (row 10, key 0). The other idle
+   screens (Splash, Map, Library page) are named but not shown.
+   Status: MADE (15 or 16 Nov), made again 22 Nov and 23 Nov 2026 (firmware 609c48a). File: if_found.mp4. Depends: CAN BE MADE NOW. Remake when: the Idle splash
+   page changes.
+-- Mode_and_touch.mp4: Settings 1 Mode: 1 Minimal / 2 Typical / 3 Everything, 4 Touch
+   screen on / off, 5 Typical features.
+   Status: MADE (15 or 16 Nov), made again 22 Nov and 23 Nov 2026 (firmware 609c48a). File: mode_touch.mp4. Depends: CAN BE MADE NOW. Remake when: ATAK, groups
+   (new rows in the Typical features list).
+-- Voice_message.mp4: in a chat MIC, 5 Voice message, Space to record, Space to stop and
+   send (up to 20 s), P to play the newest one.
+   Status: MADE (15 or 16 Nov), made again 22 Nov and 23 Nov 2026 (firmware 609c48a). File: voice_message.mp4. Depends: CAN BE MADE NOW. Remake when: groups.
+-- Walkie_talkie.mp4: C, pick the person, Enter, W to call; the other answers with Enter;
+   Space talk / listen, ^ hang up; same WiFi or the unit's own hotspot.
+   Status: MADE (15 or 16 Nov), made again 22 Nov and 23 Nov 2026 (firmware 609c48a). File: walkie_talkie.mp4. Depends: CAN BE MADE NOW. Remake when: groups
+   (group / channel talk).
+
+
+==========================================================================================
+PROPOSED VIDEOS (not scripted yet)
+==========================================================================================
+
+None at the moment: every video proposed on 16 Nov is made. New ideas go here as one
+paragraph each (name, what it shows, Status: PROPOSED, Depends, Remake when); write the full
+script (Purpose / Setup / Steps / Overlays / End) before recording.
+
+
+-- Family_group.mp4
+Status: MADE 6 Dec 2026 (simulator, one radio shown).
+Depends: CAN BE MADE NOW.
+Remake when: groups, Contacts.
+Purpose: make a group FAMILY with Mom, Son and Daughter, share it with Coach (a friend who is
+  not in the group), rename a contact, take one member out of the group.
+Setup: hv_dad (recorded) with contacts MOM, SON, DAUGHTER; COACH added after the member list.
+  The other radios start 20-25 s later so Dad's contact order is fixed.
+Steps: sim/scripts/howto/Family_group.txt (companions Family_group_member.txt, _coach.txt).
+End: the group page, with a note to share again after a change.
+
+-- Marker_share_and_delete.mp4
+Status: MADE 6 Dec 2026 (simulator, Jack and Jill side by side).
+Depends: CAN BE MADE NOW (atlas seed).
+Remake when: markers, Atlas.
+Purpose: Jack marks WHISKY HILL (type other, 200 m NE) and sends it to Jill; Jill sees it in
+  the chat and on her map, answers, then each deletes it (3 twice; it is per radio).
+Steps: sim/scripts/howto/Marker_share_and_delete.txt (companion ..._jill.txt).
+End: both marker lists empty.
+

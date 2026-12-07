@@ -1,0 +1,13 @@
+# The idle screen redraws when GPS, USB or the card changes, not only with the next minute.
+#   run-script.bat scripts\idle_state.txt ist fresh
+expect 60000 [BOOT] ready
+serial wiz skip
+usb off
+wait 12000
+serial idlescr 0
+serial idle now
+expect 5000 [IDLE] enter
+wait 22000
+usb on
+expect 12000 [IDLE] state
+quit

@@ -1,0 +1,47 @@
+HELP: ADD A CONTACT
+
+My family: Me, My Mom, My Dad, My Kid. Your family: You, Your Mom, Your Dad, Your Kid.
+
+Adding works one way at a time: first I add you, then you add me. I can only add a radio mine has heard announce.
+
+ONE WAY: I ADD YOU
+1. You: M, P (Peers). Opening Peers announces your radio (once a minute at most). R announces again.
+2. I: M, P. The radio heard last is on top: name, start of the address, signal (dBm), minutes ago.
+3. Only radios heard in the last 5 min are listed. N opens more: 1 h, 24 h, all. L finds by name.
+4. I pick your row, Enter: 1 Message, 2 Save as contact, 3 Share, 4 Map number.
+5. I press 2 (SYM + E). Enter keeps the name you gave your radio, or type one first, then Enter.
+
+THE OTHER WAY: YOU ADD ME
+I announce (M, P), then you do steps 2 to 5 and pick my row.
+My Mom, My Dad and My Kid: the same way. Save them as My Mom, My Dad, My Kid.
+
+WHO IS NEXT TO ME?
+The top row, 0m, strongest signal. The number closest to zero is nearest: -40 is arm's length, -100 is far.
+
+NO NAME (the row shows digits, like 5e1a7c3b9d2f)
+On their radio: M, C, row 0 (MyID), Enter. The small line is its address: the first digits must match your row.
+On yours: the row, Enter, 2, type a name, Enter.
+
+GIVE MY KID THE CONTACT OF MY DAD WHILE MY DAD IS AWAY
+I: M, C, My Dad, Enter, 3 (SYM + R), My Kid, Enter. My Kid: open the chat with me, Enter on the empty line.
+My Kid can write at once. The message is kept and goes out when My Dad's radio is heard again.
+
+MY FAMILY AS A GROUP
+I: M, C, G (Groups), N (New), type MyFam, Enter. Enter on My Mom, My Dad and My Kid ([x]). ^ when done.
+Share it: M, C, G, MyFam, Enter, 4, My Kid, Enter. My Kid: open the chat with me; when 1/4 to 4/4 are there, Enter on the empty line.
+My Kid now has MyFam. My Dad is added although away; someone already a contact keeps the name My Kid gave them.
+
+MY FAMILY AND YOUR FAMILY: see Help-18.
+
+Saved radios are in Contacts (M, C). Peers marks them with *.
+
+Rename later: C, pick it, Enter, 2, type, Enter.
+
+Name this radio: C, row 0 (MyID), Enter, 2, type, Enter.
+
+Got a contact card ([card] My Mom in a chat)? Open that chat and press Enter on the empty message line to save it.
+
+Move all your contacts to another radio: on the new radio, setup wizard step 9, 1 (Listen). On the old one: M, S, 7 (Identity), row 7 Share all contacts, pick the new radio (Listen announces it, so it shows on Peers: P). Each contact arrives as a card and is saved, and so does the old radio itself.
+Or by SD card: M, S, 7, row 8 Export writes ratdeckpro/contacts.txt; on the other radio 9, 1 Import reads it (one "name<TAB>address" per line).
+
+From a phone or PC: M, S, 7, 9, 2 Phone / PC setup page. The phone must be on the same WiFi as the radio (named under the code). Scan the QR code with the phone, or type the address and code in any browser. With a lock password set, the radio asks for it first. No WiFi here? The radio makes its own: scan the first code to join, then the second (Space) for the page. Add, rename and delete contacts and groups, or save them all to a file and load it on another radio. Finish or ^ switches it off.

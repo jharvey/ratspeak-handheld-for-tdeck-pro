@@ -1,0 +1,13 @@
+# Factory reset that keeps WiFi, part 3 of 3: kept are the area map in the flash (/intmap) and
+# the learned battery values (full point 42 %); back to the default are the charge limit (Long
+# life) and everything else in the flash (the regression checks /keep_test.txt is gone).
+expect 60000 [BOOT] ready
+serial wiz skip
+wait 2000
+serial batcal
+expect 3000 [BATCAL] calibrated no: run it empty once: full charge seen (gauge 42%)
+serial chglimit
+expect 3000 [BAT] charge limit: Long life (about 90%), 4.048 V
+serial intmap
+expect 3000 [INTMAP] 1 packs
+quit

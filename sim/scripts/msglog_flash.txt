@@ -1,0 +1,11 @@
+# The packed message storage on the flash, in a test folder of its own (console "msglogtest"):
+# messages stored, changed, read again after the store is opened afresh. No real message is touched.
+#   run-script.bat scripts/msglog_flash.txt mlf fresh
+expect 60000 [BOOT] ready
+serial wiz skip
+wait 2000
+serial msglogtest 300
+expect 120000 [MSGLOG] PASS
+serial msglogtest 300
+expect 120000 [MSGLOG] PASS
+quit

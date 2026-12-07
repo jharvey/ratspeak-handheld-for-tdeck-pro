@@ -1,0 +1,113 @@
+{
+  "tdeck": {
+    "artifact_prefix": "tdeck",
+    "flash_size": "16MB",
+    "partition_csv": "partitions/dual-16mb.csv",
+    "standalone_partition_csv": "partitions/standalone-16mb.csv",
+    "rnode_target": "tdeck",
+    "rnode_prep_target": "prep-esp32",
+    "renderer": "lvgl",
+    "protocol_profile": "small",
+    "runtime": "dedicated",
+    "app_environments": [
+      "tdeck",
+      "tdeck_cooperative"
+    ],
+    "device_aliases": [
+      "rsdeck",
+      "ratdeck"
+    ],
+    "post_build_image": "tdeck-standalone-factory.bin",
+    "standalone_flash_freq": null,
+    "rnode_partition_scheme": "no_ota",
+    "rnode_partition_csv": "partitions/rnode-no_ota.csv",
+    "modes": [
+      "full",
+      "standalone",
+      "rnode"
+    ],
+    "web_flasher": true
+  },
+  "tpager": {
+    "artifact_prefix": "pager",
+    "flash_size": "16MB",
+    "partition_csv": "partitions/dual-16mb.csv",
+    "standalone_partition_csv": "partitions/standalone-16mb.csv",
+    "rnode_target": "tpager",
+    "rnode_prep_target": "prep-esp32",
+    "renderer": "lvgl",
+    "protocol_profile": "small",
+    "runtime": "dedicated",
+    "app_environments": [
+      "tpager",
+      "tpager_cooperative"
+    ],
+    "device_aliases": [
+      "rspager",
+      "pager"
+    ],
+    "post_build_image": "pager-standalone-factory.bin",
+    "standalone_flash_freq": "80m",
+    "rnode_partition_scheme": "no_ota",
+    "rnode_partition_csv": "partitions/rnode-no_ota.csv",
+    "modes": [
+      "full",
+      "standalone",
+      "rnode"
+    ],
+    "web_flasher": true
+  },
+  "cardputer": {
+    "artifact_prefix": "cardputer",
+    "flash_size": "8MB",
+    "partition_csv": "partitions/dual-8mb.csv",
+    "standalone_partition_csv": "partitions/standalone-8mb.csv",
+    "rnode_target": "cardputer_adv",
+    "rnode_prep_target": "prep-cardputer_adv",
+    "renderer": "canvas",
+    "protocol_profile": "micro",
+    "runtime": "cooperative",
+    "app_environments": [
+      "cardputer"
+    ],
+    "device_aliases": [
+      "rscardputer",
+      "ratcom"
+    ],
+    "post_build_image": "cardputer-standalone-factory.bin",
+    "standalone_flash_freq": null,
+    "rnode_partition_scheme": "default_8MB",
+    "rnode_partition_csv": "partitions/rnode-default_8MB.csv",
+    "modes": [
+      "full",
+      "standalone",
+      "rnode"
+    ],
+    "web_flasher": true
+  },
+  "m9": {
+    "artifact_prefix": "m9",
+    "flash_size": "16MB",
+    "partition_csv": null,
+    "standalone_partition_csv": "partitions/standalone-16mb.csv",
+    "rnode_target": null,
+    "rnode_prep_target": null,
+    "renderer": "lvgl",
+    "protocol_profile": "small",
+    "runtime": "dedicated",
+    "app_environments": [
+      "m9"
+    ],
+    "device_aliases": [
+      "thinknode_m9"
+    ],
+    "post_build_image": "m9-standalone-factory.bin",
+    "standalone_flash_freq": "80m",
+    "rnode_partition_scheme": null,
+    "rnode_partition_csv": null,
+    "modes": [
+      "standalone"
+    ],
+    "web_flasher": true
+  }
+}

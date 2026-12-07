@@ -1,0 +1,10 @@
+# Companion for Family_group.txt: Mom's, Son's or Daughter's radio (not shown). It only has to
+# be there and announce.
+expect 60000 [BOOT] ready
+serial wiz skip
+wait 1500
+key SPACE
+wait 8000
+serial a
+wait 400000
+quit

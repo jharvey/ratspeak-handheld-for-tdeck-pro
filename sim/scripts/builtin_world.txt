@@ -1,0 +1,61 @@
+# No SD card: the Atlas still shows the world (zoom 1 to 6 are built into the firmware, and zoom 7
+# for North America), with the own position (Maine): zoom 7 is there, zoom 8 goes back to 7.
+# (builtin_world_out.txt: outside North America zoom 7 goes back to 6.) Also the battery formula against
+# points of a recorded discharge (TDP-0A01 2026-11-29).
+#   set SIM_ARGS=--nosd, then run-script.bat scriptsuiltin_world.txt bw fresh
+expect 60000 [BOOT] ready
+serial wiz skip
+wait 9000
+key SPACE
+wait 800
+key M
+wait 1000
+shot bw-01-menu.png
+key A
+expect 5000 [MAP] zoom 7 (deepest tiles here)
+expect 5000 [MAP] open
+wait 3000
+shot bw-02-z7.png
+key Z
+expect 5000 [MAP] no tiles at z8: zoom 7
+wait 1000
+key W
+expect 5000 [MAP] zoom 6
+wait 2200
+shot bw-02-z6.png
+key W
+wait 2200
+shot bw-02-z5.png
+key W
+wait 2200
+shot bw-02-z4.png
+key W
+wait 2200
+shot bw-02-z3.png
+key W
+wait 2200
+shot bw-02-z2.png
+key W
+wait 2500
+shot bw-03-z1.png
+key BACK
+wait 800
+serial idlescr 1
+serial idle now
+expect 5000 [IDLE] enter
+wait 2500
+shot bw-04-idle.png
+serial batsoc 1500 1500 4.118 0
+expect 3000 [BAT] soc 100
+serial batsoc 918 1500 3.646 -90
+expect 3000 [BAT] soc 51
+serial batsoc 335 1500 3.400 -94
+expect 3000 [BAT] soc 0
+serial batsoc 1998 2010 4.133 0
+expect 3000 [BAT] soc 99
+# A gauge set for 3000 mAh: full point learned (42 % = 1260 mAh), and not learned.
+serial batsoc 1207 1260 4.064 -128
+expect 3000 [BAT] soc 95
+serial batsoc 1207 3000 4.064 -128
+expect 3000 [BAT] soc 98
+quit

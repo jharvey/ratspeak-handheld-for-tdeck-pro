@@ -1,0 +1,58 @@
+# Peers: two header lines; opens on the last 5 minutes, N opens more history (1 hour, 24 h, all;
+# H does the same), L = find (in everyone), R = announce; each visit starts at 5 min again.
+#   run-script.bat scripts\peers_last.txt pl fresh
+expect 60000 [BOOT] ready
+serial wiz skip
+wait 1500
+key SPACE
+wait 800
+key M
+wait 800
+key P
+expect 5000 [PEERS] announce on open
+wait 6000
+shot peersl-01-5min.png
+key N
+expect 3000 [PEERS] heard within: 1 hour
+key N
+expect 3000 [PEERS] heard within: 24 h
+key N
+expect 3000 [PEERS] heard within: all
+shot peersl-02-all.png
+key N
+expect 3000 [PEERS] heard within: 5 min
+key H
+expect 3000 [PEERS] heard within: 1 hour
+key C
+wait 1000
+key P
+wait 1500
+key N
+expect 3000 [PEERS] heard within: 1 hour
+key L
+wait 1200
+shot peersl-03-find.png
+key BACK
+wait 800
+key C
+wait 1000
+key L
+wait 1200
+shot peersl-04-contacts-find.png
+key BACK
+wait 800
+serial idlescr 3
+serial idle now
+expect 5000 [IDLE] enter
+wait 2500
+shot peersl-05-found-empty.png
+key SPACE
+wait 800
+serial found 1 Dad
+serial found 2 207-555-0100
+expect 3000 [FOUND] Phone
+serial idle now
+expect 5000 [IDLE] enter
+wait 2500
+shot peersl-06-found.png
+quit

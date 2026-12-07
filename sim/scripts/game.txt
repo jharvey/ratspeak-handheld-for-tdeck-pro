@@ -1,0 +1,50 @@
+# Rat Trap: MENU -> Library, the row before Chess (second last). Runs with or without an SD card (the game row is
+# always there). Atlas keys: D / Enter opens the middle square (never a trap), E S X F move,
+# Alt+P marks one, Q new game.
+expect 60000 [BOOT] ready
+serial wiz skip
+wait 1500
+key M
+wait 600
+key R
+expect 5000 [LIB]
+wait 1000
+shot game-00-library.png
+key V
+key V
+key V
+key V
+key V
+key V
+key V
+key V
+key V
+key V
+key V
+key V
+key T
+wait 400
+key ENTER
+expect 5000 [GAME] Rat Trap open
+wait 1000
+shot game-01-new.png
+key ENTER
+wait 800
+shot game-02-opened.png
+key H
+key H
+key V
+key ALT+P
+wait 800
+shot game-03-marked.png
+key Q
+wait 800
+key BACK
+expect 5000 [LIB]
+wait 800
+shot game-04-back.png
+battery 15
+wait 2500
+key ENTER
+wait 800
+shot game-05-lowbatt.png

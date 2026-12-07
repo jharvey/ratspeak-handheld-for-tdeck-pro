@@ -1,0 +1,19 @@
+HELP: PASSWORD LOCK
+
+M, S, 4 (Screen & I/O), 2 (Idle splash), then:
+3 On + password: type a new password (8-32 characters), Enter, then the same again. The lock turns on only when both match.
+5 Set / Change password
+6 Remove password
+7 Lock now
+
+Typed characters show as *. MIC shows or hides what you typed. Letters type as capitals unless Alt is held.
+
+When locked, any key shows the password prompt. Messages still arrive. 3 wrong tries are free, then the wait grows: 30 s, 60 s ... up to 16 min.
+
+With a password set, the radio also locks at every power-on.
+
+The locked screen is the idle screen you picked (M, S, 4, 2, row 8). Pick "If found" and fill in 9, 1 (If-found details: Name, Phone, Address, Town, State, ZIP, Country, two free lines): whoever finds the radio sees it, even with a flat battery. Row 10 hides or shows the address lines. Map and Library page show the plain splash while locked. "Rotate" shows a new idle screen every minute (Splash, Map, Library page, If found; under 1 % battery it stays on If found). The top of every idle screen shows the SD card size and free space ("SD 32G/12G free"); SD struck through = no card.
+
+Write the password down: the radio cannot be unlocked without it.
+
+ENCRYPT STORED DATA (off by default): M, S, 9 (More), 3 (Storage), 7. Needs a lock password of 8 or more characters. Takes about 6 minutes once. After that nothing on the radio can be read while it is off. But after EVERY start it waits for the password before it receives or sends anything, and a forgotten password loses everything. The SD card is not covered. Back up first: M, S, 11, 5, 8 with a password.

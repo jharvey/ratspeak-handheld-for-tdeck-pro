@@ -1,0 +1,84 @@
+#include "TabBar.h"
+#include "Theme.h"
+
+constexpr const char* TabBar::TAB_LABELS[4];
+
+void TabBar::setActiveTab(int tab) {
+    if (tab >= 0 && tab < Theme::TAB_COUNT) {
+        _activeTab = tab;
+        if (_dirty) *_dirty = true;
+    }
+}
+
+void TabBar::cycleTab(int direction) {
+    _activeTab = (_activeTab + direction + Theme::TAB_COUNT) % Theme::TAB_COUNT;
+    if (_dirty) *_dirty = true;
+}
+
+void TabBar::setUnreadCount(int tab, int count) {
+    if (tab >= 0 && tab < Theme::TAB_COUNT) {
+        _unreadCounts[tab] = count;
+        if (_dirty) *_dirty = true;
+    }
+}
+
+void TabBar::render(M5Canvas& canvas) {
+    int y = Theme::SCREEN_H - Theme::TAB_BAR_H;
+
+    canvas.fillRect(0, y, Theme::SCREEN_W, Theme::TAB_BAR_H, Theme::BAR_BG);
+    canvas.drawFastHLine(0, y, Theme::SCREEN_W, Theme::DIVIDER);
+
+    Theme::useSmallFont(canvas);
+
+    for (int i = 0; i < Theme::TAB_COUNT; i++) {
+        int tx = i * Theme::TAB_W;
+        bool active = (i == _activeTab);
+
+        int labelLen = canvas.textWidth(TAB_LABELS[i]);
+        int labelX = tx + (Theme::TAB_W - labelLen) / 2;
+        int labelY = y + (Theme::TAB_BAR_H - Theme::CHAR_H) / 2;
+        // Match the compact LVGL badge. Keep the exact count in the model;
+        // center the visible Msgs label and badge together so neither is hidden.
+        char badge[3] = {};
+        int badgeW = 0;
+        if (_unreadCounts[i] > 0) {
+            if (_unreadCounts[i] > 9) memcpy(badge, "9+", sizeof(badge));
+            else snprintf(badge, sizeof(badge), "%d", _unreadCounts[i]);
+            badgeW = strlen(badge) * Theme::CHAR_W + 6;
+            labelX = tx + (Theme::TAB_W - labelLen - badgeW - 4) / 2;
+        }
+
+        if (active) {
+            int pillW = labelLen + 8;
+            int pillX = labelX - 4;
+            int pillY = y + 2;
+            int pillH = Theme::TAB_BAR_H - 4;
+            canvas.fillRoundRect(pillX, pillY, pillW, pillH, 3, Theme::SELECTION_BG);
+            canvas.drawRoundRect(pillX, pillY, pillW, pillH, 3, Theme::PRIMARY);
+        }
+
+        // Label color — blink Msgs tab when unread
+        uint16_t labelColor;
+        if (active) {
+            labelColor = Theme::TAB_ACTIVE;
+        } else if (i == TAB_MSGS && _unreadCounts[TAB_MSGS] > 0) {
+            bool blinkOn = ((millis() / 1500) % 2) == 0;
+            labelColor = blinkOn ? Theme::WARNING : Theme::TAB_INACTIVE;
+        } else {
+            labelColor = Theme::TAB_INACTIVE;
+        }
+        canvas.setTextColor(labelColor);
+        canvas.setCursor(labelX, labelY);
+        canvas.print(TAB_LABELS[i]);
+
+        if (_unreadCounts[i] > 0) {
+            int badgeX = labelX + labelLen + 4;
+            int badgeY = y + 3;
+            canvas.fillRoundRect(badgeX, badgeY, badgeW, Theme::CHAR_H + 3, 3, Theme::BADGE_BG);
+            canvas.setTextColor(Theme::BADGE_TEXT);
+            canvas.setCursor(badgeX + 3, badgeY + 1);
+            canvas.print(badge);
+        }
+    }
+    Theme::useSmallFont(canvas);
+}

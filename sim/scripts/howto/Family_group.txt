@@ -1,0 +1,135 @@
+# How-to video: a family group. Device hv_dad (recorded) makes the group FAMILY with Mom, Son and
+# Daughter, shares it with Coach (a friend, not in the family), renames a contact and takes one
+# member out of the group. Companions: Family_group_member.txt (hv_mom, hv_son, hv_daughter: they
+# only have to be there), Family_group_coach.txt (hv_coach: gets the card and joins).
+# COACH becomes a contact only after the member list is done, so that list holds the family only.
+expect 60000 [BOOT] ready
+serial wiz skip
+# wake it (a start ends on the idle screen): the first key does nothing else
+wait 1500
+key SPACE
+wait 800
+serial contact {MOM} MOM
+wait 1500
+serial contact {SON} SON
+wait 1500
+serial contact {DAUGHTER} DAUGHTER
+wait 3000
+serial a
+expect 60000 {COACH16}
+wait 3000
+key I
+wait 1500
+serial idle now
+wait 2500
+rec Family_group
+note 7000 Dad makes a group FAMILY with Mom, Son and Daughter: one message reaches all three.
+wait 7500
+caption Dad wakes the radio: C (Contacts), then G: the groups.
+wait 1500
+key SPACE
+wait 1500
+key C
+wait 1500
+key G
+expect 3000 [GRP] list
+wait 2500
+caption Enter on New group, type its name, Enter.
+wait 1500
+key ENTER
+wait 1200
+type FAMILY
+wait 1200
+key ENTER
+expect 3000 [GRP] new "FAMILY"
+wait 2500
+caption The contacts: Enter puts one in the group [x], V moves down. Dad is always in his own group.
+wait 2500
+key ENTER
+expect 3000 + MOM (1 members)
+wait 1500
+key V
+wait 1000
+key ENTER
+expect 3000 + SON (2 members)
+wait 1500
+key V
+wait 1000
+key ENTER
+expect 3000 + DAUGHTER (3 members)
+wait 3000
+caption Mom, Son and Daughter are in. ^ when done: the group's page.
+wait 2500
+key BACK
+wait 2500
+serial contact {COACH} COACH
+wait 3000
+caption 4 (Share) gives the group to someone. Coach is not family: "not in the group". Enter.
+wait 2500
+key 4
+wait 2500
+key V
+wait 1000
+key V
+wait 1000
+key V
+wait 2000
+key ENTER
+expect 30000 [GRP] share "FAMILY" to COACH
+wait 3000
+note 6500 Coach's radio gets the group's card in the chat with Dad. Enter on the empty line there joins it.
+wait 7000
+caption Change a contact: back to Contacts (^ ^), pick Daughter, Enter: her page.
+wait 2000
+key BACK
+wait 1500
+key BACK
+wait 2000
+key V
+wait 1000
+key V
+wait 1000
+key V
+wait 2000
+key ENTER
+wait 2500
+caption 2 (Rename): type the new name, Enter. The group shows the new name too.
+wait 2000
+key 2
+wait 2000
+type DAUGHTER LILY
+wait 1500
+key ENTER
+expect 3000 -> "DAUGHTER LILY"
+wait 3000
+caption Take someone out of the group: ^, G, FAMILY, Enter, 2 (Members).
+wait 2000
+key BACK
+wait 1500
+key G
+wait 2000
+key ENTER
+wait 2000
+key 2
+wait 2500
+caption V to Son, Enter: [x] becomes [ ], he is out. ^ when done.
+wait 2500
+key V
+wait 1500
+key ENTER
+expect 3000 "FAMILY" - SON (2 members)
+wait 3000
+key BACK
+wait 3000
+note 7000 After a change, share the group again (4) with the others, so their radios have it too.
+wait 7500
+key BACK
+wait 1500
+key BACK
+wait 1500
+key I
+wait 1500
+serial idle now
+wait 10000
+rec off
+quit

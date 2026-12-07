@@ -1,0 +1,119 @@
+# How-to video: two families swap their groups (docs/MyFam_YourFam.md). Device hv_me (recorded,
+# left) and hv_you (recorded, right: MyFam_YourFam_you.txt). hv_mydad and hv_yourdad only have
+# to be there (MyFam_YourFam_dad.txt). YOU / ME become contacts from the console after the member
+# lists are done, so that the share list always reads: the dad (row 1), the other radio (row 2).
+expect 60000 [BOOT] ready
+serial wiz skip
+wait 1500
+key SPACE
+wait 800
+serial contact {MYDAD} MY DAD
+wait 4000
+serial a
+expect 60000 {YOU16}
+wait 9000
+key I
+wait 1500
+serial idle now
+wait 2500
+rec MyFam_YourFam
+note 7000 My family and your family. Each of us makes a group MYFAM, then gives it to the other, where it becomes YOURFAM.
+wait 7500
+caption 1. My radio: C (Contacts), G (Groups), Enter on New group. Name it MYFAM, Enter.
+wait 1500
+key SPACE
+wait 1500
+key C
+wait 1500
+key G
+expect 3000 [GRP] list
+wait 2000
+key ENTER
+wait 1200
+type MYFAM
+wait 1200
+key ENTER
+expect 3000 [GRP] new "MYFAM"
+wait 2500
+caption Enter puts My Dad in the group: [x]. Mom and the kids the same way. ^ when done.
+wait 1500
+key ENTER
+expect 3000 (1 members)
+wait 2500
+key BACK
+wait 2000
+serial contact {YOU} YOU
+wait 75000
+# the screen may have gone idle: this key only wakes it (else it does nothing here)
+key SPACE
+wait 2500
+caption 3. I share my MYFAM with you, the same way: 4 (Share), your row, Enter.
+wait 1500
+key 4
+wait 2500
+key V
+wait 2000
+key ENTER
+expect 30000 [GRP] share "MYFAM" to YOU
+wait 4000
+key BACK
+wait 1500
+key BACK
+wait 1500
+key I
+wait 1500
+wait 75000
+caption 5. I do the same in the chat with you: [group] MYFAM 1/2 and 2/2, Enter.
+wait 1500
+key SPACE
+wait 1500
+key I
+wait 1500
+key V
+wait 1500
+key ENTER
+wait 4500
+key ENTER
+expect 10000 [GRP] joined "MYFAM"
+expect 5000 asking for another name ("YOURFAM")
+wait 3500
+caption I already have a MYFAM, so my radio asks for another name: YOURFAM. Enter keeps it.
+wait 3500
+key ENTER
+expect 5000 renamed -> "YOURFAM"
+wait 3000
+key BACK
+wait 3000
+caption Now I have both groups: MYFAM is my family, YOURFAM is yours.
+wait 3500
+key BACK
+wait 2000
+caption Your dad is in my Contacts as YOUR DAD, next to MY DAD.
+wait 5000
+key G
+wait 2000
+key V
+wait 1500
+key ENTER
+wait 2500
+caption 6. A message to YOURFAM: 1 (Message), type, Enter. It goes to you and your dad.
+wait 1500
+key 1
+wait 2000
+type PICNIC AT NOON
+wait 1500
+key ENTER
+expect 400000 in from {YOU}
+wait 4000
+key SPACE
+wait 3000
+note 6500 Same steps on both radios. Share MYFAM again after a change: the name YOURFAM stays.
+wait 7000
+key BACK
+wait 1500
+key I
+wait 1500
+serial idle now
+wait 12000
+rec off
+quit

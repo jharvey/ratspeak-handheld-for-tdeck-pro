@@ -1,0 +1,52 @@
+# Idle screens (S.4.2 row 8): "press a KEY to wake" at the bottom of every one, the SD card
+# on the top banner, the notes on the splash, and "Rotate" (a new screen every minute; under
+# 1 % on battery it stays on If found). Fresh device, no map card: the Map is the built-in world.
+#   run-script.bat scripts\idle_rotate.txt idler fresh
+expect 60000 [BOOT] ready
+serial wiz skip
+wait 1500
+serial name SCOUT 7
+serial found 1 Jane Doe
+serial found 2 207-555-0100
+expect 3000 [FOUND] Phone
+usb off
+battery 64
+wait 3000
+serial idlescr 0
+serial idle now
+expect 5000 [IDLE] enter
+wait 2500
+shot idler-01-splash.png
+key BACK
+wait 800
+serial idlescr 3
+serial idle now
+expect 5000 [IDLE] enter
+wait 2500
+shot idler-02-found.png
+key BACK
+wait 800
+serial idlescr 4
+expect 3000 [IDLE] screen Rotate
+serial idle now
+expect 5000 [IDLE] enter
+wait 2500
+shot idler-03-rotate-splash.png
+expect 70000 [IDLE] rotate: Map
+wait 2500
+shot idler-03b-rotate-map.png
+expect 70000 [IDLE] rotate: If found
+wait 2500
+shot idler-04-rotate-found.png
+expect 70000 [IDLE] rotate: Splash
+# Battery under 1 %: If found, and it stays there.
+serial fake bat 0
+expect 3000 [FAKE] bat 0
+expect 70000 [IDLE] rotate: If found
+wait 62000
+wait 62000
+wait 2500
+shot idler-05-empty-found.png
+serial ui
+expect 3000 idle=1
+quit

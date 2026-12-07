@@ -1,0 +1,55 @@
+# A receiver fix counts only with 5+ satellites and an error estimate within 100 m, held for
+# 5 s (kGpsMinSats / kGpsMaxAccM / kGpsFixHoldMs);
+# an accepted fix stays down to 4. With fewer the status is "weak fix" and the position is
+# not taken: 3- and 4-satellite fixes were 20-300 km off in the window test of 2026-11-29.
+# The simulator's receiver gives 7 satellites in Toronto; "gpsinject" plays the receiver's
+# part for 20 s per sentence.
+# Run: run-script.bat scripts\gps_weak_fix.txt gw fresh
+gps on
+usb on
+expect 60000 [BOOT] ready
+wait 9000
+serial g
+expect 3000 [GPS] fix  power=on
+serial g
+expect 3000 [GPS] position 43.6
+# 3 satellites, a position 300 km north: not used, the good position stays.
+serial gpsinject GNGGA,120000.00,4630.0000,N,07130.0000,W,1,03,4.0,120.0,M,0.0,M,,
+serial gpsinject GNRMC,120000.00,A,4630.0000,N,07130.0000,W,0.0,0.0,291126,,,A
+serial g
+expect 3000 [GPS] weak fix  power=on
+expect 3000 receiver fix now yes
+serial g
+expect 3000 [GPS] position 43.6
+# 6 satellites, but not yet for 5 s: still weak.
+serial gpsinject GNGGA,120001.00,4630.0000,N,07130.0000,W,1,06,1.0,120.0,M,0.0,M,,
+serial gpsinject GNRMC,120001.00,A,4630.0000,N,07130.0000,W,0.0,0.0,291126,,,A
+serial g
+expect 3000 [GPS] weak fix  power=on
+# Held for 5 s: accepted, and now the new position is taken.
+wait 6000
+serial gpsinject GNRMC,120007.00,A,4630.0000,N,07130.0000,W,0.0,0.0,291126,,,A
+serial g
+expect 3000 [GPS] fix  power=on
+serial g
+expect 3000 [GPS] position 46.5
+# Down to 4: kept. Down to 3: dropped at once.
+serial gpsinject GNGGA,120008.00,4630.0000,N,07130.0000,W,1,04,2.0,120.0,M,0.0,M,,
+serial g
+expect 3000 [GPS] fix  power=on
+serial gpsinject GNGGA,120009.00,4630.0000,N,07130.0000,W,1,03,4.0,120.0,M,0.0,M,,
+serial g
+expect 3000 [GPS] weak fix  power=on
+# 8 satellites for 6 s, but the receiver's own error estimate is 566 m (GST): still weak.
+# (Indoors, 5-8 satellite fixes with estimates of 386 m and more were 50-70 km off.)
+serial gpsinject GNGST,120010.00,10,,,,400.0,400.0,50.0
+serial gpsinject GNGGA,120010.00,4630.0000,N,07130.0000,W,1,08,1.0,120.0,M,0.0,M,,
+serial gpsinject GNRMC,120010.00,A,4630.0000,N,07130.0000,W,0.0,0.0,291126,,,A
+wait 3000
+serial gpsinject GNGST,120013.00,10,,,,400.0,400.0,50.0
+serial gpsinject GNRMC,120013.00,A,4630.0000,N,07130.0000,W,0.0,0.0,291126,,,A
+wait 3000
+serial gpsinject GNGST,120016.00,10,,,,400.0,400.0,50.0
+serial gpsinject GNRMC,120016.00,A,4630.0000,N,07130.0000,W,0.0,0.0,291126,,,A
+serial g
+expect 3000 [GPS] weak fix  power=on

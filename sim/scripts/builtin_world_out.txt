@@ -1,0 +1,23 @@
+# No SD card, outside North America (sim.ini gps = 48.85,2.35, Paris): the built-in zoom 7 covers
+# North America only, so zooming in from 6 stays at 6 here, and the map still draws at zoom 6.
+#   set SIM_ARGS=--nosd, then run-script.bat scripts\builtin_world_out.txt bwo fresh
+expect 60000 [BOOT] ready
+serial wiz skip
+wait 9000
+key SPACE
+wait 800
+key M
+wait 1000
+key A
+expect 5000 [MAP] open
+wait 3000
+key Z
+expect 5000 [MAP] no tiles at z7: zoom 6
+wait 2500
+shot bwo-01-z6.png
+key W
+expect 5000 [MAP] zoom 5
+wait 1000
+key BACK
+wait 800
+quit

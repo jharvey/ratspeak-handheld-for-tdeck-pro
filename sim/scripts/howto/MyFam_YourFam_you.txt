@@ -1,0 +1,110 @@
+# Companion for MyFam_YourFam.txt: YOU's radio (recorded, right) does the same steps.
+expect 60000 [BOOT] ready
+serial wiz skip
+wait 1500
+key SPACE
+wait 800
+serial contact {YOURDAD} MY DAD
+wait 9000
+serial a
+expect 60000 {ME16}
+wait 4000
+key I
+wait 1500
+serial idle now
+wait 1500
+rec MyFam_YourFam
+wait 32000
+caption You do the same on your radio: your MYFAM, with your dad in it.
+wait 1500
+key SPACE
+wait 1500
+key C
+wait 1500
+key G
+expect 3000 [GRP] list
+wait 2000
+key ENTER
+wait 1200
+type MYFAM
+wait 1200
+key ENTER
+expect 3000 [GRP] new "MYFAM"
+wait 2500
+key ENTER
+expect 3000 (1 members)
+wait 2500
+key BACK
+wait 2000
+serial contact {ME} ME
+wait 2500
+caption 2. You share your MYFAM with me: 4 (Share), my row, Enter. I do not have to be in your group.
+wait 1500
+key 4
+wait 2500
+key V
+wait 2000
+key ENTER
+expect 30000 [GRP] share "MYFAM" to ME
+wait 3000
+key BACK
+wait 1500
+key BACK
+wait 1500
+key I
+wait 1500
+expect 400000 in from {ME}: "Group card: MYFAM
+expect 400000 in from {ME}: "Group card: MYFAM
+wait 6000
+caption 4. You open the chat with me: [group] MYFAM 1/2 and 2/2. Enter on the empty line.
+wait 1500
+key SPACE
+wait 2500
+key I
+wait 1500
+key V
+wait 1500
+key ENTER
+wait 4500
+key ENTER
+expect 10000 [GRP] joined "MYFAM"
+expect 5000 asking for another name ("YOURFAM")
+wait 3500
+caption You already have a MYFAM. Your radio offers YOURFAM: Enter keeps it.
+wait 3500
+key ENTER
+expect 5000 renamed -> "YOURFAM"
+wait 3000
+key BACK
+wait 3000
+key BACK
+wait 1500
+key BACK
+wait 1500
+key I
+wait 1500
+expect 400000 in from {ME}: "PICNIC AT NOON
+wait 4000
+caption Your radio: the message is in the chat with me. You answer.
+wait 1500
+key SPACE
+wait 1500
+key I
+wait 1500
+key T
+wait 600
+key T
+wait 600
+key V
+wait 1000
+key V
+wait 1200
+key ENTER
+wait 4000
+type WE WILL BE THERE
+wait 1500
+key ENTER
+wait 25000
+rec off
+wait 2000
+quit

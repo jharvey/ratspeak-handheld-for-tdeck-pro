@@ -1,0 +1,39 @@
+# The option "Clock from saved contacts only" (M.S.5.7.8 on the Check-in page, console "clock contacts"),
+# off by default. "clocktest <peer> <verified>" asks whether a time from that peer would be taken.
+expect 60000 [BOOT] ready
+serial wiz skip
+wait 2000
+serial clock contacts
+expect 3000 [CLOCK] time from any radio heard
+serial clocktest a1a2a3a4a5a6a7a8a9aaabacadaeaf00 0
+expect 3000 [CLOCK] test a1a2a3a4 unverified: trusted
+# on, from the Check-in page (Settings > Power > Check-in, row 8)
+key M
+wait 800
+key S
+wait 800
+key 5
+wait 1200
+key 7
+wait 1500
+key 8
+wait 1500
+shot clock-contacts-01-page.png
+serial clock contacts
+expect 3000 [CLOCK] time from saved contacts only
+serial clocktest a1a2a3a4a5a6a7a8a9aaabacadaeaf00 1
+expect 3000 [CLOCK] test a1a2a3a4 verified: ignored
+serial contact a1a2a3a4a5a6a7a8a9aaabacadaeaf00 CLOCKPAL
+wait 2000
+serial clocktest a1a2a3a4a5a6a7a8a9aaabacadaeaf00 1
+expect 3000 [CLOCK] test a1a2a3a4 verified: trusted
+serial clocktest a1a2a3a4a5a6a7a8a9aaabacadaeaf00 0
+expect 3000 [CLOCK] test a1a2a3a4 unverified: ignored
+serial clocktest b1b2b3b4a5a6a7a8a9aaabacadaeaf00 1
+expect 3000 [CLOCK] test b1b2b3b4 verified: ignored
+# off again with the same row
+key 8
+wait 1500
+serial clock contacts
+expect 3000 [CLOCK] time from any radio heard
+quit

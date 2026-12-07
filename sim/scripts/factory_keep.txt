@@ -1,0 +1,14 @@
+# Factory reset that keeps WiFi ("factory keepwifi"), part 1 of 3: a learned full point and a
+# charge limit are set, then the reset is asked for (it runs at the next boot, before anything
+# opens the flash). Parts 2 and 3 (factory_keep_after.txt, factory_keep_check.txt, same device) run it and check.
+# The regression puts a pack in the flash's /intmap and a file /keep_test.txt before part 2.
+#   run-script.bat scripts/factory_keep.txt fk fresh
+expect 60000 [BOOT] ready
+serial wiz skip
+wait 2000
+serial batcal full 42
+expect 3000 [BATCAL] calibrated no: run it empty once: full charge seen (gauge 42%)
+serial chglimit 2
+expect 3000 [BAT] charge limit: Storage (about 75%), 3.856 V
+serial factory keepwifi
+expect 3000 [FACTORY] reset at the next boot
