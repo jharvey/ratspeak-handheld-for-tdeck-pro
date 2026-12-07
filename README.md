@@ -99,7 +99,7 @@ cable, and (for maps) a microSD card.
    ([video](docs/videos/send_message.mp4)).
 
 Stuck? [Troubleshooting](docs/User_Manual.md), or open an
-[issue](https://github.com/jharvey/ratspeak-handheld-for-tdeck-pro_2/issues).
+[issue](https://github.com/jharvey/ratspeak-handheld-for-tdeck-pro/issues).
 
 > **Just the hardware?** [hal/](hal/README.md) is a stand-alone T-Deck Pro hardware library
 > (e-ink, keyboard, touch, battery gauge, charger, buttons, lights) with small examples,
